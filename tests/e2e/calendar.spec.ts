@@ -68,7 +68,7 @@ test("Calendario: alta manual desde móvil, disponibilidad y conflicto", async (
   const createdMessage = page.getByRole("status").filter({ hasText: "Reserva creada" });
   await expect(createdMessage).toBeVisible();
   await expect(createdMessage).toContainText("Reserva creada: BK-");
-  await expect(page.getByRole("link", { name: new RegExp(customerName) }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: new RegExp(customerName) }).first()).toBeVisible();
   const reference = await createdMessage.innerText();
 
   await page.goto(`/dashboard/calendar?new=1&date=${day}`);

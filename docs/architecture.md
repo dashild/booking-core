@@ -18,7 +18,7 @@ Netlify ejecuta el servidor de Next.js en una función Node.js por despliegue. N
 
 - **Route Handler `/api/auth/[...all]`**: Better Auth para login, sesión, logout, recuperación y verificación.
 - **SSR y Server Components**: `/` (landing dinámica), `/login`, `/forgot-password`, `/reset-password`, `/reservar`, `/reservar/confirmacion` y `/dashboard/[[...dashild]]` consultan PostgreSQL y se renderizan en servidor cuando corresponde.
-- **Server Actions**: las mutaciones de recursos y acciones de Dashild, configuración, disponibilidad, calendario y creación pública de reservas son funciones de servidor invocadas por POST dentro de las rutas anteriores; no son endpoints `/api` independientes.
+- **Server Actions**: las mutaciones de recursos y acciones de Dashild, configuración, disponibilidad, calendario (incluida la carga de reservas por rango desde el cliente) y creación pública de reservas son funciones de servidor invocadas por POST dentro de las rutas anteriores; no son endpoints `/api` independientes.
 - **Sin workers en segundo plano**: no hay cron, colas, procesos persistentes ni tareas programadas en el MVP.
 
 ## Decisiones del dominio
@@ -28,4 +28,5 @@ Netlify ejecuta el servidor de Next.js en una función Node.js por despliegue. N
 - Guardar precio, duración y márgenes aplicados en la reserva. Revalidar en una transacción e impedir que los formularios CRUD escriban directamente en reservas.
 - El flujo público (`/reservar`) reutiliza `calculateAvailability` y `createBooking`; las reservas de invitado normalizan el teléfono y no vinculan cuentas automáticamente. La creación pública registra intentos por hash de IP en `RateLimitEvent` (20 intentos por 15 minutos) y se apoya en la restricción GiST para carreras.
 - Una sola identidad Better Auth. Roles resueltos en el servidor; perfiles Customer y Staff separados. Una coincidencia de datos de contacto no concede acceso a historiales anteriores.
+- El calendario administrativo usa **CalendarKit Pro 2.0.0** (MIT) como componente cliente con vistas día/semana/mes/próximas, navegación por rango y filtro por profesional. Las reservas se cargan en el servidor por rango y alcance de rol; la lógica de disponibilidad, estados y creación sigue en Booking Core.
 - El cliente Prisma se reutiliza por instancia caliente de Node.js; en Neon se recomienda la URL pooled para ejecución y la directa para migraciones.

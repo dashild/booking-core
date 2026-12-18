@@ -63,6 +63,23 @@ export function getCalendarRange(view: CalendarView, date: string, timezone: str
   };
 }
 
+/**
+ * Wide enough for a whole month grid (including leading/trailing days), a
+ * week around the focused date and the 30-day agenda from CalendarKit Pro.
+ */
+export function getCalendarFetchRange(date: string, timezone: string) {
+  const current = Temporal.PlainDate.from(date);
+  const monthStart = current.with({ day: 1 });
+  const startDate = monthStart.subtract({ days: 7 });
+  let endDate = monthStart.add({ months: 1 }).add({ days: 7 });
+  const agendaEnd = current.add({ days: 45 });
+  if (Temporal.PlainDate.compare(agendaEnd, endDate) > 0) endDate = agendaEnd;
+  return {
+    start: localTimeToInstant(startDate.toString(), 0, timezone),
+    end: localTimeToInstant(endDate.toString(), 0, timezone),
+  };
+}
+
 export function dateKeyInTimeZone(instant: Date, timezone: string): string {
   return dateInTimeZone(instant, timezone);
 }

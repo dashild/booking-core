@@ -8,7 +8,7 @@
 2. **Fase 1 — Fundamentos.** Completada: auth, roles, bootstrap de propietario, estructura y comprobaciones móviles.
 3. **Fase 2 — Recursos.** Completada: Settings, Clientes, Staff, Servicios, horarios, ausencias, bloqueos y cierres. Quedan pruebas de todas las combinaciones de permisos.
 4. **Fase 3 — Reservas.** Motor de disponibilidad y creación manual implementados; acciones básicas de estado y GiST activas. Pendiente: reprogramación/cancelación con condiciones de política, motivos desde formularios nativos, solicitudes públicas y más pruebas de autorización.
-5. **Fase 4 — Operación.** Widgets, agenda diaria/semanal/mensual/lista y calendario móvil implementados. Pendiente: acciones rápidas nativas o enlaces dedicados, vistas más ricas del calendario y edición de reservas desde la agenda.
+5. **Fase 4 — Operación.** Widgets y calendario migrado a CalendarKit Pro con vistas día/semana/mes/próximas, navegación por fechas, filtro por profesional y agenda móvil. Pendiente: acciones rápidas nativas, crear/editar reservas desde el propio calendario (arrastrar y soltar con validación de disponibilidad) y recordatorios/notificaciones.
 6. **Fase 5 — Público.** Parcial: landing dinámica, flujo público con elección de servicio/profesional/fecha/hora, reserva como invitado o con sesión, revalidación en servidor, rate limiting y confirmación. Pendientes: PWA (manifest/iconos) y flujo de registro público.
 7. **Fase 6 — Cuenta.** Pendiente: registro público verificado, recuperación, historial propio, cancelación/reprogramación con reglas del negocio y perfil.
 8. **Fase 7 — Entrega.** Parcial: typecheck, lint, unitarias, integración y E2E locales; pendientes smoke test en Netlify con Neon, auditoría de seguridad completa y guía final de instancias.

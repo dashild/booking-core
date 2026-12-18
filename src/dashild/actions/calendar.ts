@@ -5,6 +5,11 @@ import { z } from "zod";
 
 import { BookingError, createBooking } from "../../domain/bookings";
 import { localTimeToInstant } from "../../domain/availability";
+import {
+  canViewCalendar,
+  getCalendarEvents,
+} from "../../domain/calendar-data";
+import type { CalendarEventDto } from "../../domain/calendar-events";
 import { parseTimeInput } from "../../domain/settings";
 import { prisma } from "../../lib/prisma";
 import { getCurrentUser } from "../../lib/session";
@@ -19,6 +24,45 @@ const adminBookingSchema = z.object({
   customerNotes: z.string().trim().max(2000),
   internalNotes: z.string().trim().max(2000),
 });
+
+const calendarLoadSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  staffId: z.string().min(1).max(64).optional(),
+});
+
+export type LoadCalendarBookingsResult =
+  | { ok: true; events: CalendarEventDto[] }
+  | { ok: false; message: string };
+
+export async function loadCalendarBookings(input: {
+  date: string;
+  staffId?: string;
+}): Promise<LoadCalendarBookingsResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, message: "No autenticado." };
+  if (!canViewCalendar(user)) {
+    return { ok: false, message: "Sin permiso para ver el calendario." };
+  }
+  const parsed = calendarLoadSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, message: "Fecha del calendario no válida." };
+  }
+  try {
+    const settings = await prisma.businessSettings.findUnique({
+      where: { id: 1 },
+      select: { timezone: true },
+    });
+    const timezone = settings?.timezone ?? "Europe/Madrid";
+    const events = await getCalendarEvents(user, {
+      date: parsed.data.date,
+      timezone,
+      staffId: parsed.data.staffId,
+    });
+    return { ok: true, events };
+  } catch {
+    return { ok: false, message: "No se pudieron cargar las reservas del calendario." };
+  }
+}
 
 function back(date: string, error?: string): never {
   const query = new URLSearchParams({ view: "day", date });

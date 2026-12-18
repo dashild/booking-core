@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { allowedNextStatuses, canTransitionBooking } from "../../src/domain/booking-status";
+import { getCalendarFetchRange } from "../../src/domain/calendar";
 import { normalizeOptionalEmail, normalizePhone } from "../../src/domain/phone";
 import { bookingSettingsError, DEFAULT_LABELS, readLabels } from "../../src/domain/settings";
 
@@ -24,6 +25,16 @@ test("las transiciones de reserva no permiten saltos inválidos", () => {
   assert.equal(canTransitionBooking("completed", "cancelled"), false);
   assert.deepEqual(allowedNextStatuses("cancelled"), []);
   assert.equal(canTransitionBooking("confirmed", "no_show"), true);
+});
+
+test("el rango del calendario cubre la rejilla mensual y la agenda próxima", () => {
+  const range = getCalendarFetchRange("2026-12-18", "Europe/Madrid");
+  assert.equal(range.start.toISOString(), "2026-11-23T23:00:00.000Z");
+  assert.equal(range.end.toISOString(), "2027-01-31T23:00:00.000Z");
+
+  const endOfMonth = getCalendarFetchRange("2026-12-31", "Europe/Madrid");
+  assert.ok(endOfMonth.start <= new Date("2026-11-23T23:00:00.000Z"));
+  assert.ok(endOfMonth.end >= new Date("2027-02-13T00:00:00.000Z"));
 });
 
 test("valida combinaciones de configuración de reservas", () => {
