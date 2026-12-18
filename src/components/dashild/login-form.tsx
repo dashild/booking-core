@@ -49,7 +49,7 @@ export function LoginForm({ next }: { next?: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-6">
+    <form onSubmit={onSubmit} method="post" action="/login" className="flex flex-col gap-6">
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="email">Email</FieldLabel>

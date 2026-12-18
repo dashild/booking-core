@@ -71,7 +71,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-6">
+    <form onSubmit={onSubmit} method="post" action="/reset-password" className="flex flex-col gap-6">
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="password">New password</FieldLabel>

@@ -53,7 +53,7 @@ export function ForgotPasswordForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-6">
+    <form onSubmit={onSubmit} method="post" action="/forgot-password" className="flex flex-col gap-6">
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="email">Email</FieldLabel>

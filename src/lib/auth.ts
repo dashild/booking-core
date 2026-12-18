@@ -14,15 +14,22 @@ import { nextCookies } from "better-auth/next-js";
  * The bootstrap CLI creates the first owner. Public sign-up stays disabled
  * until the verified customer registration flow is ready.
  */
+function trustedOrigins(): string[] {
+  return [
+    process.env.BETTER_AUTH_URL,
+    ...(process.env.BETTER_AUTH_TRUSTED_ORIGINS ?? "").split(","),
+  ]
+    .map((origin) => origin?.trim())
+    .filter((origin): origin is string => Boolean(origin));
+}
+
 function createAuth() {
   return betterAuth({
     database: prismaAdapter(prisma, {
       provider: "postgresql",
     }),
     appName: "Booking Core",
-    trustedOrigins: process.env.BETTER_AUTH_URL
-      ? [process.env.BETTER_AUTH_URL]
-      : [],
+    trustedOrigins: trustedOrigins(),
     rateLimit: {
       enabled: true,
       window: 60,
