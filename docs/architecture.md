@@ -1,0 +1,31 @@
+# Arquitectura de Booking Core
+
+Una instalación por negocio: aplicación Next.js, base PostgreSQL, dominio y secretos propios. El monolito separa el dominio de reservas, persistencia Prisma, integración Dashild, interfaz pública y cuenta del cliente. El panel usa los recursos, políticas y acciones de Dashild; cualquier mutación de reservas debe pasar por el mismo motor que utiliza el flujo público.
+
+## Fase 0: validación técnica
+
+- Dashild `0.1.0-alpha.17`: scaffold oficial, App Router, Prisma 7, Better Auth, recursos declarativos, políticas y acciones de servidor. Sin `--tenancy`. El panel se monta en `/dashboard`.
+- Porto `0.1.0`: `detect`, `doctor`, `add` e `install --locked` delegan a pnpm. Porto no gestiona runtimes ni servicios; conserva el manifiesto y lockfile de pnpm.
+- Lerd publica PostgreSQL 16 en `127.0.0.1:5432` para aplicaciones del host. El comando oficial `lerd db:create booking_core --service postgres` crea `booking_core` y `booking_core_testing`; `psql` confirmó el destino y la disponibilidad de `btree_gist`.
+- Prisma genera el cliente tipado y los metadatos de Dashild desde un único esquema. El runtime usa `@prisma/adapter-pg` en Node.js, tanto en desarrollo con Lerd como en Netlify Functions con Neon. El modo de ejecución ya no depende de un runtime de Workers.
+- La compilación de Next.js usa Webpack (`next build --webpack`) por compatibilidad con el árbol de dependencias actual; `next dev` puede usar Turbopack. Netlify detecta Next.js y aprovisiona automáticamente su runtime, que agrupa SSR, Server Components, Route Handlers y Server Actions en funciones Node.js.
+- **Confirmado en Node:** migración en Lerd, propietario, login, protección de ruta, recursos nativos de Dashild, configuración, disponibilidad, calendario, widgets, creación de reservas y flujo público. Playwright verificó recursos, configuración, calendario, dashboard y reserva pública en móvil.
+- **Producción:** la base Neon de producción tiene las migraciones aplicadas y datos de demostración; Netlify es el destino de ejecución de la aplicación. El flujo de autenticación y persistencia se valida contra la URL pública.
+
+## Funciones serverless
+
+Netlify ejecuta el servidor de Next.js en una función Node.js por despliegue. No solo son serverless las rutas `/api`:
+
+- **Route Handler `/api/auth/[...all]`**: Better Auth para login, sesión, logout, recuperación y verificación.
+- **SSR y Server Components**: `/` (landing dinámica), `/login`, `/forgot-password`, `/reset-password`, `/reservar`, `/reservar/confirmacion` y `/dashboard/[[...dashild]]` consultan PostgreSQL y se renderizan en servidor cuando corresponde.
+- **Server Actions**: las mutaciones de recursos y acciones de Dashild, configuración, disponibilidad, calendario y creación pública de reservas son funciones de servidor invocadas por POST dentro de las rutas anteriores; no son endpoints `/api` independientes.
+- **Sin workers en segundo plano**: no hay cron, colas, procesos persistentes ni tareas programadas en el MVP.
+
+## Decisiones del dominio
+
+- Guardar instantes como `timestamptz` y minutos de horarios como hora civil del negocio. La zona horaria IANA se aplica al generar y presentar slots.
+- Modelar ocupación con intervalos semiabiertos `[inicio, fin)` e incluir el tiempo de preparación/limpieza en la ocupación. Usar exclusión GiST por profesional para reservas no canceladas, con `btree_gist` en una migración SQL.
+- Guardar precio, duración y márgenes aplicados en la reserva. Revalidar en una transacción e impedir que los formularios CRUD escriban directamente en reservas.
+- El flujo público (`/reservar`) reutiliza `calculateAvailability` y `createBooking`; las reservas de invitado normalizan el teléfono y no vinculan cuentas automáticamente. La creación pública registra intentos por hash de IP en `RateLimitEvent` (20 intentos por 15 minutos) y se apoya en la restricción GiST para carreras.
+- Una sola identidad Better Auth. Roles resueltos en el servidor; perfiles Customer y Staff separados. Una coincidencia de datos de contacto no concede acceso a historiales anteriores.
+- El cliente Prisma se reutiliza por instancia caliente de Node.js; en Neon se recomienda la URL pooled para ejecución y la directa para migraciones.

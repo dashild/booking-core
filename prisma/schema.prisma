@@ -1,0 +1,303 @@
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+generator dashild {
+  provider = "dashild-prisma-generator"
+  output   = "../src/generated/dashild"
+}
+
+// Better Auth models. Added by `dashild init --auth better-auth`.
+model User {
+  id            String    @id
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  role          UserRole  @default(customer)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+  customer      Customer?
+  staff         Staff?
+}
+
+enum UserRole {
+  owner
+  receptionist
+  staff
+  customer
+}
+
+model Service {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  description     String?
+  priceCents      Int
+  durationMinutes Int
+  bufferMinutes   Int      @default(0)
+  imageUrl        String?
+  color           String?
+  active          Boolean  @default(true)
+  displayOrder    Int      @default(0)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  staff           Staff[]
+  bookings        Booking[]
+
+  @@index([active, displayOrder])
+}
+
+model Customer {
+  id            String    @id @default(cuid())
+  firstName     String
+  lastName      String
+  phone         String    @unique
+  email         String?
+  internalNotes String?
+  active        Boolean   @default(true)
+  userId        String?   @unique
+  user          User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  bookings      Booking[]
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+}
+
+model Staff {
+  id               String         @id @default(cuid())
+  firstName        String
+  lastName         String
+  photoUrl         String?
+  phone            String?
+  email            String?
+  specialty        String?
+  bio              String?
+  color            String         @default("#315FAA")
+  active           Boolean        @default(true)
+  publiclyBookable Boolean        @default(true)
+  displayOrder     Int            @default(0)
+  userId           String?        @unique
+  user             User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  services         Service[]
+  hours            StaffHour[]
+  absences         StaffAbsence[]
+  blocks           ManualBlock[]
+  bookings         Booking[]
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
+
+  @@index([active, publiclyBookable, displayOrder])
+}
+
+model BusinessSettings {
+  id                   Int      @id @default(1)
+  name                 String
+  legalName            String?
+  taxId                String?
+  businessType         String   @default("generic")
+  shortDescription     String   @default("")
+  longDescription      String   @default("")
+  logoUrl              String?
+  faviconUrl           String?
+  phone                String   @default("")
+  whatsapp             String   @default("")
+  email                String   @default("")
+  address              String   @default("")
+  postalCode           String   @default("")
+  city                 String   @default("")
+  province             String   @default("")
+  country              String   @default("ES")
+  latitude             Float?
+  longitude            Float?
+  timezone             String   @default("Europe/Madrid")
+  locale               String   @default("es-ES")
+  currency             String   @default("EUR")
+  labels               Json     @default("{}")
+  appearance           Json     @default("{}")
+  social               Json     @default("{}")
+  onlineBooking        Boolean  @default(false)
+  allowGuests          Boolean  @default(true)
+  publicRegistration   Boolean  @default(false)
+  autoConfirm          Boolean  @default(false)
+  allowStaffSelection  Boolean  @default(true)
+  allowStaffAssignment Boolean  @default(true)
+  allowCancellation    Boolean  @default(false)
+  allowRescheduling    Boolean  @default(false)
+  cancellationMinutes  Int      @default(1440)
+  reschedulingMinutes  Int      @default(1440)
+  slotMinutes          Int      @default(15)
+  minLeadMinutes       Int      @default(60)
+  maxLeadDays          Int      @default(30)
+  gapMinutes           Int      @default(0)
+  confirmationMessage  String   @default("")
+  seo                  Json     @default("{}")
+  legal                Json     @default("{}")
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model BusinessHour {
+  id           String @id @default(cuid())
+  dayOfWeek    Int
+  opensMinute  Int
+  closesMinute Int
+
+  @@index([dayOfWeek, opensMinute])
+}
+
+model StaffHour {
+  id           String @id @default(cuid())
+  staffId      String
+  staff        Staff  @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  dayOfWeek    Int
+  opensMinute  Int
+  closesMinute Int
+
+  @@index([staffId, dayOfWeek])
+}
+
+enum AbsenceKind {
+  vacation
+  absence
+}
+
+model StaffAbsence {
+  id        String      @id @default(cuid())
+  staffId   String
+  staff     Staff       @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  kind      AbsenceKind @default(vacation)
+  startsAt  DateTime    @db.Timestamptz(3)
+  endsAt    DateTime    @db.Timestamptz(3)
+  notes     String?
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@index([staffId, startsAt, endsAt])
+}
+
+model BusinessClosure {
+  id        String   @id @default(cuid())
+  startsAt  DateTime @db.Timestamptz(3)
+  endsAt    DateTime @db.Timestamptz(3)
+  reason    String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([startsAt, endsAt])
+}
+
+model ManualBlock {
+  id        String   @id @default(cuid())
+  staffId   String?
+  staff     Staff?   @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  startsAt  DateTime @db.Timestamptz(3)
+  endsAt    DateTime @db.Timestamptz(3)
+  reason    String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([staffId, startsAt, endsAt])
+}
+
+enum BookingStatus {
+  pending
+  confirmed
+  in_progress
+  completed
+  cancelled
+  no_show
+}
+
+enum BookingSource {
+  online
+  manual
+  phone
+  whatsapp
+  walk_in
+}
+
+model Booking {
+  id                 String        @id @default(cuid())
+  reference          String        @unique
+  customerId         String
+  customer           Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  staffId            String
+  staff              Staff         @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  serviceId          String
+  service            Service       @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  startsAt           DateTime      @db.Timestamptz(3)
+  endsAt             DateTime      @db.Timestamptz(3)
+  occupiedUntil      DateTime      @db.Timestamptz(3)
+  durationMinutes    Int
+  priceCents         Int
+  bufferMinutes      Int           @default(0)
+  status             BookingStatus @default(pending)
+  source             BookingSource @default(manual)
+  customerNotes      String?
+  internalNotes      String?
+  cancellationReason String?
+  cancelledAt        DateTime?     @db.Timestamptz(3)
+  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@index([staffId, startsAt])
+  @@index([customerId, startsAt])
+  @@index([serviceId, startsAt])
+  @@index([status, startsAt])
+  @@index([startsAt])
+}
+
+model RateLimitEvent {
+  id        String   @id @default(cuid())
+  key       String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([key, createdAt])
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}

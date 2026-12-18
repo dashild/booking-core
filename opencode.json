@@ -1,0 +1,10 @@
+{
+  "mcp": {
+    "servers": {
+      "neon-booking": {
+        "type": "remote",
+        "url": "https://mcp.neon.tech/mcp?projectId=wandering-moon-81591828&category=branches&category=endpoints&category=schema&category=querying&secrets=none"
+      }
+    }
+  }
+}

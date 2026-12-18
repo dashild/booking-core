@@ -1,0 +1,137 @@
+import { z } from "zod";
+
+export const DAY_NAMES = [
+  "Domingo",
+  "Lunes",
+  "Martes",
+  "Miércoles",
+  "Jueves",
+  "Viernes",
+  "Sábado",
+] as const;
+
+const nullableText = (max: number) =>
+  z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? null : value),
+    z.string().trim().max(max).nullable(),
+  );
+
+const optionalString = (max: number) => z.string().trim().max(max);
+
+const textEmail = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254)
+  .refine((value) => value === "" || z.string().email().safeParse(value).success, "El correo electrónico no es válido.");
+
+function validTimeZone(value: string) {
+  try {
+    new Intl.DateTimeFormat("es", { timeZone: value }).format();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const generalSettingsSchema = z.object({
+  name: z.string().trim().min(1, "El nombre comercial es obligatorio.").max(120),
+  legalName: nullableText(160),
+  taxId: nullableText(40),
+  businessType: z.string().trim().min(1).max(60),
+  shortDescription: z.string().trim().max(300),
+  longDescription: z.string().trim().max(4000),
+  logoUrl: nullableText(2048),
+  phone: optionalString(32),
+  whatsapp: optionalString(32),
+  email: textEmail,
+  address: z.string().trim().max(240),
+  postalCode: z.string().trim().max(20),
+  city: z.string().trim().max(120),
+  province: z.string().trim().max(120),
+  country: z.string().trim().toUpperCase().length(2),
+  timezone: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .refine(validTimeZone, "La zona horaria IANA no es válida."),
+  locale: z.string().trim().min(2).max(20),
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Usa un código ISO de tres letras."),
+});
+
+export type GeneralSettingsInput = z.infer<typeof generalSettingsSchema>;
+
+export const labelsSchema = z.object({
+  staffPlural: z.string().trim().min(1).max(60),
+  staffSingular: z.string().trim().min(1).max(60),
+  booking: z.string().trim().min(1).max(60),
+  customer: z.string().trim().min(1).max(60),
+  service: z.string().trim().min(1).max(60),
+});
+
+export type BusinessLabels = z.infer<typeof labelsSchema>;
+
+export const DEFAULT_LABELS: BusinessLabels = {
+  staffPlural: "Profesionales",
+  staffSingular: "Profesional",
+  booking: "Reserva",
+  customer: "Cliente",
+  service: "Servicio",
+};
+
+export function readLabels(value: unknown): BusinessLabels {
+  const parsed = labelsSchema.safeParse(value);
+  return parsed.success ? parsed.data : DEFAULT_LABELS;
+}
+
+export const bookingSettingsSchema = z.object({
+  onlineBooking: z.boolean(),
+  allowGuests: z.boolean(),
+  publicRegistration: z.boolean(),
+  autoConfirm: z.boolean(),
+  allowStaffSelection: z.boolean(),
+  allowStaffAssignment: z.boolean(),
+  allowCancellation: z.boolean(),
+  allowRescheduling: z.boolean(),
+  cancellationMinutes: z.coerce.number().int().min(0).max(525_600),
+  reschedulingMinutes: z.coerce.number().int().min(0).max(525_600),
+  slotMinutes: z.coerce.number().int().refine((value) => [5, 10, 15, 30].includes(value), "El intervalo debe ser 5, 10, 15 o 30 minutos."),
+  minLeadMinutes: z.coerce.number().int().min(0).max(525_600),
+  maxLeadDays: z.coerce.number().int().min(1).max(3650),
+  gapMinutes: z.coerce.number().int().min(0).max(1440),
+  confirmationMessage: z.string().trim().max(2000),
+});
+
+export type BookingSettingsInput = z.infer<typeof bookingSettingsSchema>;
+
+export function bookingSettingsError(input: BookingSettingsInput, hasOpeningHours: boolean): string | null {
+  if (input.onlineBooking && !input.allowGuests && !input.publicRegistration) {
+    return "Para aceptar reservas online sin invitados, activa el registro público de clientes.";
+  }
+  if (input.onlineBooking && !input.allowStaffSelection && !input.allowStaffAssignment) {
+    return "Activa la selección de profesional o la asignación automática para poder reservar.";
+  }
+  if (input.onlineBooking && !hasOpeningHours) {
+    return "Configura al menos una franja de apertura antes de activar las reservas online.";
+  }
+  return null;
+}
+
+export function parseTimeInput(value: unknown, allowEndOfDay = false): number | null {
+  if (typeof value !== "string") return null;
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
+  if (match) return Number(match[1]) * 60 + Number(match[2]);
+  if (allowEndOfDay && value === "24:00") return 1440;
+  return null;
+}
+
+export function formatMinute(minute: number): string {
+  const hours = Math.floor(minute / 60);
+  const minutes = minute % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+export function checkboxValue(formData: FormData, key: string): boolean {
+  return formData.get(key) === "on";
+}

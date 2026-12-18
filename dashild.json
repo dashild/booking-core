@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "stackVersion": "0.1.0-alpha.17",
+  "template": {
+    "name": "basic",
+    "version": "0.0.0",
+    "source": "bundled"
+  },
+  "auth": "better-auth",
+  "database": "postgresql",
+  "panelPath": "/dashboard",
+  "createdAt": "2026-12-17T16:40:28.234Z"
+}

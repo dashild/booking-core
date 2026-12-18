@@ -1,0 +1,50 @@
+# Hallazgos sobre Dashild y Porto
+
+| Proyecto | Hallazgo | Extensión o mejora propuesta |
+|---|---|---|
+| Porto 0.1.0 | No hay recetas de Next.js o Dashild en el catálogo incluido. | Una receta local puede expresar operaciones ya soportadas; para automatizar el flujo completo, proponer detección de App Router y una receta probada en una fixture con Prisma y pnpm. El bootstrap actual usa el CLI oficial de Dashild. |
+| Porto 0.1.0 | Por diseño, no inicia servicios, instala runtimes ni ejecuta servidores arbitrarios. | Documentar el caso de uso como composición Porto/pnpm + Lerd + Dashild. Mantener el servicio PostgreSQL fuera de Porto. |
+| Dashild alpha.15 | El arranque incluye Better Auth y plantillas; la separación entre usuarios del panel y clientes es responsabilidad de la app. | Usar el contrato `panel.auth`, políticas y acciones nativas. Proponer un ejemplo upstream de panel single-tenant con área de cliente y un hook explícito de admisión al panel. |
+| Dashild alpha.15 | `AdminPage` resuelve recursos, pero no declara páginas personalizadas ni permite registrar un renderer de lista móvil. `DataTable` ofrece una tabla y el shell sí tiene navegación responsive. | El `AdminShell` exportado permite montar vistas personalizadas en rutas explícitas. Proponer un registro de páginas y una variante de lista con tarjetas, reutilizando la paginación, los filtros y las acciones nativas. |
+| Dashild alpha.15 | Reproducido en Playwright: `ResourceForm` envía los campos numéricos como cadenas, pero el esquema de escritura del runtime espera números Prisma, por lo que guardar un servicio con campos `Int` falla. Las reglas `min/max` del formulario se aplican además a la longitud de la cadena. | Normalización acotada con Zod en la Server Action de la aplicación, seguida de la escritura normal de Dashild. Proponer compartir las reglas numéricas y probar la creación y edición desde el formulario real upstream. |
+
+## Bloqueo: tarjetas móviles en las listas nativas de Dashild
+
+**Resuelto en `0.1.0-alpha.16`:** Booking Core usa `table.mobileCards` en Servicios. Playwright verificó la tarjeta y sus datos a 320, 375, 390 y 430 px, y la tabla en escritorio. El mismo flujo comprobó la validación de enteros y la persistencia sin la conversión local anterior.
+
+**Afecta a:** Dashild `0.1.0-alpha.15`, tanto en npm como en el checkout local `a02dbe5`. Bloquea la entrega mobile-first de Clientes, Personal, Servicios y Reservas.
+
+**Reproducción:** abrir `/dashboard/services` como propietario con al menos un servicio y emular 320, 375, 390 o 430 px de ancho. Las filas siguen renderizadas como tabla y su contenedor permite desplazamiento horizontal. La comprobación previa de que el documento completo no desborda no comprueba que la lista tenga tarjetas: el desplazamiento puede ocurrir dentro del contenedor.
+
+**Causa:** `packages/admin/src/components/resource-table.tsx:234–261` siempre monta `DataTable` para resultados no vacíos; `packages/admin/src/ui/table.tsx:10` da desplazamiento horizontal a su contenedor. `packages/core/src/index.ts:121–127` no ofrece una variante de lista, y el registro en `packages/admin/src/registry.tsx:36–39` sustituye celdas y campos, pero no filas ni listas completas. Extender una celda no cambia ese contrato. Crear otro listado bajo `AdminShell` exigiría volver a cablear datos, búsqueda, filtros, paginación, menús y acciones por recurso.
+
+**Resultado esperado en Dashild:**
+
+- Permitir elegir tarjetas para móvil y conservar la tabla para escritorio, sin cambiar las rutas ni la consulta del recurso. La configuración debe poder seleccionar los campos prioritarios de cada tarjeta.
+- Reutilizar búsqueda, filtros, paginación, estados vacíos y acciones de fila. Las tarjetas deben respetar las mismas políticas, confirmaciones y permisos que la tabla.
+- Probar en 320, 375, 390 y 430 px que no hay que desplazar horizontalmente el listado para usarlo y que sus controles principales tienen objetivos táctiles de al menos 44 × 44 px. En escritorio, verificar que se conserva la tabla y la ordenación.
+
+**Condición para reanudar Booking Core:** integrar la versión parcheada y repetir la prueba sobre el recurso nativo `Service`. La variante móvil debe funcionar sin un listado paralelo en Booking Core.
+
+## Resuelto en `0.1.0-alpha.17`: vaciar campos de texto opcionales
+
+**Afecta a:** Dashild `0.1.0-alpha.16`. En `0.1.0-alpha.17` Dashild envía `null` al vaciar un control opcional y el runtime lo persiste como `NULL`; Booking Core lo verificó en navegador y contra PostgreSQL. El recurso Cliente permite borrar correo y notas desde el formulario nativo.
+
+1. Crear un servicio con una descripción y abrir su edición nativa.
+2. Vaciar por completo **Descripción** y guardar.
+3. La aplicación redirige con `flash=saved`, pero al reabrir la edición el valor anterior permanece. Una consulta directa a PostgreSQL confirma que nunca se eliminó.
+
+El esquema del formulario transforma `""` en `undefined`, de modo que la edición interpreta el campo como omitido. Un `null` explícito también se rechaza al editar texto. Los recursos de Clientes y Personal necesitan poder retirar correos, notas y otros datos opcionales de forma explícita; un mensaje de éxito que conserva esos datos bloquea su uso.
+
+**Criterio para reanudar:** distinguir entre omitir y vaciar un campo en la edición nativa, persistir `NULL` al vaciar un campo nullable y comprobarlo en PostgreSQL. Mantener la validación de los campos obligatorios y el comportamiento numérico de alpha.16. **Validado en alpha.17.**
+
+## Seguimiento upstream
+
+- [Dashild #5 — Vaciar un campo de texto nullable no elimina el valor](https://github.com/dashild/dashild/issues/5): validado en alpha.17.
+- **Observación abierta (no bloqueante):** los widgets personalizados no existen todavía en alpha.17; para las acciones rápidas del dashboard habrá que esperar widgets personalizados o usar enlaces desde las páginas. Las acciones nativas de fila tampoco recogen datos en un diálogo de confirmación, por lo que el motivo de cancelación libre necesita una página/acción propia o una futura acción con formulario.
+- [Dashild #3 — Tarjetas móviles en listas nativas](https://github.com/dashild/dashild/issues/3): validado en alpha.16.
+- [Dashild #4 — Validación de campos numéricos](https://github.com/dashild/dashild/issues/4).
+- [Dashild #2 — Páginas personalizadas con navegación y permisos](https://github.com/dashild/dashild/issues/2).
+- [Porto #1 — Detección de App Router y receta para Dashild](https://github.com/getporto/porto/issues/1).
+
+Referencias: [Dashild: instalación](https://dashild.vercel.app/getting-started/installation/), [políticas](https://dashild.vercel.app/guides/policies/), [personalización](https://dashild.vercel.app/guides/customization/), [Porto: arquitectura](https://github.com/getporto/porto/blob/main/docs/architecture.md).

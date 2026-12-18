@@ -1,0 +1,35 @@
+import { defineResource } from "@dashild/core";
+
+export const serviceResource = defineResource({
+  model: "Service",
+  policy: { scope: "instance" },
+  navigation: { label: "Servicios", slug: "services", icon: "tag" },
+  table: {
+    searchable: ["name", "slug"],
+    mobileCards: {
+      primary: "name",
+      secondary: ["priceCents", "durationMinutes", "active"],
+    },
+    columns: [
+      { field: "name", label: "Nombre", sortable: true },
+      { field: "priceCents", label: "Precio (céntimos)", sortable: true },
+      { field: "durationMinutes", label: "Duración (min)", sortable: true },
+      { field: "active", label: "Activo", format: "badge" },
+    ],
+    filters: [{ field: "active", type: "boolean", label: "Activo" }],
+  },
+  form: {
+    fields: [
+      { field: "name", type: "text", label: "Nombre", rules: { required: true, min: 1, max: 120, pattern: "\\S" } },
+      { field: "slug", type: "text", label: "Slug", rules: { required: true, max: 120, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" } },
+      { field: "description", type: "textarea", label: "Descripción", rules: { max: 2000 } },
+      { field: "priceCents", type: "number", label: "Precio (céntimos)", rules: { required: true, min: 0, max: 10_000_000 } },
+      { field: "durationMinutes", type: "number", label: "Duración (min)", rules: { required: true, min: 1, max: 1440 } },
+      { field: "bufferMinutes", type: "number", label: "Margen posterior (min)", default: 0, rules: { required: true, min: 0, max: 1440 } },
+      { field: "imageUrl", type: "text", label: "URL de la imagen", rules: { max: 2048, pattern: "^https://[^\\s]+$" } },
+      { field: "color", type: "text", label: "Color hexadecimal", rules: { pattern: "^#[a-fA-F0-9]{6}$" } },
+      { field: "active", type: "boolean", label: "Activo", default: true },
+      { field: "displayOrder", type: "number", label: "Orden", default: 0, rules: { required: true, min: 0, max: 10_000 } },
+    ],
+  },
+});

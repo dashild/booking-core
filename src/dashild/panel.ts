@@ -1,0 +1,38 @@
+// dashild:generated 0.1.0-alpha.15
+import { definePanel } from "@dashild/core";
+
+import { signOut } from "../lib/auth-actions";
+import { getCurrentUser } from "../lib/session";
+import { serviceResource } from "./resources/service";
+import { customerResource } from "./resources/customer";
+import { staffResource } from "./resources/staff";
+import { bookingResource } from "./resources/booking";
+import { settingsPage } from "./pages/settings";
+import { calendarPage } from "./pages/calendar";
+import { availabilityPage } from "./pages/availability";
+import { dashboardOverviewWidget, upcomingBookingsWidget } from "./widgets/dashboard-overview";
+
+/**
+ * Panel configuration.
+ *
+ * Better Auth is wired in lib/auth.ts. The other packages never import it:
+ * the panel only needs getCurrentUser and signOut.
+ */
+export const panel = definePanel({
+  title: "Administración",
+  path: "/dashboard",
+  locale: "es",
+  theme: { defaultMode: "system", toggle: true },
+  resources: [
+    serviceResource,
+    customerResource,
+    staffResource,
+    bookingResource,
+  ],
+  pages: [calendarPage, availabilityPage, settingsPage],
+  widgets: [dashboardOverviewWidget, upcomingBookingsWidget],
+  auth: {
+    getCurrentUser,
+    signOut,
+  },
+});
