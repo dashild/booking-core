@@ -21,7 +21,7 @@ export const bookingResource = defineResource({
       { field: "customer", label: "Cliente", display: "firstName", sortable: true },
       { field: "service", label: "Servicio", display: "name" },
       { field: "staff", label: "Personal", display: "firstName" },
-      { field: "startsAt", label: "Inicio", format: "datetime", sortable: true },
+      { field: "startsAt", label: "Inicio", format: "datetime", cell: "businessDate", sortable: true },
       { field: "durationMinutes", label: "Duración (min)", format: "number" },
       {
         field: "priceCents",
