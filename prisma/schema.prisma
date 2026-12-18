@@ -242,12 +242,49 @@ model Booking {
   cancelledAt        DateTime?     @db.Timestamptz(3)
   createdAt          DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
+  notifications      BookingNotification[]
 
   @@index([staffId, startsAt])
   @@index([customerId, startsAt])
   @@index([serviceId, startsAt])
   @@index([status, startsAt])
   @@index([startsAt])
+}
+
+enum BookingNotificationKind {
+  booking_created
+  booking_confirmed
+  booking_modified
+  booking_cancelled
+  booking_reminder
+}
+
+enum BookingNotificationStatus {
+  pending
+  sent
+  failed
+}
+
+model BookingNotification {
+  id           String                    @id @default(cuid())
+  bookingId    String
+  booking      Booking                   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  kind         BookingNotificationKind
+  dedupeKey    String                    @unique
+  recipient    String
+  subject      String
+  text         String
+  html         String?
+  status       BookingNotificationStatus @default(pending)
+  attempts     Int                       @default(0)
+  lastError    String?
+  scheduledFor DateTime                  @default(now()) @db.Timestamptz(3)
+  sentAt       DateTime?                 @db.Timestamptz(3)
+  createdAt    DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime                  @updatedAt @db.Timestamptz(3)
+
+  @@index([status, scheduledFor])
+  @@index([bookingId])
 }
 
 model RateLimitEvent {

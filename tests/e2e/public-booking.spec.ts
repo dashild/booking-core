@@ -81,7 +81,7 @@ test("Landing y reserva pública como invitado", async ({ browser, page }) => {
     await guest.getByLabel("Nombre", { exact: true }).fill("Invitado");
     await guest.getByLabel("Apellidos", { exact: true }).fill(suffix);
     await guest.getByLabel("Teléfono", { exact: true }).fill(`+3462${Math.floor(1000000 + Math.random() * 8999999)}`);
-    await guest.getByLabel("Correo electrónico (opcional)", { exact: true }).fill(`${suffix}@example.test`);
+    await guest.getByLabel("Correo electrónico", { exact: true }).fill(`${suffix}@example.test`);
     await guest.getByRole("checkbox").check();
     await guest.getByRole("button", { name: "Confirmar reserva" }).click();
     await expect(guest).toHaveURL(/\/reservar\/confirmacion\?ref=BK-/);

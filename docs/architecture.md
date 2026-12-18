@@ -19,7 +19,8 @@ Netlify ejecuta el servidor de Next.js en una función Node.js por despliegue. N
 - **Route Handler `/api/auth/[...all]`**: Better Auth para login, sesión, logout, recuperación y verificación.
 - **SSR y Server Components**: `/` (landing dinámica), `/login`, `/forgot-password`, `/reset-password`, `/reservar`, `/reservar/confirmacion` y `/dashboard/[[...dashild]]` consultan PostgreSQL y se renderizan en servidor cuando corresponde.
 - **Server Actions**: las mutaciones de recursos y acciones de Dashild, configuración, disponibilidad, calendario (incluida la carga de reservas por rango desde el cliente) y creación pública de reservas son funciones de servidor invocadas por POST dentro de las rutas anteriores; no son endpoints `/api` independientes.
-- **Sin workers en segundo plano**: no hay cron, colas, procesos persistentes ni tareas programadas en el MVP.
+- **Función programada de notificaciones**: `netlify/functions/booking-notifications.mts` se ejecuta cada 5 minutos en producción. Reintenta notificaciones pendientes/fallidas y envía el recordatorio de las reservas confirmadas que empiezan en los próximos 30 minutos (se envía entre 25 y 30 minutos antes). Las notificaciones se guardan en `BookingNotification` con clave única para evitar duplicados y no bloquean la reserva si falla el correo.
+- **Correo transaccional**: Resend envía la confirmación al crear una reserva (pendiente o confirmada), la confirmación al confirmarla, el aviso de cancelación y el recordatorio. El flujo público exige email para garantizar la confirmación. Con `RESEND_API_KEY` y `EMAIL_FROM` configurados en Netlify; en desarrollo sin clave se escribe en `EMAIL_OUTBOX`.
 
 ## Decisiones del dominio
 

@@ -1,6 +1,6 @@
 # Booking Core
 
-Base reutilizable de reservas para un único negocio por instalación. Integra Next.js, Dashild, Better Auth y PostgreSQL. El panel incluye los recursos nativos de **Servicios, Clientes, Personal y Reservas**, widgets de resumen, un **calendario** operativo con creación manual de reservas, **configuración del negocio** y gestión de **disponibilidad** (horarios individuales, ausencias, bloqueos y cierres). El área pública ya tiene **landing dinámica**, flujo de reserva para invitados o clientes identificados, límite de intentos por IP y página de confirmación. El registro público de cuentas y el área privada del cliente están pendientes en el [plan](docs/roadmap.md).
+Base reutilizable de reservas para un único negocio por instalación. Integra Next.js, Dashild, Better Auth y PostgreSQL. El panel incluye los recursos nativos de **Servicios, Clientes, Personal y Reservas**, widgets de resumen y acciones rápidas, un **calendario** operativo con creación manual de reservas, **configuración del negocio** y gestión de **disponibilidad** (horarios individuales, ausencias, bloqueos y cierres). El área pública tiene una **landing con estética urbana de barbería**, flujo de reserva para invitados o clientes identificados, límite de intentos por IP, página de confirmación y correos de confirmación/cancelación con recordatorio 30 minutos antes. El registro público de cuentas y el área privada del cliente están pendientes en el [plan](docs/roadmap.md).
 
 ## Desarrollo local
 

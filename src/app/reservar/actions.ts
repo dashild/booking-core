@@ -95,6 +95,9 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
       if (!input.firstName || !input.lastName || !input.phone) {
         back(selection, "Indica tu nombre, apellidos y teléfono.");
       }
+      if (!input.email) {
+        back(selection, "Indica un correo electrónico para recibir la confirmación de tu reserva.");
+      }
       const phone = normalizePhone(input.phone);
       if (!phone) back(selection, "Introduce un teléfono válido.");
       const existing = await prisma.customer.findUnique({ where: { phone }, select: { id: true, active: true } });

@@ -2,6 +2,22 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+@font-face {
+  font-family: "Bebas Neue";
+  src: url("/fonts/bebas-neue-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Manrope";
+  src: url("/fonts/manrope-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+}
+
 /* The shell lives in @dashild/admin; Tailwind must scan its build. */
 @source "../../node_modules/@dashild/admin/dist";
 
@@ -129,5 +145,53 @@
   }
   html {
     @apply font-sans;
+  }
+}
+
+.barber-page {
+  font-family: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  accent-color: #f59e0b;
+}
+
+.barber-display {
+  font-family: "Bebas Neue", "Arial Narrow", Impact, sans-serif;
+  letter-spacing: 0.015em;
+}
+
+.barber-mobile-menu[popover] {
+  position: fixed;
+  inset: 4.75rem 1rem auto 1rem;
+  width: auto;
+  max-height: calc(100dvh - 6rem);
+  margin: 0;
+  padding: 1rem;
+  overflow: auto;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 1rem;
+  background: #131313;
+  color: #f4efe6;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
+}
+
+.barber-mobile-menu[popover]:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.barber-mobile-menu[popover]::backdrop {
+  background: rgb(0 0 0 / 0.6);
+  backdrop-filter: blur(4px);
+}
+
+@media (min-width: 768px) {
+  .barber-mobile-menu[popover]:popover-open {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
   }
 }

@@ -21,7 +21,8 @@ pnpm dev
    - `DIRECT_URL`: URL directa de Neon solo para migraciones.
    - `BETTER_AUTH_SECRET`: secreto aleatorio de 32 bytes en base64.
    - `BETTER_AUTH_URL`: dominio público, p. ej. `https://booking.lidaka.xyz`.
-   - `RESEND_API_KEY` y `EMAIL_FROM` si se configura correo transaccional.
+   - `RESEND_API_KEY` y `EMAIL_FROM` para correo transaccional y notificaciones de reservas (confirmación, cambios, cancelación y recordatorio). El dominio del remitente debe estar verificado en Resend.
+   - La función programada `booking-notifications` se despliega con el repositorio; en Netlify Free cuenta como consumo de funciones y tiene límite de 30 s por ejecución. Se ejecuta cada 5 minutos solo en el deploy de producción.
 3. Aplica las migraciones con `pnpm db:deploy` usando `DATABASE_URL` igual a `DIRECT_URL` en una máquina de operaciones; no hace falta ejecutarlas en el build de Netlify.
 4. Crea el propietario con `pnpm owner:create` apuntando al entorno de producción.
 5. Despliega con `pnpm dlx netlify-cli@27 deploy --prod --build` o mediante un push si el repositorio está conectado a Netlify.

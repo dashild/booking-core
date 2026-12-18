@@ -7,12 +7,13 @@ import { dayName, formatCalendarDate, formatTime, parseCalendarDate } from "../.
 import { getPublicAvailability } from "../../domain/public-availability";
 import { prisma } from "../../lib/prisma";
 import { getCurrentUser } from "../../lib/session";
+import { PublicHeader } from "../../components/public/public-header";
 
 const inputClass =
-  "min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring";
-const labelClass = "flex flex-col gap-1.5 text-sm font-medium";
+  "min-h-11 w-full min-w-0 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-base text-[#f4efe6] outline-none focus-visible:border-[#f59e0b] focus-visible:ring-2 focus-visible:ring-[#f59e0b]/40";
+const labelClass = "flex flex-col gap-1.5 text-sm font-medium text-[#e7e1d6]";
 const primaryButton =
-  "inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90";
+  "inline-flex min-h-11 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] transition-colors hover:bg-[#fbbf24]";
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -121,45 +122,58 @@ export default async function PublicBookingPage({
     slotStaff: selectedSlot ? slotStaff : undefined,
   });
 
+  const logo =
+    settings?.logoUrl && /^https?:\/\//i.test(settings.logoUrl)
+      ? settings.logoUrl
+      : null;
+
   return (
-    <main className="mx-auto flex min-h-svh w-full max-w-3xl flex-col gap-6 px-4 py-6 sm:py-10">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link href="/" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
-            {settings?.name ?? "Booking Core"}
+    <div className="barber-page min-h-svh bg-[#0b0b0c] text-[#f4efe6]">
+      <PublicHeader
+        name={settings?.name ?? "Booking Core"}
+        logoUrl={logo}
+        onlineBooking={onlineBooking}
+        phone={settings?.phone}
+        homePrefix="/"
+      />
+      <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 sm:py-12">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+              Reserva online
+            </p>
+            <h1 className="barber-display text-5xl leading-none sm:text-6xl">Reservar cita</h1>
+          </div>
+          <Link href={user ? "/" : `/login?next=${encodeURIComponent(currentUrl)}`} className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]">
+            {user ? "Inicio" : "Iniciar sesión"}
           </Link>
-          <h1 className="text-2xl font-semibold tracking-tight">Reservar cita</h1>
         </div>
-        <Link href={user ? "/" : `/login?next=${encodeURIComponent(currentUrl)}`} className="inline-flex min-h-11 items-center rounded-md border px-3 text-sm hover:bg-muted">
-          {user ? "Inicio" : "Iniciar sesión"}
-        </Link>
-      </header>
 
       {!onlineBooking ? (
-        <section className="rounded-lg border border-dashed p-5">
+        <section className="rounded-2xl border border-dashed border-white/15 bg-[#171717] p-5">
           <p className="text-sm">Las reservas online no están activadas. Puedes contactar con el negocio por teléfono.</p>
         </section>
       ) : (
         <>
           {error ? (
-            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
               {error}
             </p>
           ) : null}
 
-          <ol className="flex flex-wrap gap-2 text-xs text-muted-foreground" aria-label="Pasos de la reserva">
+          <ol className="flex flex-wrap gap-2 text-xs text-[#e7e1d6]/55" aria-label="Pasos de la reserva">
             {["Servicio", "Profesional", "Fecha y hora", "Confirmar"].map((label, index) => (
               <li key={label} className="flex items-center gap-1">
-                <span className="flex size-6 items-center justify-center rounded-full border">{index + 1}</span>
+                <span className="flex size-6 items-center justify-center rounded-full border border-white/20 text-[#f59e0b]">{index + 1}</span>
                 {label}
               </li>
             ))}
           </ol>
 
           <section aria-labelledby="service-heading" className="flex flex-col gap-3">
-            <h2 id="service-heading" className="text-lg font-medium">1. Elige un servicio</h2>
+            <h2 id="service-heading" className="barber-display text-3xl text-[#f8f3ea]">1. Elige un servicio</h2>
             {services.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No hay servicios disponibles para reservar.</p>
+              <p className="text-sm text-[#e7e1d6]/65">No hay servicios disponibles para reservar.</p>
             ) : (
               <div className="grid gap-2 sm:grid-cols-2">
                 {services.map((service) => (
@@ -167,14 +181,14 @@ export default async function PublicBookingPage({
                     key={service.id}
                     href={`/reservar?service=${service.id}`}
                     aria-current={service.id === selectedServiceId ? "step" : undefined}
-                    className={`flex min-h-11 flex-col gap-1 rounded-lg border p-3 text-sm ${service.id === selectedServiceId ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}
+                    className={`flex min-h-11 flex-col gap-1 rounded-xl border border-white/10 p-3 text-sm ${service.id === selectedServiceId ? "border-[#f59e0b] bg-[#f59e0b]/10 text-[#f8f3ea]" : "hover:bg-white/[0.06]"}`}
                   >
                     <span className="flex flex-wrap justify-between gap-2 font-medium">
                       {service.name}
                       <span>{money.format(service.priceCents / 100)}</span>
                     </span>
-                    <span className="text-muted-foreground">{service.durationMinutes} min</span>
-                    {service.description ? <span className="text-muted-foreground">{service.description}</span> : null}
+                    <span className="text-[#e7e1d6]/65">{service.durationMinutes} min</span>
+                    {service.description ? <span className="text-[#e7e1d6]/65">{service.description}</span> : null}
                   </Link>
                 ))}
               </div>
@@ -183,18 +197,18 @@ export default async function PublicBookingPage({
 
           {selectedService && (
             <section aria-labelledby="staff-heading" className="flex flex-col gap-3">
-              <h2 id="staff-heading" className="text-lg font-medium">2. Elige profesional</h2>
+              <h2 id="staff-heading" className="barber-display text-3xl text-[#f8f3ea]">2. Elige profesional</h2>
               {!allowSelection && allowAssignment ? (
-                <p className="text-sm text-muted-foreground">Asignaremos automáticamente un profesional disponible.</p>
+                <p className="text-sm text-[#e7e1d6]/65">Asignaremos automáticamente un profesional disponible.</p>
               ) : eligibleStaff.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No hay profesionales disponibles para este servicio.</p>
+                <p className="text-sm text-[#e7e1d6]/65">No hay profesionales disponibles para este servicio.</p>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2">
                   {allowAssignment ? (
                     <Link
                       href={`/reservar?service=${selectedService.id}&staff=any`}
                       aria-current={staffChoice === "any" ? "step" : undefined}
-                      className={`inline-flex min-h-11 items-center rounded-lg border px-3 text-sm ${staffChoice === "any" ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}
+                      className={`inline-flex min-h-11 items-center rounded-xl border border-white/10 px-3 text-sm ${staffChoice === "any" ? "border-[#f59e0b] bg-[#f59e0b]/10 text-[#f8f3ea]" : "hover:bg-white/[0.06]"}`}
                     >
                       Cualquier profesional disponible
                     </Link>
@@ -204,7 +218,7 @@ export default async function PublicBookingPage({
                       key={member.id}
                       href={`/reservar?service=${selectedService.id}&staff=${member.id}`}
                       aria-current={staffChoice === member.id ? "step" : undefined}
-                      className={`inline-flex min-h-11 items-center rounded-lg border px-3 text-sm ${staffChoice === member.id ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}
+                      className={`inline-flex min-h-11 items-center rounded-xl border border-white/10 px-3 text-sm ${staffChoice === member.id ? "border-[#f59e0b] bg-[#f59e0b]/10 text-[#f8f3ea]" : "hover:bg-white/[0.06]"}`}
                     >
                       {member.firstName} {member.lastName}
                     </Link>
@@ -212,14 +226,14 @@ export default async function PublicBookingPage({
                 </div>
               )}
               {!allowSelection && !allowAssignment ? (
-                <p className="text-sm text-destructive">La selección de profesional no está configurada correctamente.</p>
+                <p className="text-sm text-red-300">La selección de profesional no está configurada correctamente.</p>
               ) : null}
             </section>
           )}
 
           {selectedService && staffChoice && (
             <section aria-labelledby="date-heading" className="flex flex-col gap-3">
-              <h2 id="date-heading" className="text-lg font-medium">3. Elige fecha y hora</h2>
+              <h2 id="date-heading" className="barber-display text-3xl text-[#f8f3ea]">3. Elige fecha y hora</h2>
               <form method="get" action="/reservar" className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="service" value={selectedService.id} />
                 <input type="hidden" name="staff" value={staffChoice} />
@@ -235,15 +249,15 @@ export default async function PublicBookingPage({
                     className={`${inputClass} sm:w-48`}
                   />
                 </label>
-                <button type="submit" className="inline-flex min-h-11 items-center rounded-md border px-3 text-sm hover:bg-muted">
+                <button type="submit" className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-3 text-sm text-[#f4efe6] hover:border-[#f59e0b] hover:text-[#f59e0b]">
                   Ver horas
                 </button>
               </form>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-[#e7e1d6]/55">
                 {dayName(date, locale, "long")} {formatCalendarDate(date, locale)}
               </p>
               {slots.length === 0 ? (
-                <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                <p className="rounded-xl border border-white/10 border-dashed p-4 text-sm text-[#e7e1d6]/65">
                   No hay horarios disponibles para esta fecha. Prueba otro día.
                 </p>
               ) : (
@@ -255,11 +269,11 @@ export default async function PublicBookingPage({
                         key={`${slot.staffId}-${slot.startsAt.toISOString()}`}
                         href={queryFor({ time: label, slotStaff: slot.staffId })}
                         aria-current={selectedSlot?.staffId === slot.staffId && slotTime === label ? "step" : undefined}
-                        className={`inline-flex min-h-11 flex-col items-center justify-center rounded-lg border px-2 py-1 text-sm ${selectedSlot?.staffId === slot.staffId && slotTime === label ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}
+                        className={`inline-flex min-h-11 flex-col items-center justify-center rounded-xl border border-white/10 px-2 py-1 text-sm ${selectedSlot?.staffId === slot.staffId && slotTime === label ? "border-[#f59e0b] bg-[#f59e0b]/10 text-[#f8f3ea]" : "hover:bg-white/[0.06]"}`}
                       >
                         <span className="font-medium">{label}</span>
                         {staffChoice === "any" ? (
-                          <span className="max-w-full truncate text-xs text-muted-foreground">
+                          <span className="max-w-full truncate text-xs text-[#e7e1d6]/55">
                             {staffNames.get(slot.staffId) ?? "Profesional"}
                           </span>
                         ) : null}
@@ -269,7 +283,7 @@ export default async function PublicBookingPage({
                 </div>
               )}
               {invalidSlot ? (
-                <p role="alert" className="text-sm text-destructive">
+                <p role="alert" className="text-sm text-red-300">
                   La franja seleccionada ya no está disponible. Elige otra hora.
                 </p>
               ) : null}
@@ -277,9 +291,9 @@ export default async function PublicBookingPage({
           )}
 
           {selectedService && staffChoice && selectedSlot && slotTime && (
-            <section aria-labelledby="confirm-heading" className="flex flex-col gap-3 rounded-lg border p-4">
-              <h2 id="confirm-heading" className="text-lg font-medium">4. Identifícate y confirma</h2>
-              <div className="rounded-md bg-muted/50 p-3 text-sm">
+            <section aria-labelledby="confirm-heading" className="flex flex-col gap-3 rounded-xl border border-white/10 p-4">
+              <h2 id="confirm-heading" className="barber-display text-3xl text-[#f8f3ea]">4. Identifícate y confirma</h2>
+              <div className="rounded-md bg-white/[0.06] p-3 text-sm">
                 <p className="font-medium">{selectedService.name}</p>
                 <p>
                   {dayName(date, locale, "long")} {formatCalendarDate(date, locale)} · {slotTime}
@@ -294,19 +308,19 @@ export default async function PublicBookingPage({
                   {linkedCustomer.phone ? ` · ${linkedCustomer.phone}` : ""}
                 </p>
               ) : user ? (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-[#e7e1d6]/65">
                   Sesión iniciada como {user.name}. Completa tu teléfono para crear tu perfil de cliente.
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-2 text-sm">
-                  <Link href={`/login?next=${encodeURIComponent(currentUrl)}`} className="inline-flex min-h-11 items-center rounded-md border px-3 hover:bg-muted">
+                  <Link href={`/login?next=${encodeURIComponent(currentUrl)}`} className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-3 text-[#f4efe6] hover:border-[#f59e0b] hover:text-[#f59e0b]">
                     Ya tengo cuenta
                   </Link>
                 </div>
               )}
 
               {!user && !allowGuests ? (
-                <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
+                <p className="rounded-xl border border-dashed border-white/15 p-3 text-sm text-[#e7e1d6]/65">
                   Para reservar necesitas iniciar sesión con una cuenta existente.
                 </p>
               ) : (
@@ -334,8 +348,8 @@ export default async function PublicBookingPage({
                         <input name="phone" type="tel" inputMode="tel" autoComplete="tel" required maxLength={32} className={inputClass} />
                       </label>
                       <label className={labelClass}>
-                        <span>Correo electrónico (opcional)</span>
-                        <input name="email" type="email" autoComplete="email" spellCheck={false} maxLength={254} defaultValue={user?.email ?? ""} className={inputClass} />
+                        <span>Correo electrónico</span>
+                        <input name="email" type="email" autoComplete="email" spellCheck={false} required maxLength={254} defaultValue={user?.email ?? ""} className={inputClass} />
                       </label>
                     </>
                   ) : null}
@@ -354,13 +368,14 @@ export default async function PublicBookingPage({
                   </div>
                 </form>
               )}
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-[#e7e1d6]/55">
                 La disponibilidad se comprueba de nuevo en el servidor al confirmar.
               </p>
             </section>
           )}
         </>
       )}
-    </main>
+      </main>
+    </div>
   );
 }

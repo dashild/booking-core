@@ -4,6 +4,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import type { BookingSource } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
+import { notifyBookingCreated } from "../lib/booking-notifications";
 import {
   calculateAvailability,
   dateInTimeZone,
@@ -67,8 +68,9 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
   }
   const input = parsed.data;
 
+  let booking: Awaited<ReturnType<typeof prisma.booking.create>>;
   try {
-    return await prisma.$transaction(async (tx) => {
+    booking = await prisma.$transaction(async (tx) => {
       // Serialize bookings for this professional. The GiST constraint is the
       // second barrier for writers that do not take this lock.
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
@@ -194,4 +196,11 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
     }
     throw error;
   }
+  await notifyBookingCreated(booking.id).catch((error: unknown) => {
+    console.error("No se pudo encolar el correo de la reserva", {
+      bookingId: booking.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  });
+  return booking;
 }

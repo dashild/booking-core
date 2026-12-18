@@ -2,6 +2,7 @@ import type { ActionHandler, CurrentUser } from "@dashild/core";
 import type { BookingStatus, PrismaClient } from "@prisma/client";
 
 import { canTransitionBooking } from "../../domain/booking-status";
+import { notifyBookingStatus } from "../../lib/booking-notifications";
 
 const targets: Record<string, BookingStatus> = {
   confirmBooking: "confirmed",
@@ -39,6 +40,18 @@ function handlerFor(actionName: string): ActionHandler<CurrentUser> {
           : {}),
       },
     });
+    if (target === "confirmed" || target === "cancelled") {
+      await notifyBookingStatus(
+        booking.id,
+        target,
+        target === "cancelled" ? cancellationReason : undefined,
+      ).catch((error: unknown) => {
+        console.error("No se pudo encolar el correo de cambio de estado", {
+          bookingId: booking.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+    }
     return { ok: true, message: "Estado de la reserva actualizado." };
   };
 }
