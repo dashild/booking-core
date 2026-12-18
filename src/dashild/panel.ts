@@ -11,6 +11,7 @@ import { settingsPage } from "./pages/settings";
 import { calendarPage } from "./pages/calendar";
 import { availabilityPage } from "./pages/availability";
 import { dashboardOverviewWidget, upcomingBookingsWidget } from "./widgets/dashboard-overview";
+import { quickActionsWidget } from "./widgets/quick-actions";
 
 /**
  * Panel configuration.
@@ -22,6 +23,7 @@ export const panel = definePanel({
   title: "Administración",
   path: "/dashboard",
   locale: "es",
+  timezone: "Europe/Madrid",
   theme: { defaultMode: "system", toggle: true },
   resources: [
     serviceResource,
@@ -30,7 +32,7 @@ export const panel = definePanel({
     bookingResource,
   ],
   pages: [calendarPage, availabilityPage, settingsPage],
-  widgets: [dashboardOverviewWidget, upcomingBookingsWidget],
+  widgets: [dashboardOverviewWidget, quickActionsWidget, upcomingBookingsWidget],
   auth: {
     getCurrentUser,
     signOut,

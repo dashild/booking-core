@@ -31,7 +31,7 @@ test("Calendario: alta manual desde móvil, disponibilidad y conflicto", async (
   await page.goto("/dashboard/services/create");
   await page.getByLabel("Nombre", { exact: true }).fill(serviceName);
   await page.getByLabel("Slug", { exact: true }).fill(serviceName.toLowerCase().replaceAll(" ", "-"));
-  await page.getByLabel("Precio (céntimos)", { exact: true }).fill("1800");
+  await page.getByLabel("Precio (€)", { exact: true }).fill("18");
   await page.getByLabel("Duración (min)", { exact: true }).fill("30");
   await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page).toHaveURL(/\/dashboard\/services\?flash=saved$/);

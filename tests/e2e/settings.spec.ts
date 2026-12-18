@@ -45,7 +45,7 @@ test("Configuración: guarda datos, etiquetas, valida reservas y gestiona franja
   await page.getByLabel("Cierre", { exact: true }).fill("14:00");
   await page.getByRole("button", { name: "Añadir franja" }).click();
   await expect(page).toHaveURL(/tab=hours&saved=1/);
-  await expect(page.getByText(/Sábado · 10:00–14:00/)).toBeVisible();
+  await expect(page.getByText(/Sábado · 10:00–14:00/).first()).toBeVisible();
 
   for (const width of [320, 375, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });

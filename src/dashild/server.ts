@@ -18,7 +18,6 @@ import type {
 import { panel } from "./panel";
 import { runtime } from "./runtime";
 import { safeRedirectPath } from "../lib/safe-redirect";
-import { normalizeOptionalEmail, normalizePhone } from "../domain/phone";
 
 /**
  * Server actions for the panel.
@@ -69,20 +68,6 @@ export async function saveResource(input: {
   if (!parsed.success) return { ok: false, message: "Solicitud no válida." };
 
   const { slug, id, values } = parsed.data;
-  if (slug === "customers" || slug === "staff") {
-    values.email = normalizeOptionalEmail(values.email);
-    const hasPhone = typeof values.phone === "string" && values.phone.trim() !== "";
-    if (slug === "customers" || hasPhone) {
-      const phone = typeof values.phone === "string" ? normalizePhone(values.phone) : null;
-      if (!phone) {
-        return {
-          ok: false,
-          fieldErrors: { phone: ["Introduce un teléfono válido, con prefijo si procede."] },
-        };
-      }
-      values.phone = phone;
-    }
-  }
   const result = await runtime.save({ slug, id, values }, user);
   if (!result.ok) return result;
 

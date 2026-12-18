@@ -41,7 +41,14 @@ El esquema del formulario transforma `""` en `undefined`, de modo que la edició
 ## Seguimiento upstream
 
 - [Dashild #5 — Vaciar un campo de texto nullable no elimina el valor](https://github.com/dashild/dashild/issues/5): validado en alpha.17.
-- **Observación abierta (no bloqueante):** los widgets personalizados no existen todavía en alpha.17; para las acciones rápidas del dashboard habrá que esperar widgets personalizados o usar enlaces desde las páginas. Las acciones nativas de fila tampoco recogen datos en un diálogo de confirmación, por lo que el motivo de cancelación libre necesita una página/acción propia o una futura acción con formulario.
+- [Dashild #6 — Moneda en unidades menores](https://github.com/dashild/dashild/issues/6): resuelto en alpha.18 con `minorUnits`/`scale`; Booking Core muestra `18,50 €` y envía `1850`.
+- [Dashild #7 — Widgets personalizados](https://github.com/dashild/dashild/issues/7): resuelto en alpha.18; Booking Core añade el widget `Acciones rápidas`.
+- [Dashild #8 — Formularios en acciones](https://github.com/dashild/dashild/issues/8): resuelto en alpha.18; Cancelar reserva recoge el motivo en diálogo.
+- [Dashild #9 — Hooks de escritura](https://github.com/dashild/dashild/issues/9): resuelto en alpha.18; Clientes y Personal normalizan contactos mediante `hooks.beforeSave`.
+- [Dashild #10 — Tarjetas móviles en widgets de tabla](https://github.com/dashild/dashild/issues/10): resuelto en alpha.18; `Próximas citas` usa `mobileCards`.
+- [Dashild #11 — Filtros de fecha y rango](https://github.com/dashild/dashild/issues/11): resuelto en alpha.18; Reservas declara `dateRange` y presets relativos.
+- [Dashild #12 — Ayudas de formulario para páginas](https://github.com/dashild/dashild/issues/12): resuelto en alpha.18; la pestaña de terminología usa `PageForm`.
+- [Dashild #13 — Receta de calendario](https://github.com/dashild/dashild/issues/13): resuelto en alpha.18 con la receta de CalendarKit Pro; Booking Core ya usa CalendarKit Pro 2.0.0.
 - [Dashild #3 — Tarjetas móviles en listas nativas](https://github.com/dashild/dashild/issues/3): validado en alpha.16.
 - [Dashild #4 — Validación de campos numéricos](https://github.com/dashild/dashild/issues/4).
 - [Dashild #2 — Páginas personalizadas con navegación y permisos](https://github.com/dashild/dashild/issues/2).

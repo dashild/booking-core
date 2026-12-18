@@ -52,7 +52,7 @@ test("Personal: alta con servicio asignado desde el formulario nativo", async ({
   await page.goto("/dashboard/services/create");
   await page.getByLabel("Nombre", { exact: true }).fill(serviceName);
   await page.getByLabel("Slug", { exact: true }).fill(serviceName.toLowerCase().replaceAll(" ", "-"));
-  await page.getByLabel("Precio (céntimos)", { exact: true }).fill("2000");
+  await page.getByLabel("Precio (€)", { exact: true }).fill("20");
   await page.getByLabel("Duración (min)", { exact: true }).fill("45");
   await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page).toHaveURL(/\/dashboard\/services\?flash=saved$/);

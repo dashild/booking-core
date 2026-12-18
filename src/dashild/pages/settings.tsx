@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { PageForm } from "@dashild/admin";
 import { definePage } from "@dashild/core";
 
 import {
@@ -187,31 +188,55 @@ export const settingsPage = definePage({
         ) : null}
 
         {tab === "labels" ? (
-          <form action={updateLabels} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4">
             <p className="text-sm text-muted-foreground">
               Personaliza las palabras visibles. Los modelos internos, rutas y permisos no cambian.
             </p>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Personal (plural)">
-                <input name="staffPlural" defaultValue={labels.staffPlural} required maxLength={60} className={inputClass} />
-              </Field>
-              <Field label="Personal (singular)">
-                <input name="staffSingular" defaultValue={labels.staffSingular} required maxLength={60} className={inputClass} />
-              </Field>
-              <Field label="Reserva">
-                <input name="booking" defaultValue={labels.booking} required maxLength={60} className={inputClass} />
-              </Field>
-              <Field label="Cliente">
-                <input name="customer" defaultValue={labels.customer} required maxLength={60} className={inputClass} />
-              </Field>
-              <Field label="Servicio">
-                <input name="service" defaultValue={labels.service} required maxLength={60} className={inputClass} />
-              </Field>
-            </div>
-            <div>
-              <button type="submit" className={buttonClass}>Guardar terminología</button>
-            </div>
-          </form>
+            <PageForm
+              locale="es"
+              action={updateLabels}
+              submitLabel="Guardar terminología"
+              defaultValues={{
+                staffPlural: labels.staffPlural,
+                staffSingular: labels.staffSingular,
+                booking: labels.booking,
+                customer: labels.customer,
+                service: labels.service,
+              }}
+              fields={[
+                {
+                  field: "staffPlural",
+                  type: "text",
+                  label: "Personal (plural)",
+                  rules: { required: true, max: 60 },
+                },
+                {
+                  field: "staffSingular",
+                  type: "text",
+                  label: "Personal (singular)",
+                  rules: { required: true, max: 60 },
+                },
+                {
+                  field: "booking",
+                  type: "text",
+                  label: "Reserva",
+                  rules: { required: true, max: 60 },
+                },
+                {
+                  field: "customer",
+                  type: "text",
+                  label: "Cliente",
+                  rules: { required: true, max: 60 },
+                },
+                {
+                  field: "service",
+                  type: "text",
+                  label: "Servicio",
+                  rules: { required: true, max: 60 },
+                },
+              ]}
+            />
+          </div>
         ) : null}
 
         {tab === "booking" ? (

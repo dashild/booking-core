@@ -9,6 +9,7 @@ export const dashboardOverviewWidget = defineWidget({
   title: "Resumen del negocio",
   description: "Reservas e ingresos estimados a partir de las citas registradas.",
   width: "full",
+  sort: 0,
 
   async data({ db, now }) {
     const client = db as PrismaClient;
@@ -73,7 +74,12 @@ export const upcomingBookingsWidget = defineWidget({
   title: "Próximas citas",
   description: "Orden cronológico de las reservas pendientes o confirmadas.",
   width: "full",
+  sort: 20,
   empty: "No hay próximas reservas.",
+  mobileCards: {
+    primary: "reference",
+    secondary: ["customer", "service", "staff", "startsAt", "status"],
+  },
   columns: [
     { field: "reference", label: "Referencia" },
     { field: "customer", label: "Cliente", display: "firstName" },

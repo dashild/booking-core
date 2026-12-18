@@ -17,7 +17,7 @@ test("Dashild protege la ruta y persiste un servicio con una Server Action", asy
   await page.goto("/dashboard/services/create");
   await page.getByLabel("Nombre").fill(slug);
   await page.getByLabel("Slug").fill(slug);
-  await page.getByLabel("Precio (céntimos)").fill("1500");
+  await page.getByLabel("Precio (€)").fill("15");
   await page.getByLabel("Duración (min)").fill("30.5");
   await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page.getByRole("alert").filter({ hasText: /integer|entero/i })).toBeVisible();
@@ -31,7 +31,7 @@ test("Dashild protege la ruta y persiste un servicio con una Server Action", asy
     await page.setViewportSize({ width, height: 844 });
     await expect(card).toBeVisible();
     await expect(card.getByRole("link", { name: slug })).toBeVisible();
-    await expect(card.getByText("1500", { exact: true })).toBeVisible();
+    await expect(card.getByText(/15,00\s*€/)).toBeVisible();
     await expect(page.getByRole("table")).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   }

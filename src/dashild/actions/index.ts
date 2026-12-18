@@ -12,7 +12,7 @@ const targets: Record<string, BookingStatus> = {
 };
 
 function handlerFor(actionName: string): ActionHandler<CurrentUser> {
-  return async ({ db, id }) => {
+  return async ({ db, id, values }) => {
     const target = targets[actionName];
     if (!target || !id) return { ok: false, message: "Acción no válida." };
     const client = db as PrismaClient;
@@ -24,12 +24,18 @@ function handlerFor(actionName: string): ActionHandler<CurrentUser> {
     if (!canTransitionBooking(booking.status, target)) {
       return { ok: false, message: "Ese cambio de estado no está permitido." };
     }
+    const requestedReason =
+      typeof values?.cancellationReason === "string"
+        ? values.cancellationReason.trim()
+        : "";
+    const cancellationReason =
+      requestedReason.slice(0, 1000) || "Cancelada manualmente desde el panel";
     await client.booking.update({
       where: { id: booking.id },
       data: {
         status: target,
         ...(target === "cancelled"
-          ? { cancelledAt: new Date(), cancellationReason: "Cancelada manualmente desde el panel" }
+          ? { cancelledAt: new Date(), cancellationReason }
           : {}),
       },
     });

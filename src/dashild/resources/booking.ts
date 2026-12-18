@@ -14,7 +14,7 @@ export const bookingResource = defineResource({
     pageSize: 25,
     mobileCards: {
       primary: "reference",
-      secondary: ["customer", "service", "staff", "startsAt", "status"],
+      secondary: ["customer", "service", "staff", "startsAt", "priceCents", "status"],
     },
     columns: [
       { field: "reference", label: "Referencia", sortable: true },
@@ -23,7 +23,13 @@ export const bookingResource = defineResource({
       { field: "staff", label: "Personal", display: "firstName" },
       { field: "startsAt", label: "Inicio", format: "datetime", sortable: true },
       { field: "durationMinutes", label: "Duración (min)", format: "number" },
-      { field: "priceCents", label: "Precio (céntimos)", format: "number" },
+      {
+        field: "priceCents",
+        label: "Precio",
+        format: "currency",
+        currency: "EUR",
+        minorUnits: true,
+      },
       {
         field: "status",
         label: "Estado",
@@ -40,6 +46,13 @@ export const bookingResource = defineResource({
       { field: "source", label: "Origen", format: "badge" },
     ],
     filters: [
+      { field: "startsAt", type: "dateRange", label: "Fecha de la cita" },
+      {
+        field: "createdAt",
+        type: "date",
+        label: "Creada",
+        presets: ["today", "yesterday", "last7", "last30"],
+      },
       { field: "status", type: "enum", label: "Estado" },
       { field: "source", type: "enum", label: "Origen" },
       { field: "customer", type: "relation", label: "Cliente", display: "firstName" },
@@ -84,6 +97,14 @@ export const bookingResource = defineResource({
         requires: "updateBookingStatus",
         confirm: "¿Cancelar esta reserva?",
         variant: "destructive",
+        form: [
+          {
+            field: "cancellationReason",
+            type: "textarea",
+            label: "Motivo de cancelación (opcional)",
+            rules: { required: false, max: 1000 },
+          },
+        ],
       },
     ],
   },
@@ -96,7 +117,14 @@ export const bookingResource = defineResource({
       { field: "startsAt", type: "datetime", label: "Inicio" },
       { field: "endsAt", type: "datetime", label: "Fin" },
       { field: "durationMinutes", type: "number", label: "Duración (min)" },
-      { field: "priceCents", type: "number", label: "Precio (céntimos)" },
+      {
+        field: "priceCents",
+        type: "number",
+        label: "Precio (€)",
+        format: "currency",
+        currency: "EUR",
+        minorUnits: true,
+      },
       { field: "status", type: "select", label: "Estado" },
       { field: "source", type: "select", label: "Origen" },
       { field: "customerNotes", type: "textarea", label: "Notas del cliente" },

@@ -6,6 +6,7 @@ import metadataJson from "../generated/dashild/dashild-metadata.json";
 import { prisma } from "../lib/prisma";
 
 import { resourceActions } from "./actions";
+import { writeHooks } from "./hooks";
 import { panel } from "./panel";
 import { policies } from "./policies";
 
@@ -23,5 +24,7 @@ export const runtime = createDashildRuntime({
   resources: panel.resources,
   policies,
   locale: panel.locale,
+  timezone: panel.timezone,
   actions: resourceActions,
+  hooks: writeHooks,
 });

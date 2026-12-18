@@ -4,7 +4,7 @@ Una instalación por negocio: aplicación Next.js, base PostgreSQL, dominio y se
 
 ## Fase 0: validación técnica
 
-- Dashild `0.1.0-alpha.17`: scaffold oficial, App Router, Prisma 7, Better Auth, recursos declarativos, políticas y acciones de servidor. Sin `--tenancy`. El panel se monta en `/dashboard`.
+- Dashild `0.1.0-alpha.18`: scaffold oficial, App Router, Prisma 7, Better Auth, recursos declarativos, políticas y acciones de servidor. Sin `--tenancy`. El panel se monta en `/dashboard`. Incluye moneda en unidades menores (`minorUnits`), filtros de fecha/rango, formularios en acciones, hooks de escritura, widgets personalizados, tarjetas móviles en widgets de tabla y `PageForm`/`defineFormPage`.
 - Porto `0.1.0`: `detect`, `doctor`, `add` e `install --locked` delegan a pnpm. Porto no gestiona runtimes ni servicios; conserva el manifiesto y lockfile de pnpm.
 - Lerd publica PostgreSQL 16 en `127.0.0.1:5432` para aplicaciones del host. El comando oficial `lerd db:create booking_core --service postgres` crea `booking_core` y `booking_core_testing`; `psql` confirmó el destino y la disponibilidad de `btree_gist`.
 - Prisma genera el cliente tipado y los metadatos de Dashild desde un único esquema. El runtime usa `@prisma/adapter-pg` en Node.js, tanto en desarrollo con Lerd como en Netlify Functions con Neon. El modo de ejecución ya no depende de un runtime de Workers.
@@ -29,4 +29,6 @@ Netlify ejecuta el servidor de Next.js en una función Node.js por despliegue. N
 - El flujo público (`/reservar`) reutiliza `calculateAvailability` y `createBooking`; las reservas de invitado normalizan el teléfono y no vinculan cuentas automáticamente. La creación pública registra intentos por hash de IP en `RateLimitEvent` (20 intentos por 15 minutos) y se apoya en la restricción GiST para carreras.
 - Una sola identidad Better Auth. Roles resueltos en el servidor; perfiles Customer y Staff separados. Una coincidencia de datos de contacto no concede acceso a historiales anteriores.
 - El calendario administrativo usa **CalendarKit Pro 2.0.0** (MIT) como componente cliente con vistas día/semana/mes/próximas, navegación por rango y filtro por profesional. Las reservas se cargan en el servidor por rango y alcance de rol; la lógica de disponibilidad, estados y creación sigue en Booking Core.
+- Los precios se guardan como enteros en céntimos y Dashild los presenta y edita como moneda (`format: "currency"`, `currency: "EUR"`, `minorUnits: true`).
+- La normalización de contactos de Clientes y Personal vive en `hooks.beforeSave` del runtime (`src/dashild/hooks.ts`), por lo que cubre formularios y CSV. La cancelación de reservas usa el formulario nativo de acciones de Dashild y guarda el motivo indicado. La tabla de reservas usa filtros de rango de fecha y presets relativos; el dashboard incluye un widget personalizado de acciones rápidas y tarjetas móviles para la tabla de próximas citas. La pestaña de terminología usa `PageForm`.
 - El cliente Prisma se reutiliza por instancia caliente de Node.js; en Neon se recomienda la URL pooled para ejecución y la directa para migraciones.
