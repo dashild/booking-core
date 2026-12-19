@@ -21,8 +21,8 @@
     "postinstall": "prisma generate"
   },
   "dependencies": {
-    "@dashild/admin": "0.1.0-alpha.18",
-    "@dashild/core": "0.1.0-alpha.18",
+    "@dashild/admin": "0.1.0-alpha.19",
+    "@dashild/core": "0.1.0-alpha.19",
     "@js-temporal/polyfill": "0.5.1",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
@@ -38,8 +38,8 @@
     "zod": "^4.4.0"
   },
   "devDependencies": {
-    "@dashild/cli": "0.1.0-alpha.18",
-    "@dashild/prisma": "0.1.0-alpha.18",
+    "@dashild/cli": "0.1.0-alpha.19",
+    "@dashild/prisma": "0.1.0-alpha.19",
     "@playwright/test": "1.66.0",
     "@tailwindcss/postcss": "4.3.3",
     "@types/node": "^22",

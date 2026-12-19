@@ -37,7 +37,7 @@ export const serviceResource = defineResource({
         format: "currency",
         currency: "EUR",
         minorUnits: true,
-        rules: { required: true, min: 0, max: 10_000_000 },
+        rules: { required: true, min: 0, max: 100_000 },
       },
       { field: "durationMinutes", type: "number", label: "Duración (min)", rules: { required: true, min: 1, max: 1440 } },
       { field: "bufferMinutes", type: "number", label: "Margen posterior (min)", default: 0, rules: { required: true, min: 0, max: 1440 } },

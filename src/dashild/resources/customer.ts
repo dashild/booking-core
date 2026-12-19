@@ -22,7 +22,7 @@ export const customerResource = defineResource({
       { field: "phone", label: "Teléfono", sortable: true },
       { field: "email", label: "Correo" },
       { field: "active", label: "Activo", format: "badge" },
-      { field: "createdAt", label: "Alta", sortable: true, format: "date", cell: "businessDate" },
+      { field: "createdAt", label: "Alta", sortable: true, format: "date" },
     ],
     filters: [{ field: "active", type: "boolean", label: "Activo" }],
   },

@@ -85,7 +85,7 @@ export const upcomingBookingsWidget = defineWidget({
     { field: "customer", label: "Cliente", display: "firstName" },
     { field: "service", label: "Servicio", display: "name" },
     { field: "staff", label: "Personal", display: "firstName" },
-    { field: "startsAt", label: "Inicio", format: "datetime", cell: "businessDate" },
+    { field: "startsAt", label: "Inicio", format: "datetime" },
     {
       field: "status",
       label: "Estado",

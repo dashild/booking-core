@@ -49,6 +49,11 @@ El esquema del formulario transforma `""` en `undefined`, de modo que la edició
 - [Dashild #11 — Filtros de fecha y rango](https://github.com/dashild/dashild/issues/11): resuelto en alpha.18; Reservas declara `dateRange` y presets relativos.
 - [Dashild #12 — Ayudas de formulario para páginas](https://github.com/dashild/dashild/issues/12): resuelto en alpha.18; la pestaña de terminología usa `PageForm`.
 - [Dashild #13 — Receta de calendario](https://github.com/dashild/dashild/issues/13): resuelto en alpha.18 con la receta de CalendarKit Pro; Booking Core ya usa CalendarKit Pro 2.0.0.
+- [Dashild #14 — Tema inicial antes de pintar](https://github.com/dashild/dashild/issues/14): resuelto en alpha.19 con `ThemeScript`; el layout raíz de Booking Core ya lo usa.
+- [Dashild #15 — Fechas con zona horaria del panel](https://github.com/dashild/dashild/issues/15): resuelto en alpha.19; Booking Core eliminó su celda `businessDate` personalizada y usa las celdas nativas.
+- [Dashild #16 — Validación servidor de formularios de acción](https://github.com/dashild/dashild/issues/16): resuelto en alpha.19 con `parseActionInput` dentro de `runAction`; comprobado que rechaza campos desconocidos y valores fuera de límite.
+- [Dashild #17 — Reglas `min`/`max` en `minorUnits`](https://github.com/dashild/dashild/issues/17): resuelto en alpha.19; comprobado con 100.000 € aceptado y 100.000,01 € rechazado.
+- [Dashild #18 — Documentación de widgets y calendario](https://github.com/dashild/dashild/issues/18): resuelto en alpha.19.
 - [Dashild #3 — Tarjetas móviles en listas nativas](https://github.com/dashild/dashild/issues/3): validado en alpha.16.
 - [Dashild #4 — Validación de campos numéricos](https://github.com/dashild/dashild/issues/4).
 - [Dashild #2 — Páginas personalizadas con navegación y permisos](https://github.com/dashild/dashild/issues/2).

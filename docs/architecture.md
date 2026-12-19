@@ -4,7 +4,7 @@ Una instalación por negocio: aplicación Next.js, base PostgreSQL, dominio y se
 
 ## Fase 0: validación técnica
 
-- Dashild `0.1.0-alpha.18`: scaffold oficial, App Router, Prisma 7, Better Auth, recursos declarativos, políticas y acciones de servidor. Sin `--tenancy`. El panel se monta en `/dashboard`. Incluye moneda en unidades menores (`minorUnits`), filtros de fecha/rango, formularios en acciones, hooks de escritura, widgets personalizados, tarjetas móviles en widgets de tabla y `PageForm`/`defineFormPage`.
+- Dashild `0.1.0-alpha.19`: scaffold oficial, App Router, Prisma 7, Better Auth, recursos declarativos, políticas y acciones de servidor. Sin `--tenancy`. El panel se monta en `/dashboard`. Incluye moneda en unidades menores (`minorUnits`), filtros de fecha/rango, formularios en acciones validadas también en servidor, hooks de escritura, widgets personalizados, tarjetas móviles en widgets de tabla, `PageForm`/`defineFormPage`, `ThemeScript` para el tema inicial antes de pintar y formato de fechas con la zona horaria del panel.
 - Porto `0.1.0`: `detect`, `doctor`, `add` e `install --locked` delegan a pnpm. Porto no gestiona runtimes ni servicios; conserva el manifiesto y lockfile de pnpm.
 - Lerd publica PostgreSQL 16 en `127.0.0.1:5432` para aplicaciones del host. El comando oficial `lerd db:create booking_core --service postgres` crea `booking_core` y `booking_core_testing`; `psql` confirmó el destino y la disponibilidad de `btree_gist`.
 - Prisma genera el cliente tipado y los metadatos de Dashild desde un único esquema. El runtime usa `@prisma/adapter-pg` en Node.js, tanto en desarrollo con Lerd como en Netlify Functions con Neon. El modo de ejecución ya no depende de un runtime de Workers.

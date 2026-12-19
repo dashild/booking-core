@@ -1,26 +1,19 @@
 "use client";
 
-// dashild:generated 0.1.0-alpha.15
+// dashild:generated 0.1.0-alpha.19
 
-import {
-  registerCell,
-  registeredCells,
-  registeredFields,
-} from "@dashild/core";
-import { RegistryProvider, type Registry } from "@dashild/admin";
+import { RegistryProvider } from "@dashild/admin";
 
-import { BusinessDateCell } from "../components/dashild/business-date-cell";
-
-registerCell("businessDate", BusinessDateCell);
-
-/** App registry for custom cells and fields. */
+/**
+ * App registry for custom cells and fields.
+ *
+ * Register components with registerCell/registerField from @dashild/core:
+ *
+ *   registerCell("avatar", AvatarCell);
+ *   registerField("color", ColorField);
+ *
+ * The provider is a client component because the renderers are functions.
+ */
 export function AppRegistryProvider({ children }: { children: React.ReactNode }) {
-  return (
-    <RegistryProvider
-      cells={registeredCells() as Registry["cells"]}
-      fields={registeredFields() as Registry["fields"]}
-    >
-      {children}
-    </RegistryProvider>
-  );
+  return <RegistryProvider>{children}</RegistryProvider>;
 }

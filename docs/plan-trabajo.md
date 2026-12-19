@@ -1,8 +1,8 @@
 # Plan de trabajo — Booking Core
 
 **Fecha:** 2026-12-19
-**Base actual:** `e13d8a4` · Dashild `0.1.0-alpha.18` · Next.js 16 · Prisma 7 · Neon PostgreSQL · Netlify Free · Resend
-**Estado:** demo funcional y desplegada en https://booking.lidaka.xyz, todavía no lista para vender como plantilla cerrada.
+**Base actual:** `9a25de9` + upgrade a Dashild `0.1.0-alpha.19` · Next.js 16 · Prisma 7 · Neon PostgreSQL · Netlify Free · Resend
+**Estado:** demo funcional y desplegada en https://booking.lidaka.xyz, todavía no lista para vender como plantilla cerrada. Los 18 issues reportados a Dashild (#1–#18) están resueltos; #14–#18 se cerraron en alpha.19 y se eliminaron los workarounds de tema, fechas, acciones y moneda.
 
 ## Objetivo
 

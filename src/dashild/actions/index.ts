@@ -30,7 +30,7 @@ function handlerFor(actionName: string): ActionHandler<CurrentUser> {
         ? values.cancellationReason.trim()
         : "";
     const cancellationReason =
-      requestedReason.slice(0, 1000) || "Cancelada manualmente desde el panel";
+      requestedReason || "Cancelada manualmente desde el panel";
     await client.booking.update({
       where: { id: booking.id },
       data: {

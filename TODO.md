@@ -1,7 +1,7 @@
 # TODO — Booking Core
 
 Ver plan detallado en [docs/plan-trabajo.md](docs/plan-trabajo.md).
-Base actual: `e13d8a4` · Dashild `0.1.0-alpha.18` · producción https://booking.lidaka.xyz
+Base actual: `9a25de9` + Dashild `0.1.0-alpha.19` · producción https://booking.lidaka.xyz
 
 ## P0 — Bloqueantes antes de vender
 
@@ -82,10 +82,12 @@ Base actual: `e13d8a4` · Dashild `0.1.0-alpha.18` · producción https://bookin
 
 Issues abiertos reportados el 2026-12-19:
 
-- [ ] [#14](https://github.com/dashild/dashild/issues/14) tema oscuro inicial antes de pintar.
-- [ ] [#15](https://github.com/dashild/dashild/issues/15) `date`/`datetime` con zona horaria del panel e hidratación.
-- [ ] [#16](https://github.com/dashild/dashild/issues/16) validación servidor de `ActionDefinition.form` en `runAction`.
-- [ ] [#17](https://github.com/dashild/dashild/issues/17) escala de reglas `min`/`max` con `minorUnits`.
-- [ ] [#18](https://github.com/dashild/dashild/issues/18) docs de widgets personalizados y receta de calendario.
+Resueltos en Dashild `0.1.0-alpha.19` (2026-12-19):
 
-Workarounds actuales en la app: script pre-pintado del tema, celda `businessDate`, saneo del motivo en la acción de cancelar. Revisar si una futura versión de Dashild permite eliminarlos.
+- [x] [#14](https://github.com/dashild/dashild/issues/14) tema oscuro inicial antes de pintar — `ThemeScript`.
+- [x] [#15](https://github.com/dashild/dashild/issues/15) `date`/`datetime` con zona horaria del panel e hidratación.
+- [x] [#16](https://github.com/dashild/dashild/issues/16) validación servidor de `ActionDefinition.form` en `runAction`.
+- [x] [#17](https://github.com/dashild/dashild/issues/17) escala de reglas `min`/`max` con `minorUnits`.
+- [x] [#18](https://github.com/dashild/dashild/issues/18) docs de widgets personalizados y receta de calendario.
+
+Workarounds eliminados en la app: script de tema propio (ahora `ThemeScript`), celda `businessDate` (ahora celdas nativas), límite manual del motivo de cancelación (ahora validación de acción en servidor) y máximo de precio ajustado a unidades mayores (`100_000` €).
