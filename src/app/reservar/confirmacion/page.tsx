@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { PublicHeader } from "../../../components/public/public-header";
+import { ScrollToTop } from "../../../components/public/scroll-to-top";
 import { formatCalendarDate, formatTime } from "../../../domain/calendar";
 import { dateInTimeZone } from "../../../domain/availability";
 import { prisma } from "../../../lib/prisma";
@@ -95,6 +96,7 @@ export default async function ConfirmationPage({
 
   return (
     <div className="barber-page min-h-svh bg-[#0b0b0c] text-[#f4efe6]">
+      <ScrollToTop />
       <PublicHeader
         name={businessName}
         logoUrl={logo}

@@ -8,12 +8,11 @@ import { getPublicAvailability } from "../../domain/public-availability";
 import { prisma } from "../../lib/prisma";
 import { getCurrentUser } from "../../lib/session";
 import { PublicHeader } from "../../components/public/public-header";
+import { BookingSubmitButton } from "../../components/public/booking-submit-button";
 
 const inputClass =
   "min-h-11 w-full min-w-0 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-base text-[#f4efe6] outline-none focus-visible:border-[#f59e0b] focus-visible:ring-2 focus-visible:ring-[#f59e0b]/40";
 const labelClass = "flex flex-col gap-1.5 text-sm font-medium text-[#e7e1d6]";
-const primaryButton =
-  "inline-flex min-h-11 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] transition-colors hover:bg-[#fbbf24]";
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -362,9 +361,7 @@ export default async function PublicBookingPage({
                     <span>Acepto la política de privacidad y las condiciones de reserva del negocio.</span>
                   </label>
                   <div className="sm:col-span-2">
-                    <button type="submit" className={`${primaryButton} w-full sm:w-auto`}>
-                      Confirmar reserva
-                    </button>
+                    <BookingSubmitButton />
                   </div>
                 </form>
               )}
