@@ -1,0 +1,91 @@
+# TODO — Booking Core
+
+Ver plan detallado en [docs/plan-trabajo.md](docs/plan-trabajo.md).
+Base actual: `e13d8a4` · Dashild `0.1.0-alpha.18` · producción https://booking.lidaka.xyz
+
+## P0 — Bloqueantes antes de vender
+
+- [ ] Ocultar “Mi cuenta” y “Acceder a mi cuenta” mientras no exista `/cuenta` (o implementar Fase 1).
+- [ ] Crear páginas legales: privacidad, términos, aviso legal y cookies.
+- [ ] Enlazar la política de privacidad y condiciones desde el checkbox del formulario y el footer.
+- [ ] Rotar contraseña del propietario compartida por chat.
+- [ ] Rotar/separar API key de Resend; confirmar variables por contexto en Netlify.
+- [ ] Añadir registro DMARC en Cloudflare (`_dmarc.lidaka.xyz`, `v=DMARC1; p=none; rua=mailto:admin@lidaka.xyz`).
+- [ ] Limpiar reservas/clientes/servicios de prueba de producción.
+- [ ] Crear seed demo reproducible (negocio, servicios, personal, horarios, redes, dirección).
+- [ ] Alinear la zona horaria del panel/filtros con `BusinessSettings.timezone` (hoy fija a `Europe/Madrid`).
+- [ ] Alertar al negocio de notificaciones fallidas tras 5 intentos (hoy solo `lastError`).
+
+## P1 — Área de cliente
+
+- [ ] `/cuenta/registro`, login, recuperación y verificación de email con Better Auth + Resend.
+- [ ] Crear `User` rol `customer` y `Customer` vinculado en transacción.
+- [ ] Vinculación automática solo por email verificado coincidente; teléfono solo con admin.
+- [ ] `/cuenta`: próximas citas, historial, detalle y perfil.
+- [ ] Crear reserva autenticado reutilizando el motor de disponibilidad.
+- [ ] Cancelar propias reservas con `allowCancellation` y `cancellationMinutes`.
+- [ ] Reprogramar propias reservas con `allowRescheduling`, `reschedulingMinutes` y GiST.
+- [ ] Tabla `BookingEvent` de auditoría e historial.
+- [ ] Email de cancelación/reprogramación y anulación del recordatorio anterior.
+- [ ] Tests de permisos y E2E de cliente.
+
+## P1 — Panel administrativo
+
+- [ ] Acciones en Clientes: crear acceso/invitar, vincular cuenta por email, reenviar invitación y desvincular.
+- [ ] Estado de cuenta web visible en Clientes.
+- [ ] Acción de reprogramar/editar reserva con validación de disponibilidad.
+- [ ] Disparar `notifyBookingModified` al modificar/reprogramar.
+- [ ] Opcional: drag & drop en CalendarKit con Server Action autorizada.
+- [ ] Vista/registro de notificaciones fallidas y reenvío manual.
+
+## P2 — Demo y contenido
+
+- [ ] Seed urban barber coherente: nombre, slogan, textos, servicios, equipo, precios, horarios, dirección, teléfono, WhatsApp, email y redes.
+- [ ] Revisar fotos de Unsplash y documentar fuentes/licencias; evitar fotos de personal genéricas que parezcan empleados reales.
+- [ ] Añadir créditos de fuentes OFL (Bebas Neue/Manrope) y fotografías.
+- [ ] Favicon, iconos, manifest PWA, `robots.txt`, `sitemap.xml`, Open Graph e `LocalBusiness` JSON-LD.
+- [ ] Revisar textos de conversión y estados vacíos/error/carga.
+- [ ] Script de seed y limpieza de demo.
+
+## P2 — Calidad y seguridad
+
+- [ ] Matriz de autorización por rol (owner, receptionist, staff, customer).
+- [ ] Tests de notificaciones, recordatorio, reintentos y deduplicación.
+- [ ] Probar Scheduled Function en producción y revisar créditos Netlify.
+- [ ] Auditar accesibilidad (axe, foco, contraste, teclado, `prefers-reduced-motion`).
+- [ ] Lighthouse/Core Web Vitals (LCP hero, imágenes, fuentes).
+- [ ] Probar Chromium, Firefox y WebKit/Safari; móviles 320–430 px.
+- [ ] Cabeceras/CSP, rate limiting auth/formularios, auditoría de dependencias.
+- [ ] Backups Neon + procedimiento de restauración; monitorización de errores.
+- [ ] CI con `dashild doctor`, lint, typecheck, unit, integration, E2E y build.
+
+## P3 — Empaquetado y Envato/CodeCanyon
+
+- [ ] Documentación de comprador: instalación, Netlify/Neon/Resend/DNS, seed, personalización, backups y actualización.
+- [ ] Demo pública limpia con credenciales de demo y sin datos de pruebas.
+- [ ] Revisar requisitos y categoría vigentes de Envato.
+- [ ] Revisar licencias de fotos, fuentes, dependencias y ausencia de secretos.
+- [ ] Descripción, capturas, vídeo y política de soporte/versiones.
+- [ ] Definir v1: reservas + panel + web; decidir si pagos/depósitos, WhatsApp, PWA e inglés entran o se posponen.
+- [ ] Prueba de instalación limpia y release versionada.
+
+## Decisiones abiertas
+
+- [ ] Nicho barbería vs. Booking Core genérico con tema de demo.
+- [ ] Registro abierto con verificación vs. solo invitación del admin.
+- [ ] Cambio de profesional/servicio al reprogramar.
+- [ ] Pagos/depósitos en v1.
+- [ ] WhatsApp opcional (Meta Cloud API / Evolution API) o solo email.
+- [ ] Idiomas de venta (español / inglés).
+
+## Dashild — seguimiento upstream
+
+Issues abiertos reportados el 2026-12-19:
+
+- [ ] [#14](https://github.com/dashild/dashild/issues/14) tema oscuro inicial antes de pintar.
+- [ ] [#15](https://github.com/dashild/dashild/issues/15) `date`/`datetime` con zona horaria del panel e hidratación.
+- [ ] [#16](https://github.com/dashild/dashild/issues/16) validación servidor de `ActionDefinition.form` en `runAction`.
+- [ ] [#17](https://github.com/dashild/dashild/issues/17) escala de reglas `min`/`max` con `minorUnits`.
+- [ ] [#18](https://github.com/dashild/dashild/issues/18) docs de widgets personalizados y receta de calendario.
+
+Workarounds actuales en la app: script pre-pintado del tema, celda `businessDate`, saneo del motivo en la acción de cancelar. Revisar si una futura versión de Dashild permite eliminarlos.
