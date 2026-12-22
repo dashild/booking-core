@@ -6,7 +6,7 @@ export const notificationResource = defineResource({
   navigation: {
     label: "Notificaciones",
     slug: "notifications",
-    group: "Operación",
+    group: "Negocio",
     icon: "mail",
   },
   table: {
@@ -19,13 +19,8 @@ export const notificationResource = defineResource({
     columns: [
       { field: "createdAt", label: "Creada", format: "datetime", sortable: true },
       { field: "booking", label: "Reserva", display: "reference" },
-      { field: "kind", label: "Tipo", format: "badge" },
-      {
-        field: "status",
-        label: "Estado",
-        format: "badge",
-        tone: { pending: "accent", sent: "green", failed: "danger" },
-      },
+      { field: "kind", label: "Tipo", cell: "state-badge" },
+      { field: "status", label: "Estado", cell: "state-badge" },
       { field: "recipient", label: "Destinatario" },
       { field: "subject", label: "Asunto" },
       { field: "attempts", label: "Intentos", format: "number", sortable: true },
@@ -42,7 +37,7 @@ export const notificationResource = defineResource({
         label: "Reenviar",
         placement: "row",
         requires: "resendNotification",
-        icon: "mail",
+        icon: "send",
         variant: "outline",
         confirm: "Se volverá a enviar este correo al destinatario. ¿Continuar?",
       },

@@ -212,6 +212,9 @@ importers:
       date-fns:
         specifier: ^4.4.0
         version: 4.4.0
+      lucide-react:
+        specifier: 1.93.0
+        version: 1.93.0(@types/react@19.3.4)(react@19.3.1)
       next:
         specifier: 16.5.2
         version: 16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -227,6 +230,9 @@ importers:
       shadcn:
         specifier: ^4.23.0
         version: 4.24.1(supports-color@7.2.0)
+      sonner:
+        specifier: 2.0.8
+        version: 2.0.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       tw-animate-css:
         specifier: ^1.4.0
         version: 1.5.0

@@ -1,0 +1,372 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { Plus, X } from "lucide-react";
+
+import {
+  createAdminBooking,
+  createCustomerQuick,
+} from "../../dashild/actions/calendar";
+
+const inputClass =
+  "min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
+const labelClass = "flex flex-col gap-1.5 text-sm font-medium";
+const buttonClass =
+  "inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60";
+
+export interface BookingCustomerOption {
+  id: string;
+  firstName: string;
+  lastName: string;
+}
+
+export interface BookingServiceOption {
+  id: string;
+  name: string;
+  durationMinutes: number;
+}
+
+export interface BookingStaffOption {
+  id: string;
+  firstName: string;
+  lastName: string;
+}
+
+function fullName(customer: BookingCustomerOption): string {
+  return `${customer.firstName} ${customer.lastName}`.trim();
+}
+
+function sortCustomers(list: BookingCustomerOption[]): BookingCustomerOption[] {
+  return [...list].sort((left, right) =>
+    fullName(left).localeCompare(fullName(right), "es"),
+  );
+}
+
+export function BookingCreateForm({
+  customers: initialCustomers,
+  services,
+  staff,
+  defaultDate,
+  selectedStaffId,
+  labels,
+}: {
+  customers: BookingCustomerOption[];
+  services: BookingServiceOption[];
+  staff: BookingStaffOption[];
+  defaultDate: string;
+  selectedStaffId: string;
+  labels: {
+    customer: string;
+    service: string;
+    booking: string;
+    staffSingular: string;
+    staffPlural: string;
+  };
+}) {
+  const [customers, setCustomers] = useState(() => sortCustomers(initialCustomers));
+  const [customerId, setCustomerId] = useState("");
+  const [createdNotice, setCreatedNotice] = useState<string | null>(null);
+  const [modalPending, setModalPending] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const modalFormRef = useRef<HTMLFormElement>(null);
+
+  if (services.length === 0 || staff.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Necesitas al menos un {labels.service.toLowerCase()} activo y un
+        miembro de {labels.staffPlural.toLowerCase()} activo.
+      </p>
+    );
+  }
+
+  function openModal() {
+    setModalError(null);
+    modalFormRef.current?.reset();
+    dialogRef.current?.showModal();
+  }
+
+  function closeModal() {
+    dialogRef.current?.close();
+  }
+
+  async function createCustomer(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    setModalPending(true);
+    setModalError(null);
+    try {
+      const result = await createCustomerQuick({
+        firstName: String(formData.get("firstName") ?? ""),
+        lastName: String(formData.get("lastName") ?? ""),
+        phone: String(formData.get("phone") ?? ""),
+        email: String(formData.get("email") ?? ""),
+        internalNotes: String(formData.get("internalNotes") ?? ""),
+      });
+      if (!result.ok) {
+        setModalError(result.message);
+        return;
+      }
+      setCustomers((current) =>
+        sortCustomers([
+          ...current.filter((customer) => customer.id !== result.customer.id),
+          result.customer,
+        ]),
+      );
+      setCustomerId(result.customer.id);
+      setCreatedNotice(
+        `Cliente «${result.customer.firstName} ${result.customer.lastName}» creado y seleccionado.`,
+      );
+      closeModal();
+    } catch {
+      setModalError("No se pudo crear el cliente. Inténtalo de nuevo.");
+    } finally {
+      setModalPending(false);
+    }
+  }
+
+  return (
+    <>
+      <form action={createAdminBooking} className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="booking-customer" className="text-sm font-medium">
+            {labels.customer}
+          </label>
+          <div className="flex items-center gap-2">
+            <select
+              id="booking-customer"
+              name="customerId"
+              required
+              value={customerId}
+              onChange={(event) => setCustomerId(event.target.value)}
+              className={inputClass}
+            >
+              <option value="">Selecciona</option>
+              {customers.map((customer) => (
+                <option key={customer.id} value={customer.id}>
+                  {fullName(customer)}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={openModal}
+              aria-label={`Crear ${labels.customer.toLowerCase()}`}
+              title={`Crear ${labels.customer.toLowerCase()}`}
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-input bg-background text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plus className="size-5" aria-hidden="true" />
+            </button>
+          </div>
+          {createdNotice ? (
+            <p role="status" className="text-xs font-normal text-emerald-700 dark:text-emerald-300">
+              {createdNotice}
+            </p>
+          ) : null}
+        </div>
+
+        <label className={labelClass}>
+          <span>{labels.service}</span>
+          <select name="serviceId" required className={inputClass}>
+            <option value="">Selecciona</option>
+            {services.map((service) => (
+              <option key={service.id} value={service.id}>
+                {service.name} ({service.durationMinutes} min)
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className={labelClass}>
+          <span>{labels.staffSingular}</span>
+          <select
+            name="staffId"
+            required
+            defaultValue={selectedStaffId}
+            className={inputClass}
+          >
+            <option value="">Selecciona</option>
+            {staff.map((member) => (
+              <option key={member.id} value={member.id}>
+                {member.firstName} {member.lastName}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className={labelClass}>
+          <span>Origen</span>
+          <select name="source" defaultValue="manual" className={inputClass}>
+            <option value="manual">Dashboard</option>
+            <option value="phone">Teléfono</option>
+            <option value="whatsapp">WhatsApp</option>
+            <option value="walk_in">Cliente presencial</option>
+          </select>
+        </label>
+
+        <label className={labelClass}>
+          <span>Fecha</span>
+          <input
+            type="date"
+            name="date"
+            defaultValue={defaultDate}
+            required
+            className={inputClass}
+          />
+        </label>
+
+        <label className={labelClass}>
+          <span>Hora</span>
+          <input type="time" name="time" required className={inputClass} />
+        </label>
+
+        <label className={`${labelClass} sm:col-span-2`}>
+          <span>Notas del cliente</span>
+          <textarea
+            name="customerNotes"
+            rows={2}
+            maxLength={2000}
+            className={inputClass}
+          />
+        </label>
+
+        <label className={`${labelClass} sm:col-span-2`}>
+          <span>Notas internas</span>
+          <textarea
+            name="internalNotes"
+            rows={2}
+            maxLength={2000}
+            className={inputClass}
+          />
+        </label>
+
+        <div className="sm:col-span-2">
+          <button type="submit" className={buttonClass}>
+            Crear {labels.booking.toLowerCase()}
+          </button>
+        </div>
+      </form>
+
+      <dialog
+        ref={dialogRef}
+        aria-labelledby="quick-customer-title"
+        onClose={() => {
+          setModalError(null);
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) closeModal();
+        }}
+        className="m-auto w-[min(92vw,30rem)] rounded-xl border bg-background p-0 text-foreground shadow-2xl backdrop:bg-black/60"
+      >
+        <form
+          ref={modalFormRef}
+          onSubmit={createCustomer}
+          className="flex flex-col gap-4 p-5"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 id="quick-customer-title" className="text-lg font-semibold">
+                Nuevo {labels.customer.toLowerCase()}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Se guardará en Clientes y quedará seleccionado en la reserva.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={closeModal}
+              aria-label="Cerrar"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-input text-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              <span>Nombre</span>
+              <input
+                name="firstName"
+                type="text"
+                autoComplete="off"
+                required
+                maxLength={120}
+                className={inputClass}
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              <span>Apellidos</span>
+              <input
+                name="lastName"
+                type="text"
+                autoComplete="off"
+                required
+                maxLength={120}
+                className={inputClass}
+              />
+            </label>
+          </div>
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            <span>Teléfono</span>
+            <input
+              name="phone"
+              type="tel"
+              inputMode="tel"
+              autoComplete="off"
+              required
+              maxLength={32}
+              placeholder="+34 600 000 000"
+              className={inputClass}
+            />
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            <span>Correo electrónico (opcional)</span>
+            <input
+              name="email"
+              type="email"
+              autoComplete="off"
+              maxLength={254}
+              className={inputClass}
+            />
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            <span>Notas internas (opcional)</span>
+            <textarea
+              name="internalNotes"
+              rows={2}
+              maxLength={4000}
+              className={inputClass}
+            />
+          </label>
+
+          {modalError ? (
+            <p
+              role="alert"
+              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
+              {modalError}
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={closeModal}
+              disabled={modalPending}
+              className="inline-flex min-h-11 items-center justify-center rounded-md border border-input px-4 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={modalPending}
+              className={buttonClass}
+            >
+              {modalPending ? "Creando…" : "Crear cliente"}
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </>
+  );
+}

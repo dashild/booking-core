@@ -1,7 +1,7 @@
 import { definePage } from "@dashild/core";
 
 import { BookingCalendar } from "../../components/dashild/booking-calendar";
-import { createAdminBooking } from "../actions/calendar";
+import { BookingCreateForm } from "../../components/dashild/booking-create-form";
 import {
   canManageCalendar,
   getCalendarAccess,
@@ -15,17 +15,11 @@ import { BOOKING_CALENDARS } from "../../domain/calendar-events";
 import { readLabels } from "../../domain/settings";
 import { prisma } from "../../lib/prisma";
 
-const inputClass =
-  "min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
-const labelClass = "flex flex-col gap-1.5 text-sm font-medium";
-const buttonClass =
-  "inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring";
-
 export const calendarPage = definePage({
   slug: "calendar",
   label: "Calendario",
   icon: "calendar",
-  group: "Operación",
+  group: "Panel",
   canView: ({ user }) =>
     user.roles?.some(
       (role) =>
@@ -144,114 +138,14 @@ export const calendarPage = definePage({
               + Crear {labels.booking.toLowerCase()}
             </summary>
             <div className="border-t p-4">
-              {customers.length === 0 ||
-              services.length === 0 ||
-              access.staff.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  Necesitas al menos un {labels.customer.toLowerCase()} activo,
-                  un {labels.service.toLowerCase()} activo y un miembro de{" "}
-                  {labels.staffPlural.toLowerCase()} activo.
-                </p>
-              ) : (
-                <form
-                  action={createAdminBooking}
-                  className="grid gap-4 sm:grid-cols-2"
-                >
-                  <label className={labelClass}>
-                    <span>{labels.customer}</span>
-                    <select name="customerId" required className={inputClass}>
-                      <option value="">Selecciona</option>
-                      {customers.map((customer) => (
-                        <option key={customer.id} value={customer.id}>
-                          {customer.firstName} {customer.lastName}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className={labelClass}>
-                    <span>{labels.service}</span>
-                    <select name="serviceId" required className={inputClass}>
-                      <option value="">Selecciona</option>
-                      {services.map((service) => (
-                        <option key={service.id} value={service.id}>
-                          {service.name} ({service.durationMinutes} min)
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className={labelClass}>
-                    <span>{labels.staffSingular}</span>
-                    <select
-                      name="staffId"
-                      required
-                      defaultValue={selectedStaffId}
-                      className={inputClass}
-                    >
-                      <option value="">Selecciona</option>
-                      {access.staff.map((member) => (
-                        <option key={member.id} value={member.id}>
-                          {member.firstName} {member.lastName}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className={labelClass}>
-                    <span>Origen</span>
-                    <select
-                      name="source"
-                      defaultValue="manual"
-                      className={inputClass}
-                    >
-                      <option value="manual">Dashboard</option>
-                      <option value="phone">Teléfono</option>
-                      <option value="whatsapp">WhatsApp</option>
-                      <option value="walk_in">Cliente presencial</option>
-                    </select>
-                  </label>
-                  <label className={labelClass}>
-                    <span>Fecha</span>
-                    <input
-                      type="date"
-                      name="date"
-                      defaultValue={date}
-                      required
-                      className={inputClass}
-                    />
-                  </label>
-                  <label className={labelClass}>
-                    <span>Hora</span>
-                    <input
-                      type="time"
-                      name="time"
-                      required
-                      className={inputClass}
-                    />
-                  </label>
-                  <label className={`${labelClass} sm:col-span-2`}>
-                    <span>Notas del cliente</span>
-                    <textarea
-                      name="customerNotes"
-                      rows={2}
-                      maxLength={2000}
-                      className={inputClass}
-                    />
-                  </label>
-                  <label className={`${labelClass} sm:col-span-2`}>
-                    <span>Notas internas</span>
-                    <textarea
-                      name="internalNotes"
-                      rows={2}
-                      maxLength={2000}
-                      className={inputClass}
-                    />
-                  </label>
-                  <div className="sm:col-span-2">
-                    <button type="submit" className={buttonClass}>
-                      Crear {labels.booking.toLowerCase()}
-                    </button>
-                  </div>
-                </form>
-              )}
+              <BookingCreateForm
+                customers={customers}
+                services={services}
+                staff={access.staff}
+                defaultDate={date}
+                selectedStaffId={selectedStaffId}
+                labels={labels}
+              />
             </div>
           </details>
         ) : null}

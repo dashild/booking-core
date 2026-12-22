@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Unitarias | `pnpm test:unit` | 20/20 |
 | Integración PostgreSQL | `source .env.spike && pnpm test:integration` | 6/6 |
-| E2E Chromium (15 pruebas) | `pnpm test:e2e` | 15/15 |
+| E2E Chromium (17 pruebas) | `pnpm test:e2e` | 17/17 |
 | Cross-browser Firefox | `pnpm test:e2e:cross-browser -- --project=firefox` | 1/1 |
 | Build de producción | `pnpm build` | correcto |
 | Dashild | `pnpm dashild doctor` | 5 recursos, 0 avisos |

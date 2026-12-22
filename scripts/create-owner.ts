@@ -27,6 +27,10 @@ async function main() {
       throw new Error("Ya existe un propietario.");
     }
 
+    const firstName = OWNER_NAME.trim().split(/\s+/)[0] || "Administrador";
+    const lastName =
+      OWNER_NAME.trim().split(/\s+/).slice(1).join(" ") || "Equipo";
+
     const userId = randomUUID();
     await tx.user.create({
       data: {
@@ -35,6 +39,17 @@ async function main() {
         email: OWNER_EMAIL,
         emailVerified: true,
         role: "owner",
+        staff: {
+          create: {
+            firstName,
+            lastName,
+            email: OWNER_EMAIL,
+            specialty: "Administración",
+            panelRole: "owner",
+            active: true,
+            publiclyBookable: false,
+          },
+        },
         accounts: {
           create: {
             id: randomUUID(),

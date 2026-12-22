@@ -75,6 +75,7 @@ Las líneas esperadas son `Duration: ...` y `booking-notifications { ok: true, r
 
 ## Demo y datos de prueba
 
+- Las imágenes subidas desde el formulario de Personal/Servicios se guardan en la tabla `MediaAsset` de PostgreSQL (máximo 2 MB por archivo) y se sirven en `/media/<id>` con caché inmutable. Entran en los backups de Neon/`pg_dump`; si mueves la base, se mueven con ella.
 - `DEMO_SEED=true pnpm demo:seed` carga el negocio ficticio **Norte Barbería**, servicios, equipo, clientes y reservas de ejemplo.
 - `DEMO_CLEANUP=true pnpm demo:cleanup` elimina reservas `DEMO-BK-*`, clientes `demo-customer-*`, profesionales y servicios de demo que no tengan reservas reales asociadas. No borra la configuración del negocio.
 - El seed actualiza `BusinessSettings`, incluido `publicRegistration: true`. Si no quieres registro abierto, desactívalo después en **Configuración → Reservas**.

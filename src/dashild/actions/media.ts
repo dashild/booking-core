@@ -1,0 +1,76 @@
+"use server";
+
+import { prisma } from "../../lib/prisma";
+import { getCurrentUser } from "../../lib/session";
+
+const MAX_BYTES = 2 * 1024 * 1024;
+const ALLOWED_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+
+export type UploadMediaResult =
+  | { ok: true; url: string }
+  | { ok: false; message: string };
+
+function looksLikeImage(bytes: Uint8Array, mimeType: string): boolean {
+  if (bytes.length < 12) return false;
+  const is = (...values: number[]) =>
+    values.every((value, index) => bytes[index] === value);
+  if (mimeType === "image/jpeg") return is(0xff, 0xd8, 0xff);
+  if (mimeType === "image/png") return is(0x89, 0x50, 0x4e, 0x47);
+  if (mimeType === "image/gif") return is(0x47, 0x49, 0x46, 0x38);
+  if (mimeType === "image/webp") {
+    return (
+      is(0x52, 0x49, 0x46, 0x46) &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    );
+  }
+  return false;
+}
+
+export async function uploadMediaAsset(formData: FormData): Promise<UploadMediaResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, message: "No autenticado." };
+  if (user.role !== "owner") {
+    return { ok: false, message: "Sin permiso para subir imágenes." };
+  }
+  const file = formData.get("file");
+  if (!(file instanceof File)) {
+    return { ok: false, message: "Selecciona una imagen." };
+  }
+  if (file.size <= 0) return { ok: false, message: "El archivo está vacío." };
+  if (file.size > MAX_BYTES) {
+    return { ok: false, message: "La imagen supera el máximo de 2 MB." };
+  }
+  if (!ALLOWED_TYPES.has(file.type)) {
+    return { ok: false, message: "Formato no admitido. Usa JPG, PNG, WebP o GIF." };
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!looksLikeImage(bytes, file.type)) {
+    return { ok: false, message: "El archivo no parece una imagen válida." };
+  }
+  try {
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        filename: file.name.slice(0, 180) || "imagen",
+        mimeType: file.type,
+        size: bytes.byteLength,
+        data: Buffer.from(bytes),
+      },
+      select: { id: true },
+    });
+    return { ok: true, url: `/media/${asset.id}` };
+  } catch (error) {
+    console.error("No se pudo guardar la imagen", {
+      userId: user.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { ok: false, message: "No se pudo guardar la imagen. Inténtalo de nuevo." };
+  }
+}

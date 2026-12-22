@@ -283,11 +283,13 @@ export async function acceptCustomerInvitationAction(
   } catch {
     return { status: "error", message: "No se pudo procesar la contraseña." };
   }
+  let activatedRole = "customer";
   try {
-    await acceptCustomerInvitation({
+    const activated = await acceptCustomerInvitation({
       rawToken: parsed.data.token,
       passwordHash,
     });
+    activatedRole = activated.role;
   } catch (error) {
     if (error instanceof InvitationError) {
       return { status: "error", message: error.message };
@@ -298,7 +300,8 @@ export async function acceptCustomerInvitationAction(
     return { status: "error", message: "No se pudo activar la cuenta. Inténtalo de nuevo." };
   }
   revalidatePath("/cuenta/login");
-  redirect("/cuenta/login?activada=1");
+  revalidatePath("/login");
+  redirect(activatedRole === "customer" ? "/cuenta/login?activada=1" : "/login?activada=1");
 }
 
 const profileSchema = z.object({

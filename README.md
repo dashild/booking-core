@@ -12,7 +12,9 @@ Plantilla de reservas para un negocio único construida con **Next.js 16, Prisma
   - calendario con CalendarKit Pro, disponibilidad, configuración y widgets;
   - invitación/vinculación/desvinculación de cuentas de cliente;
   - reprogramación de reservas con validación de disponibilidad;
-  - estado de notificaciones y reenvío manual.
+  - estado de notificaciones y reenvío manual;
+  - Personal con acceso al panel (Administrador/Recepción/Profesional) y foto por subida o URL;
+  - «Mi cuenta» en el pie del sidebar con la ficha de personal vinculada.
 - **Correo transaccional**: Resend con plantillas HTML/texto para verificación, recuperación, invitación, confirmación, modificación, cancelación y recordatorio; cola `BookingNotification` con reintentos y alerta al negocio tras 5 fallos.
 - **Auditoría**: `BookingEvent` registra creación, confirmación, reprogramación y cancelación con actor y motivo.
 - **Cron**: función programada de Netlify cada 5 minutos para recordatorios (~30 min antes) y reintentos.

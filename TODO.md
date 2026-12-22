@@ -38,6 +38,19 @@ Base actual: P0 + P1 + P2 implementados (diciembre 2026) · producción https://
 - [ ] Opcional: drag & drop en CalendarKit con Server Action autorizada (no incluido en esta entrega; se usa la acción Reprogramar).
 - [x] Vista de Notificaciones con filtros de estado/tipo, último error e intentos, y reenvío manual que reinicia el presupuesto de reintentos y entrega de inmediato.
 
+## P1 — Ajustes de UI y administración (diciembre 2026)
+
+- [x] Dashboard sin subtítulo técnico y cards de recursos limpias (sin «Modelo X»).
+- [x] Contraste de Acciones rápidas corregido en claro/oscuro.
+- [x] Badges traducidos y con tono por estado en Reservas, Clientes, Personal, Servicios, Notificaciones y widget de próximas citas.
+- [x] Iconos en todas las acciones de Clientes/Reservas/Personal/Notificaciones; acción «Nueva reserva» en la cabecera de Reservas.
+- [x] Filtros de Reservas revisados: opciones traducidas (estado/origen), orden claro y enlaces directos de calendario.
+- [x] Subida de imagen (o URL) para fotografía de Personal e imagen de Servicios; almacenamiento en `MediaAsset` y ruta `/media/[id]`.
+- [x] Selector de cliente del calendario con botón `+` y modal para crear cliente sin salir de la reserva.
+- [x] Sidebar reagrupado: Panel (Dashboard, Calendario), Operaciones (Clientes, Reservas), Negocio (Personal, Servicios, Disponibilidad, Notificaciones, Configuración), ocultando recursos sin permiso.
+- [x] Personal con rol de acceso al panel (incluido Administrador) y propietario como ficha de `Staff`; «Mi cuenta» funcional.
+- [x] Migración `20261223090000_panel_roles_media` con backfill de `panelRole` y fichas de `Staff` para usuarios del panel.
+
 ## P2 — Demo y contenido
 
 - [x] Seed urban barber coherente: Norte Barbería con textos, servicios, equipo, precios, horarios, dirección, teléfono, WhatsApp, email y redes demo.
@@ -83,6 +96,8 @@ Base actual: P0 + P1 + P2 implementados (diciembre 2026) · producción https://
 Issues abiertos reportados:
 
 - [#20](https://github.com/dashild/dashild/issues/20) accesibilidad del shell (landmarks del sidebar y `h1` en login del scaffold) — abierto el 2026-12-22.
+- [#21](https://github.com/dashild/dashild/issues/21) campos comunes nativos (idiomas, zonas horarias, países, ciudades y prefijos telefónicos) — abierto el 2026-12-23.
+- [#22](https://github.com/dashild/dashild/issues/22) personalizar dashboard/sidebar sin copiar `AdminPage`/`AdminShell` y etiquetas de badge — abierto el 2026-12-23.
 
 Resueltos en Dashild `0.1.0-alpha.19` (2026-12-19):
 

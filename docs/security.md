@@ -3,7 +3,7 @@
 ## Autenticación
 
 - Better Auth con Prisma/PostgreSQL y una única sesión por navegador.
-- `owner:create` es la única vía para crear el primer propietario; no existe ruta pública para crear roles altos.
+- `owner:create` es la única vía para crear el primer propietario; no existe ruta pública para crear roles altos. Los administradores pueden otorgar el rol `owner` a un miembro del personal desde **Personal → Acceso al panel**, con invitación por correo y protección para no eliminar al último administrador.
 - El registro público de clientes está controlado por `BusinessSettings.publicRegistration` y se activa o desactiva en **Dashboard → Configuración → Reservas**.
 - El endpoint HTTP de sign-up de Better Auth permanece desactivado: el registro de clientes es una Server Action que valida, limita intentos y crea `User`, `Account` y `Customer` en una transacción.
 - Las cuentas invitadas por el panel usan un token aleatorio hasheado en la tabla `Verification`, con caducidad de 48 h. Al activar la cuenta se crea la contraseña y se verifica el email.

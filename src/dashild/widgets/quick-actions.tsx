@@ -3,7 +3,7 @@ import Link from "next/link";
 import { defineWidget } from "@dashild/core";
 
 const linkClass =
-  "inline-flex min-h-11 items-center rounded-md border px-3 text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring";
+  "inline-flex min-h-11 items-center rounded-md border border-input bg-background px-3 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
 /**
  * Server-rendered custom widget with the most common panel shortcuts.

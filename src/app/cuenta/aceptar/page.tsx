@@ -18,18 +18,23 @@ export default async function AcceptCustomerInvitationPage({
   const params = await searchParams;
   const token = first(params.token) ?? "";
   const invitation = await getPendingInvitation(token);
+  const isTeam = Boolean(invitation && invitation.user.role !== "customer");
+  const loginHref = isTeam ? "/login" : "/cuenta/login";
+  const activeLoginHref = isTeam ? "/login?activada=1" : "/cuenta/login?activada=1";
 
   return (
     <main id="contenido" className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-12 sm:px-6">
       <div>
         <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
-          Área de cliente
+          {isTeam ? "Acceso al panel" : "Área de cliente"}
         </p>
         <h1 id="accept-heading" className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
-          Activa tu cuenta
+          {isTeam ? "Activa tu cuenta de equipo" : "Activa tu cuenta"}
         </h1>
         <p className="mt-3 text-sm text-[#e7e1d6]/65">
-          Crea tu contraseña para entrar en tu área de cliente y gestionar tus citas.
+          {isTeam
+            ? "Crea tu contraseña para acceder al panel de administración del negocio."
+            : "Crea tu contraseña para entrar en tu área de cliente y gestionar tus citas."}
         </p>
       </div>
       <section className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
@@ -39,7 +44,7 @@ export default async function AcceptCustomerInvitationPage({
               El enlace de invitación no es válido o ha caducado. Pide al negocio que te envíe uno nuevo.
             </AccountNotice>
             <Link
-              href="/cuenta/login"
+              href={loginHref}
               className="inline-flex min-h-12 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
             >
               Ir a iniciar sesión
@@ -49,7 +54,7 @@ export default async function AcceptCustomerInvitationPage({
           <div className="flex flex-col gap-4">
             <AccountNotice>Esta cuenta ya está activada. Ya puedes iniciar sesión.</AccountNotice>
             <Link
-              href="/cuenta/login?activada=1"
+              href={activeLoginHref}
               className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] hover:bg-[#fbbf24]"
             >
               Iniciar sesión

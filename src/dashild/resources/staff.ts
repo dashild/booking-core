@@ -6,7 +6,7 @@ export const staffResource = defineResource({
   navigation: {
     label: "Personal",
     slug: "staff",
-    group: "Operación",
+    group: "Negocio",
     icon: "user",
   },
   table: {
@@ -14,20 +14,36 @@ export const staffResource = defineResource({
     pageSize: 25,
     mobileCards: {
       primary: "firstName",
-      secondary: ["lastName", "specialty", "email", "active", "publiclyBookable"],
+      secondary: ["lastName", "specialty", "email", "panelRole", "active", "publiclyBookable"],
     },
     columns: [
       { field: "firstName", label: "Nombre", sortable: true },
       { field: "lastName", label: "Apellidos", sortable: true },
       { field: "specialty", label: "Cargo o especialidad" },
       { field: "email", label: "Correo" },
-      { field: "active", label: "Activo", format: "badge" },
-      { field: "publiclyBookable", label: "Reservable online", format: "badge" },
+      { field: "panelRole", label: "Acceso al panel", cell: "panel-role-badge" },
+      { field: "active", label: "Activo", cell: "state-badge" },
+      { field: "publiclyBookable", label: "Reservable online", cell: "state-badge" },
       { field: "displayOrder", label: "Orden", format: "number", sortable: true },
     ],
     filters: [
       { field: "active", type: "boolean", label: "Activo" },
       { field: "publiclyBookable", type: "boolean", label: "Reservable online" },
+    ],
+    actions: [
+      { name: "create" },
+      { name: "view" },
+      { name: "edit" },
+      {
+        name: "resendStaffInvite",
+        label: "Reenviar invitación",
+        placement: "row",
+        requires: "update",
+        icon: "send",
+        variant: "outline",
+        confirm:
+          "Se enviará una nueva invitación al miembro del personal para crear su contraseña. ¿Continuar?",
+      },
     ],
   },
   form: {
@@ -47,11 +63,27 @@ export const staffResource = defineResource({
       {
         field: "photoUrl",
         type: "text",
-        label: "URL de la fotografía",
-        rules: { max: 2048, pattern: "^https://[^\\s]+$" },
+        label: "Fotografía",
+        component: "image-field",
+        rules: { max: 2048, pattern: "^(https://[^\\s]+|/media/[A-Za-z0-9]+)$" },
       },
       { field: "phone", type: "text", label: "Teléfono", rules: { max: 32 } },
       { field: "email", type: "email", label: "Correo electrónico" },
+      {
+        field: "panelRole",
+        type: "select",
+        label: "Acceso al panel",
+        component: "staff-panel-role",
+        default: "",
+      },
+      {
+        field: "user",
+        type: "relation",
+        relation: "user",
+        display: "name",
+        label: "Cuenta de acceso",
+        component: "staff-account",
+      },
       { field: "specialty", type: "text", label: "Cargo o especialidad", rules: { max: 120 } },
       { field: "bio", type: "textarea", label: "Descripción profesional", rules: { max: 4000 } },
       {

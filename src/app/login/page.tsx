@@ -12,9 +12,9 @@ import { LoginForm } from "../../components/dashild/login-form";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; activada?: string }>;
 }) {
-  const { next } = await searchParams;
+  const { next, activada } = await searchParams;
 
   return (
     <main className="flex min-h-svh items-center justify-center p-6">
@@ -26,6 +26,14 @@ export default async function LoginPage({
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {activada === "1" ? (
+            <p
+              role="status"
+              className="mb-4 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm"
+            >
+              Cuenta activada. Ya puedes iniciar sesión.
+            </p>
+          ) : null}
           <LoginForm next={next} />
           <p className="mt-4 text-center text-xs text-muted-foreground">
             ¿Eres cliente?{" "}

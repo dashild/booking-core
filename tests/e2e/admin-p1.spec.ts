@@ -247,7 +247,7 @@ test("Panel: reprogramar reserva y reenviar notificación fallida", async ({ pag
     label: `${staffName} Prueba`,
   });
   await page.getByLabel("Hora", { exact: true }).fill("03:00");
-  await page.getByRole("button", { name: /Crear/ }).click();
+  await page.getByRole("button", { name: /^Crear (?!cliente)/i }).click();
   await expect(page).toHaveURL(/created=BK-/);
   const statusMessage = await page
     .getByRole("status")
@@ -350,7 +350,7 @@ test("Panel: reprogramar reserva y reenviar notificación fallida", async ({ pag
     await expect(page.locator('[data-slot="resource-card"]').filter({ hasText: subject }).first()).toBeVisible();
     await expect(
       page.locator('[data-slot="resource-card"]').filter({ hasText: subject }).first(),
-    ).toContainText("sent");
+    ).toContainText("Enviado");
   } finally {
     await db.end();
   }

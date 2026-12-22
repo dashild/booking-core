@@ -55,6 +55,8 @@ El esquema del formulario transforma `""` en `undefined`, de modo que la edició
 - [Dashild #17 — Reglas `min`/`max` en `minorUnits`](https://github.com/dashild/dashild/issues/17): resuelto en alpha.19; comprobado con 100.000 € aceptado y 100.000,01 € rechazado.
 - [Dashild #18 — Documentación de widgets y calendario](https://github.com/dashild/dashild/issues/18): resuelto en alpha.19.
 - [Dashild #20 — Accesibilidad del shell: landmarks del sidebar y título h1 en login del scaffold](https://github.com/dashild/dashild/issues/20): abierto el 2026-12-22; Booking Core lo documenta como limitación moderada upstream.
+- [Dashild #21 — Campos comunes: selects nativos con idiomas, zonas horarias, países, ciudades y prefijos telefónicos](https://github.com/dashild/dashild/issues/21): abierto el 2026-12-23 a partir de Configuración (idioma, zona horaria, país) y teléfonos; propone campos `locale`/`timezone`/`country`/`phone` con catálogos ISO/IANA y etiquetas según `panel.locale`.
+- [Dashild #22 — Personalizar dashboard y sidebar sin copiar AdminPage/AdminShell](https://github.com/dashild/dashild/issues/22): abierto el 2026-12-23; documenta el subtítulo/cards fijos del dashboard, el Dashboard hardcodeado fuera de los grupos configurables del sidebar y el mapa de etiquetas para badges. Workaround temporal en Booking Core: `src/dashild/admin-page.tsx` y `src/components/dashild/panel-shell.tsx`.
 - [Dashild #3 — Tarjetas móviles en listas nativas](https://github.com/dashild/dashild/issues/3): validado en alpha.16.
 - [Dashild #4 — Validación de campos numéricos](https://github.com/dashild/dashild/issues/4).
 - [Dashild #2 — Páginas personalizadas con navegación y permisos](https://github.com/dashild/dashild/issues/2).

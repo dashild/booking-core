@@ -4,8 +4,8 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 
 import { DEFAULT_THEME_MODE, type ThemeMode } from "@dashild/admin";
-import { AdminPage } from "@dashild/admin/server";
 
+import { AdminPage } from "../../../dashild/admin-page";
 import { AppIconProvider } from "../../../dashild/icons";
 import { AppRegistryProvider } from "../../../dashild/registry";
 import { panel } from "../../../dashild/panel";

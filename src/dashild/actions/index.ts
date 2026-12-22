@@ -13,6 +13,7 @@ import { notifyBookingStatus } from "../../lib/booking-notifications";
 import { prisma } from "../../lib/prisma";
 import { customerAccountActions } from "./customer-accounts";
 import { notificationActions } from "./notifications";
+import { staffActions } from "./staff";
 
 const targets: Record<string, BookingStatus> = {
   confirmBooking: "confirmed",
@@ -155,6 +156,7 @@ export const resourceActions: Record<
   Record<string, ActionHandler<CurrentUser>>
 > = {
   Booking: {
+    newBooking: async () => ({ ok: true, href: "/dashboard/calendar?new=1" }),
     confirmBooking: handlerFor("confirmBooking"),
     startBooking: handlerFor("startBooking"),
     completeBooking: handlerFor("completeBooking"),
@@ -163,5 +165,6 @@ export const resourceActions: Record<
     rescheduleBooking,
   },
   Customer: customerAccountActions,
+  Staff: staffActions,
   BookingNotification: notificationActions,
 };

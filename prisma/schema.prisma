@@ -82,6 +82,7 @@ model Staff {
   active           Boolean        @default(true)
   publiclyBookable Boolean        @default(true)
   displayOrder     Int            @default(0)
+  panelRole        UserRole?
   userId           String?        @unique
   user             User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
   services         Service[]
@@ -323,6 +324,15 @@ model RateLimitEvent {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([key, createdAt])
+}
+
+model MediaAsset {
+  id        String   @id @default(cuid())
+  filename  String
+  mimeType  String
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 }
 
 model Session {

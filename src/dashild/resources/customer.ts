@@ -6,7 +6,7 @@ export const customerResource = defineResource({
   navigation: {
     label: "Clientes",
     slug: "customers",
-    group: "Operación",
+    group: "Operaciones",
     icon: "users",
   },
   table: {
@@ -27,7 +27,7 @@ export const customerResource = defineResource({
         display: "emailVerified",
         cell: "customer-account-status",
       },
-      { field: "active", label: "Activo", format: "badge" },
+      { field: "active", label: "Activo", cell: "state-badge" },
       { field: "createdAt", label: "Alta", sortable: true, format: "date" },
     ],
     filters: [{ field: "active", type: "boolean", label: "Activo" }],
@@ -39,6 +39,7 @@ export const customerResource = defineResource({
         label: "Crear acceso / Invitar",
         placement: "row",
         requires: "manageCustomerAccounts",
+        icon: "user-plus",
         variant: "outline",
         confirm:
           "Se creará una cuenta web para este cliente y se enviará una invitación por correo. ¿Continuar?",
@@ -48,6 +49,7 @@ export const customerResource = defineResource({
         label: "Vincular cuenta",
         placement: "row",
         requires: "manageCustomerAccounts",
+        icon: "link",
         variant: "outline",
         form: [
           {
@@ -63,6 +65,7 @@ export const customerResource = defineResource({
         label: "Reenviar invitación",
         placement: "row",
         requires: "manageCustomerAccounts",
+        icon: "send",
         variant: "outline",
       },
       {
@@ -70,6 +73,7 @@ export const customerResource = defineResource({
         label: "Desvincular cuenta",
         placement: "row",
         requires: "manageCustomerAccounts",
+        icon: "unlink",
         variant: "destructive",
         confirm:
           "Se desvinculará la cuenta web de este cliente y se cerrarán sus sesiones. ¿Continuar?",

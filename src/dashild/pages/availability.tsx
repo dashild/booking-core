@@ -60,7 +60,7 @@ export const availabilityPage = definePage({
   slug: "availability",
   label: "Disponibilidad",
   icon: "calendar",
-  group: "Operación",
+  group: "Negocio",
   canView: ({ user }) =>
     user.roles?.some((role) => role === "owner" || role === "receptionist" || role === "staff") ?? false,
 

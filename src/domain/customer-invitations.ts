@@ -28,7 +28,17 @@ export function invitationIdentifier(token: string): string {
   return `${INVITATION_PREFIX}${hashInvitationToken(token)}`;
 }
 
-async function createInvitationRecord(
+/** Removes any pending invitation tokens for a user. */
+export async function deleteUserInvitations(
+  tx: Prisma.TransactionClient,
+  userId: string,
+): Promise<void> {
+  await tx.verification.deleteMany({
+    where: { value: userId, identifier: { startsWith: INVITATION_PREFIX } },
+  });
+}
+
+export async function createInvitationRecord(
   tx: Prisma.TransactionClient,
   userId: string,
 ): Promise<string> {
@@ -256,14 +266,14 @@ export async function getPendingInvitation(rawToken: string) {
     where: { id: verification.value },
     select: { id: true, name: true, email: true, role: true, emailVerified: true },
   });
-  if (!user || user.role !== "customer") return null;
+  if (!user) return null;
   return { verificationId: verification.id, user };
 }
 
 export async function acceptCustomerInvitation(input: {
   rawToken: string;
   passwordHash: string;
-}): Promise<{ userId: string }> {
+}): Promise<{ userId: string; role: string }> {
   return prisma.$transaction(async (tx) => {
     const verification = await tx.verification.findFirst({
       where: { identifier: invitationIdentifier(input.rawToken) },
@@ -276,7 +286,7 @@ export async function acceptCustomerInvitation(input: {
       where: { id: verification.value },
       select: { id: true, role: true, emailVerified: true },
     });
-    if (!user || user.role !== "customer") {
+    if (!user) {
       throw new InvitationError("El enlace no es válido o ha caducado. Pide uno nuevo al negocio.");
     }
     if (user.emailVerified) {
@@ -312,6 +322,6 @@ export async function acceptCustomerInvitation(input: {
         identifier: { startsWith: INVITATION_PREFIX },
       },
     });
-    return { userId: user.id };
+    return { userId: user.id, role: user.role };
   });
 }

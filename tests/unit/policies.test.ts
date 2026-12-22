@@ -88,6 +88,7 @@ test("matriz de acciones personalizadas por rol y permiso requerido", async () =
   const link = actionFor(customerResource, "linkCustomerAccount");
   const reschedule = actionFor(bookingResource, "rescheduleBooking");
   const cancel = actionFor(bookingResource, "cancelBooking");
+  const newBooking = actionFor(bookingResource, "newBooking");
   const resend = actionFor(notificationResource, "resendNotification");
 
   for (const role of ["owner", "receptionist"] as const) {
@@ -99,6 +100,7 @@ test("matriz de acciones personalizadas por rol y permiso requerido", async () =
     assert.ok(booking.ok);
     assert.equal(await canRunAction(booking.policy, reschedule), true);
     assert.equal(await canRunAction(booking.policy, cancel), true);
+    assert.equal(await canRunAction(booking.policy, newBooking), true);
     const notification = await check(role, "BookingNotification");
     assert.ok(notification.ok);
     assert.equal(await canRunAction(notification.policy, resend), true);
@@ -108,6 +110,7 @@ test("matriz de acciones personalizadas por rol y permiso requerido", async () =
   assert.ok(staffBooking.ok);
   assert.equal(await canRunAction(staffBooking.policy, reschedule), true);
   assert.equal(await canRunAction(staffBooking.policy, cancel), true);
+  assert.equal(await canRunAction(staffBooking.policy, newBooking), false);
   assert.equal((await check("staff", "Customer")).ok, false);
   assert.equal((await check("staff", "BookingNotification")).ok, false);
   assert.equal((await check("customer", "Customer")).ok, false);

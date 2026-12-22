@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { BookingError, createBooking } from "../../domain/bookings";
@@ -10,6 +11,7 @@ import {
   getCalendarEvents,
 } from "../../domain/calendar-data";
 import type { CalendarEventDto } from "../../domain/calendar-events";
+import { normalizeOptionalEmail, normalizePhone } from "../../domain/phone";
 import { parseTimeInput } from "../../domain/settings";
 import { prisma } from "../../lib/prisma";
 import { getCurrentUser } from "../../lib/session";
@@ -105,5 +107,88 @@ export async function createAdminBooking(formData: FormData): Promise<void> {
   } catch (error) {
     if (error instanceof BookingError) back(input.date, error.message);
     throw error;
+  }
+}
+
+const quickCustomerSchema = z.object({
+  firstName: z.string().trim().min(1, "Indica el nombre.").max(120),
+  lastName: z.string().trim().min(1, "Indica los apellidos.").max(120),
+  phone: z.string().trim().min(6, "Indica un teléfono válido.").max(32),
+  email: z
+    .string()
+    .trim()
+    .max(254)
+    .refine(
+      (value) => value === "" || z.string().email().safeParse(value).success,
+      "El correo electrónico no es válido.",
+    )
+    .optional()
+    .default(""),
+  internalNotes: z.string().trim().max(4000).optional().default(""),
+});
+
+export type QuickCustomerInput = z.input<typeof quickCustomerSchema>;
+
+export type QuickCustomerResult =
+  | { ok: true; customer: { id: string; firstName: string; lastName: string } }
+  | { ok: false; message: string; fieldErrors?: Record<string, string[]> };
+
+/** Creates a customer from the calendar modal without leaving the booking form. */
+export async function createCustomerQuick(
+  input: QuickCustomerInput,
+): Promise<QuickCustomerResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, message: "No autenticado." };
+  if (!user.roles.some((role) => role === "owner" || role === "receptionist")) {
+    return { ok: false, message: "Sin permiso para crear clientes." };
+  }
+  const parsed = quickCustomerSchema.safeParse(input);
+  if (!parsed.success) {
+    const fieldErrors: Record<string, string[]> = {};
+    for (const issue of parsed.error.issues) {
+      const key = String(issue.path[0] ?? "_form");
+      (fieldErrors[key] ??= []).push(issue.message);
+    }
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Revisa los datos del cliente.",
+      fieldErrors,
+    };
+  }
+  const phone = normalizePhone(parsed.data.phone);
+  if (!phone) {
+    return {
+      ok: false,
+      message: "Introduce un teléfono válido, con prefijo si procede.",
+      fieldErrors: { phone: ["Introduce un teléfono válido, con prefijo si procede."] },
+    };
+  }
+  const email = normalizeOptionalEmail(parsed.data.email ?? "") as string | null;
+  try {
+    const customer = await prisma.customer.create({
+      data: {
+        firstName: parsed.data.firstName,
+        lastName: parsed.data.lastName,
+        phone,
+        email,
+        internalNotes: parsed.data.internalNotes || null,
+      },
+      select: { id: true, firstName: true, lastName: true },
+    });
+    revalidatePath("/dashboard/customers");
+    return { ok: true, customer };
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2002") {
+      return {
+        ok: false,
+        message: "Ya existe un cliente con ese teléfono.",
+        fieldErrors: { phone: ["Ya existe un cliente con ese teléfono."] },
+      };
+    }
+    console.error("No se pudo crear el cliente rápido", {
+      userId: user.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { ok: false, message: "No se pudo crear el cliente. Inténtalo de nuevo." };
   }
 }

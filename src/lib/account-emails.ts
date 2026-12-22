@@ -1,5 +1,6 @@
 import { createEmailVerificationToken } from "better-auth/api";
 
+import { panelRoleLabel } from "../domain/roles";
 import { sendEmail } from "./email";
 import { prisma } from "./prisma";
 
@@ -105,6 +106,8 @@ export function customerInvitationUrl(token: string): string {
   return `${authBaseUrl()}/cuenta/aceptar?token=${encodeURIComponent(token)}`;
 }
 
+export const teamInvitationUrl = customerInvitationUrl;
+
 export async function sendCustomerInvitationMessage(
   user: { email: string; name?: string | null },
   url: string,
@@ -126,6 +129,37 @@ export async function sendCustomerInvitationMessage(
     businessName: business.name,
     title: "Activa tu cuenta",
     body: `${greeting} ${business.name} te ha creado una cuenta para reservar y gestionar tus citas. Crea tu contraseña para entrar.`,
+    buttonLabel: "Crear mi contraseña",
+    buttonUrl: url,
+    footer:
+      "El enlace caduca en 48 horas. Si no esperabas este mensaje, ignora este correo.",
+  });
+  await sendEmail({ to: user.email, subject, text, html });
+}
+
+export async function sendTeamInvitationMessage(
+  user: { email: string; name?: string | null },
+  url: string,
+  role: string,
+): Promise<void> {
+  const business = await businessIdentity();
+  const greeting = user.name?.trim() ? `Hola ${user.name.trim()}:` : "Hola:";
+  const roleName = panelRoleLabel(role);
+  const subject = `Activa tu cuenta de equipo · ${business.name}`;
+  const text = [
+    greeting,
+    "",
+    `${business.name} te ha dado acceso al panel como ${roleName}.`,
+    "",
+    "Abre este enlace para crear tu contraseña (caduca en 48 horas):",
+    url,
+    "",
+    "Si no esperabas este mensaje, ignora este correo.",
+  ].join("\n");
+  const html = wrapEmailHtml({
+    businessName: business.name,
+    title: "Activa tu cuenta de equipo",
+    body: `${greeting} ${business.name} te ha dado acceso al panel como ${roleName}. Crea tu contraseña para entrar.`,
     buttonLabel: "Crear mi contraseña",
     buttonUrl: url,
     footer:
