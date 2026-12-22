@@ -112,13 +112,19 @@ export function calculateAvailability(input: AvailabilityInput): Slot[] {
           end: localTimeToInstant(date, range.closesMinute, settings.timezone).getTime(),
         }))
       : localWindows;
-    const windows = staffWindows.flatMap((staffWindow) =>
-      localWindows
-        .map((businessWindow) => ({
-          start: Math.max(staffWindow.start, businessWindow.start),
-          end: Math.min(staffWindow.end, businessWindow.end),
-        }))
-        .filter((window) => window.start < window.end),
+    const windows = Array.from(
+      new Map(
+        staffWindows
+          .flatMap((staffWindow) =>
+            localWindows
+              .map((businessWindow) => ({
+                start: Math.max(staffWindow.start, businessWindow.start),
+                end: Math.min(staffWindow.end, businessWindow.end),
+              }))
+              .filter((window) => window.start < window.end),
+          )
+          .map((window) => [`${window.start}-${window.end}`, window]),
+      ).values(),
     );
 
     const occupied: Array<{ start: number; end: number }> = [];
