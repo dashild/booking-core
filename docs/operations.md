@@ -61,13 +61,14 @@ El procedimiento `pg_dump`/`pg_restore` se probó con la base de pruebas local: 
 ## Función programada y créditos de Netlify
 
 - `netlify/functions/booking-notifications.mts` tiene `schedule: "*/5 * * * *"`. Solo se ejecuta en el deploy de producción.
-- Invocación manual de comprobación:
+- Las funciones programadas de Netlify no se exponen como endpoint HTTP público: una petición manual a `/.netlify/functions/booking-notifications` responde `403`. La comprobación en producción se hace por los logs de la función; consulta la API de Netlify o el CLI:
 
 ```sh
-curl -X POST https://TU-SITIO/.netlify/functions/booking-notifications
+pnpm dlx --package=netlify-cli@27 netlify logs --source functions \
+  --function booking-notifications --since 30m
 ```
 
-La respuesta esperada es `{"ok":true,"remindersQueued":0,"delivered":0}` (los números varían si hay reservas próximas o notificaciones pendientes). Consulta la pestaña **Functions** del sitio para ver cada ejecución.
+Las líneas esperadas son `Duration: ...` y `booking-notifications { ok: true, remindersQueued: 0, delivered: 0 }` (los números varían si hay reservas próximas o notificaciones pendientes). El estado `schedule: "*/5 * * * *"` se puede confirmar con `GET /api/v1/sites/{site_id}/functions` de la API de Netlify.
 
 - Netlify Free incluye 300 créditos/mes. Cada deploy de producción consume 15 créditos y las invocaciones de funciones se miden por GB-hora (10 créditos por GB-hora con 1 GB de memoria). Una función cada 5 minutos son 288 ejecuciones/día; si cada una tarda décimas de segundo el consumo mensual suele ser reducido, pero revísalo en **Billing → Usage** o en la API de Netlify si aumentan las reservas o los reintentos.
 - Si el tráfico crece, reduce la frecuencia a `*/10` o `*/15` aceptando que el recordatorio llegará con menos margen, o mueve los reintentos a un worker dedicado.
