@@ -18,6 +18,8 @@ async function main() {
     create: {
       id: 1,
       name: "Barbería Demo",
+      legalName: "Barbería Demo S.L.",
+      taxId: "B00000000",
       businessType: "barbershop",
       shortDescription: "Cortes, arreglo de barba y cuidado personal con cita previa.",
       longDescription:
@@ -30,6 +32,10 @@ async function main() {
       city: "Madrid",
       province: "Madrid",
       country: "ES",
+      social: {
+        instagram: "https://www.instagram.com/barberiademo",
+        tiktok: "https://www.tiktok.com/@barberiademo",
+      },
       timezone,
       locale: "es-ES",
       currency: "EUR",

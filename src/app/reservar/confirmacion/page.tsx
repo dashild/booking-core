@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { PublicHeader } from "../../../components/public/public-header";
+import { PublicFooter } from "../../../components/public/public-footer";
 import { ScrollToTop } from "../../../components/public/scroll-to-top";
 import { formatCalendarDate, formatTime } from "../../../domain/calendar";
 import { dateInTimeZone } from "../../../domain/availability";
@@ -95,7 +96,7 @@ export default async function ConfirmationPage({
   const confirmed = booking.status !== "pending" && booking.status !== "cancelled";
 
   return (
-    <div className="barber-page min-h-svh bg-[#0b0b0c] text-[#f4efe6]">
+    <div className="barber-page flex min-h-svh flex-col bg-[#0b0b0c] text-[#f4efe6]">
       <ScrollToTop />
       <PublicHeader
         name={businessName}
@@ -104,7 +105,7 @@ export default async function ConfirmationPage({
         phone={settings?.phone}
         homePrefix="/"
       />
-      <main className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-10 sm:py-14">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 sm:py-14">
         <div>
           <p className="mb-2 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
             {businessName}
@@ -189,14 +190,14 @@ export default async function ConfirmationPage({
           >
             Reservar otra cita
           </Link>
-          <Link
-            href="/login"
-            className="inline-flex min-h-12 items-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
-          >
-            Acceder a mi cuenta
-          </Link>
         </div>
       </main>
+      <PublicFooter
+        name={businessName}
+        city={settings?.city}
+        email={settings?.email}
+        phone={settings?.phone}
+      />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { PublicHeader } from "../components/public/public-header";
+import { PublicFooter } from "../components/public/public-footer";
 import { DAY_NAMES, formatMinute } from "../domain/settings";
 import { prisma } from "../lib/prisma";
 
@@ -616,27 +617,12 @@ export default async function Home() {
         </section>
       </main>
 
-      <footer className="border-t border-white/10 bg-[#0b0b0c]">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-8 text-xs text-[#e7e1d6]/50 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="barber-display text-lg text-[#f4efe6]">{name}</span>
-            <span>
-              © {new Date().getFullYear()} {name}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            {settings?.city ? <span>{settings.city}</span> : null}
-            <a
-              href="https://unsplash.com"
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-[#f59e0b]"
-            >
-              Fotografías: Unsplash
-            </a>
-          </div>
-        </div>
-      </footer>
+      <PublicFooter
+        name={name}
+        city={settings?.city}
+        email={settings?.email}
+        phone={settings?.phone}
+      />
     </div>
   );
 }

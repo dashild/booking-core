@@ -83,12 +83,6 @@ export function PublicHeader({
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
-          <Link
-            href="/login"
-            className="hidden min-h-11 items-center rounded-full border border-white/15 px-3.5 text-sm font-medium text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b] sm:inline-flex"
-          >
-            Mi cuenta
-          </Link>
           {onlineBooking ? (
             <Link
               href="/reservar"
@@ -143,13 +137,6 @@ export function PublicHeader({
           </Link>
         ))}
         <div className="mt-2 border-t border-white/10 pt-2">
-          <Link
-            href="/login"
-            onClick={closeMobileMenu}
-            className="flex min-h-12 items-center rounded-lg px-3 text-base font-medium text-[#f4efe6] transition-colors hover:bg-white/5 hover:text-[#f59e0b]"
-          >
-            Mi cuenta
-          </Link>
           {onlineBooking ? (
             <Link
               href="/reservar"

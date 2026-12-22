@@ -34,10 +34,60 @@ type BusinessForEmail = {
   currency: string;
 } | null;
 
+const MAX_ATTEMPTS = 5;
+
 const STATUS_EMAILS: Partial<Record<BookingStatus, BookingNotificationKind>> = {
   confirmed: "booking_confirmed",
   cancelled: "booking_cancelled",
 };
+
+async function alertFailedNotification(
+  notification: {
+    kind: BookingNotificationKind;
+    recipient: string;
+    subject: string;
+    attempts: number;
+    booking: { reference: string };
+  },
+  errorMessage: string,
+) {
+  const settings = await prisma.businessSettings.findUnique({
+    where: { id: 1 },
+    select: { name: true, email: true },
+  });
+  const recipient = settings?.email?.trim();
+  if (!recipient) {
+    console.error("Sin email del negocio para avisar del fallo de notificación", {
+      booking: notification.booking.reference,
+      kind: notification.kind,
+      intendedRecipient: notification.recipient,
+    });
+    return;
+  }
+  const businessName = settings?.name?.trim() || "Booking Core";
+  try {
+    await sendEmail({
+      to: recipient,
+      subject: `[${businessName}] No se pudo enviar un correo de la reserva ${notification.booking.reference}`,
+      text: [
+        `Se agotaron los ${MAX_ATTEMPTS} intentos para enviar una notificación de la reserva ${notification.booking.reference}.`,
+        "",
+        `Tipo: ${notification.kind}`,
+        `Destinatario previsto: ${notification.recipient}`,
+        `Asunto: ${notification.subject}`,
+        `Intentos: ${notification.attempts}`,
+        `Último error: ${errorMessage}`,
+        "",
+        "Revisa la configuración de Resend (RESEND_API_KEY / EMAIL_FROM y dominio verificado) o los datos de contacto del cliente.",
+      ].join("\n"),
+    });
+  } catch (error) {
+    console.error("No se pudo enviar el aviso de fallo de notificación", {
+      booking: notification.booking.reference,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -254,8 +304,10 @@ function dedupeKeyFor(
 async function deliver(notificationId: string): Promise<boolean> {
   const notification = await prisma.bookingNotification.findUnique({
     where: { id: notificationId },
+    include: { booking: { select: { reference: true } } },
   });
   if (!notification || notification.status === "sent") return true;
+  const nextAttempts = notification.attempts + 1;
   try {
     await sendEmail({
       to: notification.recipient,
@@ -288,8 +340,22 @@ async function deliver(notificationId: string): Promise<boolean> {
       .catch(() => {});
     console.error("No se pudo enviar la notificación de reserva", {
       notificationId,
+      booking: notification.booking.reference,
+      attempts: nextAttempts,
       error: message,
     });
+    if (nextAttempts >= MAX_ATTEMPTS) {
+      await alertFailedNotification(
+        {
+          kind: notification.kind,
+          recipient: notification.recipient,
+          subject: notification.subject,
+          attempts: nextAttempts,
+          booking: notification.booking,
+        },
+        message,
+      );
+    }
     return false;
   }
 }
@@ -386,7 +452,7 @@ export async function deliverPendingNotifications(limit = 25) {
   const pending = await prisma.bookingNotification.findMany({
     where: {
       status: { in: ["pending", "failed"] },
-      attempts: { lt: 5 },
+      attempts: { lt: MAX_ATTEMPTS },
       scheduledFor: { lte: now },
     },
     orderBy: { scheduledFor: "asc" },

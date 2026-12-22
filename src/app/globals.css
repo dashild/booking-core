@@ -158,6 +158,43 @@
   letter-spacing: 0.015em;
 }
 
+.legal-prose {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  color: rgb(231 225 214 / 0.78);
+  font-size: 0.9375rem;
+  line-height: 1.75;
+}
+
+.legal-prose h2 {
+  margin-top: 0.75rem;
+  font-family: "Bebas Neue", "Arial Narrow", sans-serif;
+  font-size: 1.875rem;
+  line-height: 1.1;
+  letter-spacing: 0.015em;
+  color: #f8f3ea;
+}
+
+.legal-prose ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+
+.legal-prose a {
+  color: #f59e0b;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.legal-prose strong {
+  color: #f4efe6;
+  font-weight: 600;
+}
+
 .barber-mobile-menu[popover] {
   position: fixed;
   inset: 4.75rem 1rem auto 1rem;

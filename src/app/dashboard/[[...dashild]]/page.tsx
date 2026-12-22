@@ -9,7 +9,8 @@ import { AppIconProvider } from "../../../dashild/icons";
 import { AppRegistryProvider } from "../../../dashild/registry";
 import { panel } from "../../../dashild/panel";
 import { policies } from "../../../dashild/policies";
-import { runtime } from "../../../dashild/runtime";
+import { createRuntime } from "../../../dashild/runtime";
+import { prisma } from "../../../lib/prisma";
 import {
   deleteResource,
   runRelationAction,
@@ -48,11 +49,21 @@ export default async function DashildPage({
     cookieTheme === "light" || cookieTheme === "dark" || cookieTheme === "system"
       ? cookieTheme
       : panel.theme?.defaultMode ?? DEFAULT_THEME_MODE;
+  const business = await prisma.businessSettings.findUnique({
+    where: { id: 1 },
+    select: { timezone: true },
+  });
+  const timezone = business?.timezone?.trim() || panel.timezone || "Europe/Madrid";
+  const runtime = createRuntime(timezone);
 
   return (
     <AppRegistryProvider>
       <AdminPage
-        panel={{ ...panel, auth: { ...panel.auth, getCurrentUser: async () => user } }}
+        panel={{
+          ...panel,
+          timezone,
+          auth: { ...panel.auth, getCurrentUser: async () => user },
+        }}
         policies={policies}
         runtime={runtime}
         saveAction={saveResource}

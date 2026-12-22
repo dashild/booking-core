@@ -18,13 +18,17 @@ const metadata = metadataJson as unknown as DashildMetadata;
  * The generic query and write logic lives in @dashild/core/server. This file
  * only wires the app's Prisma client, metadata, policies and action handlers.
  */
-export const runtime = createDashildRuntime({
-  prisma,
-  metadata,
-  resources: panel.resources,
-  policies,
-  locale: panel.locale,
-  timezone: panel.timezone,
-  actions: resourceActions,
-  hooks: writeHooks,
-});
+export function createRuntime(timezone: string = panel.timezone ?? "Europe/Madrid") {
+  return createDashildRuntime({
+    prisma,
+    metadata,
+    resources: panel.resources,
+    policies,
+    locale: panel.locale,
+    timezone,
+    actions: resourceActions,
+    hooks: writeHooks,
+  });
+}
+
+export const runtime = createRuntime();

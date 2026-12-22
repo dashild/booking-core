@@ -8,6 +8,7 @@ import { getPublicAvailability } from "../../domain/public-availability";
 import { prisma } from "../../lib/prisma";
 import { getCurrentUser } from "../../lib/session";
 import { PublicHeader } from "../../components/public/public-header";
+import { PublicFooter } from "../../components/public/public-footer";
 import { BookingSubmitButton } from "../../components/public/booking-submit-button";
 
 const inputClass =
@@ -116,18 +117,13 @@ export default async function PublicBookingPage({
     const text = query.toString();
     return text ? `/reservar?${text}` : "/reservar";
   };
-  const currentUrl = queryFor({
-    time: selectedSlot ? slotTime : undefined,
-    slotStaff: selectedSlot ? slotStaff : undefined,
-  });
-
   const logo =
     settings?.logoUrl && /^https?:\/\//i.test(settings.logoUrl)
       ? settings.logoUrl
       : null;
 
   return (
-    <div className="barber-page min-h-svh bg-[#0b0b0c] text-[#f4efe6]">
+    <div className="barber-page flex min-h-svh flex-col bg-[#0b0b0c] text-[#f4efe6]">
       <PublicHeader
         name={settings?.name ?? "Booking Core"}
         logoUrl={logo}
@@ -135,7 +131,7 @@ export default async function PublicBookingPage({
         phone={settings?.phone}
         homePrefix="/"
       />
-      <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 sm:py-12">
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8 sm:py-12">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="mb-2 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
@@ -143,9 +139,11 @@ export default async function PublicBookingPage({
             </p>
             <h1 className="barber-display text-5xl leading-none sm:text-6xl">Reservar cita</h1>
           </div>
-          <Link href={user ? "/" : `/login?next=${encodeURIComponent(currentUrl)}`} className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]">
-            {user ? "Inicio" : "Iniciar sesión"}
-          </Link>
+          {user ? (
+            <Link href="/" className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]">
+              Inicio
+            </Link>
+          ) : null}
         </div>
 
       {!onlineBooking ? (
@@ -310,13 +308,7 @@ export default async function PublicBookingPage({
                 <p className="text-sm text-[#e7e1d6]/65">
                   Sesión iniciada como {user.name}. Completa tu teléfono para crear tu perfil de cliente.
                 </p>
-              ) : (
-                <div className="flex flex-wrap gap-2 text-sm">
-                  <Link href={`/login?next=${encodeURIComponent(currentUrl)}`} className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-3 text-[#f4efe6] hover:border-[#f59e0b] hover:text-[#f59e0b]">
-                    Ya tengo cuenta
-                  </Link>
-                </div>
-              )}
+              ) : null}
 
               {!user && !allowGuests ? (
                 <p className="rounded-xl border border-dashed border-white/15 p-3 text-sm text-[#e7e1d6]/65">
@@ -357,8 +349,18 @@ export default async function PublicBookingPage({
                     <textarea name="customerNotes" rows={2} maxLength={2000} className={inputClass} />
                   </label>
                   <label className={`flex min-h-11 items-start gap-3 text-sm sm:col-span-2`}>
-                    <input type="checkbox" name="privacyAccepted" required className="mt-0.5 size-5 shrink-0 accent-primary" />
-                    <span>Acepto la política de privacidad y las condiciones de reserva del negocio.</span>
+                    <input type="checkbox" name="privacyAccepted" required className="mt-0.5 size-5 shrink-0 accent-[#f59e0b]" />
+                    <span>
+                      Acepto la{" "}
+                      <Link href="/privacidad" className="text-[#f59e0b] underline underline-offset-4">
+                        política de privacidad
+                      </Link>{" "}
+                      y las{" "}
+                      <Link href="/terminos" className="text-[#f59e0b] underline underline-offset-4">
+                        condiciones de reserva
+                      </Link>{" "}
+                      del negocio.
+                    </span>
                   </label>
                   <div className="sm:col-span-2">
                     <BookingSubmitButton />
@@ -373,6 +375,12 @@ export default async function PublicBookingPage({
         </>
       )}
       </main>
+      <PublicFooter
+        name={settings?.name ?? "Booking Core"}
+        city={settings?.city}
+        email={settings?.email}
+        phone={settings?.phone}
+      />
     </div>
   );
 }

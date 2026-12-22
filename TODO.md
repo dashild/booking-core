@@ -1,20 +1,20 @@
 # TODO — Booking Core
 
 Ver plan detallado en [docs/plan-trabajo.md](docs/plan-trabajo.md).
-Base actual: `9a25de9` + Dashild `0.1.0-alpha.19` · producción https://booking.lidaka.xyz
+Base actual: `5afb80f` + implementación P0 (diciembre 2026) · producción https://booking.lidaka.xyz
 
 ## P0 — Bloqueantes antes de vender
 
-- [ ] Ocultar “Mi cuenta” y “Acceder a mi cuenta” mientras no exista `/cuenta` (o implementar Fase 1).
-- [ ] Crear páginas legales: privacidad, términos, aviso legal y cookies.
-- [ ] Enlazar la política de privacidad y condiciones desde el checkbox del formulario y el footer.
-- [ ] Rotar contraseña del propietario compartida por chat.
-- [ ] Rotar/separar API key de Resend; confirmar variables por contexto en Netlify.
-- [ ] Añadir registro DMARC en Cloudflare (`_dmarc.lidaka.xyz`, `v=DMARC1; p=none; rua=mailto:admin@lidaka.xyz`).
-- [ ] Limpiar reservas/clientes/servicios de prueba de producción.
-- [ ] Crear seed demo reproducible (negocio, servicios, personal, horarios, redes, dirección).
-- [ ] Alinear la zona horaria del panel/filtros con `BusinessSettings.timezone` (hoy fija a `Europe/Madrid`).
-- [ ] Alertar al negocio de notificaciones fallidas tras 5 intentos (hoy solo `lastError`).
+- [x] Ocultar “Mi cuenta” y “Acceder a mi cuenta” mientras no exista `/cuenta` (también retirados los enlaces de login de invitado en `/reservar`).
+- [x] Crear páginas legales: `/privacidad`, `/terminos`, `/aviso-legal` y `/cookies`.
+- [x] Enlazar la política de privacidad y condiciones desde el checkbox del formulario y el footer legal común.
+- [ ] Rotar contraseña del propietario compartida por chat (acción manual pendiente).
+- [ ] Rotar/separar API key de Resend; confirmar variables por contexto en Netlify (acción manual pendiente).
+- [x] Añadir registro DMARC en Cloudflare (`_dmarc.lidaka.xyz`, `v=DMARC1; p=none; rua=mailto:admin@lidaka.xyz`) — hecho por el usuario.
+- [x] Limpiar reservas/clientes de prueba de producción (eliminados 9 bookings y 9 clientes `Prueba Web *`; se conservan datos demo y reservas reales).
+- [x] Crear seed demo reproducible (negocio, servicios, personal, horarios, redes, dirección; `DEMO_SEED=true pnpm demo:seed`).
+- [x] Alinear la zona horaria del panel/filtros con `BusinessSettings.timezone` (el dashboard crea el runtime y pasa el timezone del negocio en cada petición).
+- [x] Alertar al negocio de notificaciones fallidas tras 5 intentos (aviso al email de `BusinessSettings`).
 
 ## P1 — Área de cliente
 
