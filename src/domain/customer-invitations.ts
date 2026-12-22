@@ -1,0 +1,317 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { Prisma, PrismaClient } from "@prisma/client";
+
+import { prisma } from "../lib/prisma";
+
+const INVITATION_PREFIX = "customer-invite:";
+const INVITATION_TTL_MS = 48 * 60 * 60_000;
+
+export class CustomerAccountError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CustomerAccountError";
+  }
+}
+
+export class InvitationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvitationError";
+  }
+}
+
+export function hashInvitationToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export function invitationIdentifier(token: string): string {
+  return `${INVITATION_PREFIX}${hashInvitationToken(token)}`;
+}
+
+async function createInvitationRecord(
+  tx: Prisma.TransactionClient,
+  userId: string,
+): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  await tx.verification.deleteMany({
+    where: { value: userId, identifier: { startsWith: INVITATION_PREFIX } },
+  });
+  await tx.verification.create({
+    data: {
+      id: randomUUID(),
+      identifier: invitationIdentifier(token),
+      value: userId,
+      expiresAt: new Date(Date.now() + INVITATION_TTL_MS),
+    },
+  });
+  return token;
+}
+
+function customerEmail(value: string | null): string {
+  const email = value?.trim().toLowerCase() ?? "";
+  if (!email) {
+    throw new CustomerAccountError(
+      "Añade un correo electrónico al cliente antes de crear su acceso.",
+    );
+  }
+  return email;
+}
+
+export async function inviteCustomerAccount(
+  client: PrismaClient,
+  customerId: string,
+): Promise<{ userId: string; email: string; name: string; token: string }> {
+  return client.$transaction(async (tx) => {
+    const customer = await tx.customer.findUnique({
+      where: { id: customerId },
+      select: { id: true, firstName: true, lastName: true, email: true, userId: true },
+    });
+    if (!customer) throw new CustomerAccountError("Cliente no encontrado.");
+    if (customer.userId) {
+      throw new CustomerAccountError("Este cliente ya tiene una cuenta web vinculada.");
+    }
+    const email = customerEmail(customer.email);
+    const existing = await tx.user.findUnique({
+      where: { email },
+      select: { id: true, role: true },
+    });
+    if (existing) {
+      throw new CustomerAccountError(
+        "Ya existe una cuenta con ese correo. Usa «Vincular cuenta» para asociarla.",
+      );
+    }
+    const userId = randomUUID();
+    const name = `${customer.firstName} ${customer.lastName}`.trim();
+    await tx.user.create({
+      data: {
+        id: userId,
+        name,
+        email,
+        emailVerified: false,
+        role: "customer",
+      },
+    });
+    const linked = await tx.customer.updateMany({
+      where: { id: customer.id, userId: null },
+      data: { userId },
+    });
+    if (linked.count !== 1) {
+      throw new CustomerAccountError("El cliente ya tiene una cuenta web vinculada.");
+    }
+    const token = await createInvitationRecord(tx, userId);
+    return { userId, email, name, token };
+  });
+}
+
+export async function resendCustomerInvitation(
+  client: PrismaClient,
+  customerId: string,
+): Promise<
+  | { mode: "invitation"; token: string; user: { id: string; email: string; name: string } }
+  | { mode: "verification"; user: { id: string; email: string; name: string } }
+> {
+  const customer = await client.customer.findUnique({
+    where: { id: customerId },
+    select: {
+      id: true,
+      user: {
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          emailVerified: true,
+          role: true,
+          accounts: { select: { id: true }, take: 1 },
+        },
+      },
+    },
+  });
+  if (!customer) throw new CustomerAccountError("Cliente no encontrado.");
+  if (!customer.user) {
+    throw new CustomerAccountError(
+      "Este cliente no tiene cuenta web. Usa «Crear acceso / Invitar» primero.",
+    );
+  }
+  if (customer.user.role !== "customer") {
+    throw new CustomerAccountError("La cuenta vinculada no es de cliente.");
+  }
+  if (customer.user.emailVerified) {
+    throw new CustomerAccountError("La cuenta ya está verificada.");
+  }
+  const user = {
+    id: customer.user.id,
+    email: customer.user.email,
+    name: customer.user.name,
+  };
+  if (customer.user.accounts.length > 0) {
+    return { mode: "verification", user };
+  }
+  const token = await client.$transaction((tx) => createInvitationRecord(tx, user.id));
+  return { mode: "invitation", token, user };
+}
+
+export async function linkCustomerAccount(
+  client: PrismaClient,
+  customerId: string,
+  rawEmail: string,
+): Promise<{ userId: string; email: string; verified: boolean }> {
+  const email = rawEmail.trim().toLowerCase();
+  if (!email) throw new CustomerAccountError("Indica el correo de la cuenta.");
+  return client.$transaction(async (tx) => {
+    const customer = await tx.customer.findUnique({
+      where: { id: customerId },
+      select: { id: true, userId: true },
+    });
+    if (!customer) throw new CustomerAccountError("Cliente no encontrado.");
+    if (customer.userId) {
+      throw new CustomerAccountError("Este cliente ya tiene una cuenta web vinculada.");
+    }
+    const user = await tx.user.findUnique({
+      where: { email },
+      select: {
+        id: true,
+        email: true,
+        emailVerified: true,
+        role: true,
+        customer: { select: { id: true } },
+      },
+    });
+    if (!user) {
+      throw new CustomerAccountError("No existe una cuenta de cliente con ese correo.");
+    }
+    if (user.role !== "customer") {
+      throw new CustomerAccountError("Ese correo pertenece a una cuenta del equipo.");
+    }
+    if (user.customer) {
+      throw new CustomerAccountError("Esa cuenta ya está vinculada a otro cliente.");
+    }
+    const linked = await tx.customer.updateMany({
+      where: { id: customer.id, userId: null },
+      data: { userId: user.id },
+    });
+    if (linked.count !== 1) {
+      throw new CustomerAccountError("Este cliente ya tiene una cuenta web vinculada.");
+    }
+    return { userId: user.id, email: user.email, verified: user.emailVerified };
+  });
+}
+
+export async function unlinkCustomerAccount(
+  client: PrismaClient,
+  customerId: string,
+): Promise<{ removedPendingUser: boolean; email: string | null }> {
+  return client.$transaction(async (tx) => {
+    const customer = await tx.customer.findUnique({
+      where: { id: customerId },
+      select: { id: true, userId: true },
+    });
+    if (!customer) throw new CustomerAccountError("Cliente no encontrado.");
+    if (!customer.userId) {
+      throw new CustomerAccountError("Este cliente no tiene cuenta web vinculada.");
+    }
+    const user = await tx.user.findUnique({
+      where: { id: customer.userId },
+      select: {
+        id: true,
+        email: true,
+        emailVerified: true,
+        role: true,
+        accounts: { select: { id: true }, take: 1 },
+      },
+    });
+    await tx.customer.update({
+      where: { id: customer.id },
+      data: { userId: null },
+    });
+    await tx.verification.deleteMany({
+      where: {
+        value: customer.userId,
+        identifier: { startsWith: INVITATION_PREFIX },
+      },
+    });
+    await tx.session.deleteMany({ where: { userId: customer.userId } });
+    const removePending =
+      Boolean(user) &&
+      user!.role === "customer" &&
+      !user!.emailVerified &&
+      user!.accounts.length === 0;
+    if (removePending) {
+      await tx.user.deleteMany({ where: { id: customer.userId, role: "customer" } });
+    }
+    return {
+      removedPendingUser: removePending,
+      email: user?.email ?? null,
+    };
+  });
+}
+
+export async function getPendingInvitation(rawToken: string) {
+  if (!rawToken || rawToken.length < 20 || rawToken.length > 200) return null;
+  const verification = await prisma.verification.findFirst({
+    where: { identifier: invitationIdentifier(rawToken) },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!verification || verification.expiresAt.getTime() <= Date.now()) return null;
+  const user = await prisma.user.findUnique({
+    where: { id: verification.value },
+    select: { id: true, name: true, email: true, role: true, emailVerified: true },
+  });
+  if (!user || user.role !== "customer") return null;
+  return { verificationId: verification.id, user };
+}
+
+export async function acceptCustomerInvitation(input: {
+  rawToken: string;
+  passwordHash: string;
+}): Promise<{ userId: string }> {
+  return prisma.$transaction(async (tx) => {
+    const verification = await tx.verification.findFirst({
+      where: { identifier: invitationIdentifier(input.rawToken) },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!verification || verification.expiresAt.getTime() <= Date.now()) {
+      throw new InvitationError("El enlace no es válido o ha caducado. Pide uno nuevo al negocio.");
+    }
+    const user = await tx.user.findUnique({
+      where: { id: verification.value },
+      select: { id: true, role: true, emailVerified: true },
+    });
+    if (!user || user.role !== "customer") {
+      throw new InvitationError("El enlace no es válido o ha caducado. Pide uno nuevo al negocio.");
+    }
+    if (user.emailVerified) {
+      throw new InvitationError("Esta cuenta ya está activada. Puedes iniciar sesión.");
+    }
+    const account = await tx.account.findFirst({
+      where: { userId: user.id, providerId: "credential" },
+      select: { id: true },
+    });
+    if (account) {
+      await tx.account.update({
+        where: { id: account.id },
+        data: { password: input.passwordHash },
+      });
+    } else {
+      await tx.account.create({
+        data: {
+          id: randomUUID(),
+          providerId: "credential",
+          accountId: user.id,
+          userId: user.id,
+          password: input.passwordHash,
+        },
+      });
+    }
+    await tx.user.update({
+      where: { id: user.id },
+      data: { emailVerified: true },
+    });
+    await tx.verification.deleteMany({
+      where: {
+        value: user.id,
+        identifier: { startsWith: INVITATION_PREFIX },
+      },
+    });
+    return { userId: user.id };
+  });
+}

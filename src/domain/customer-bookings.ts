@@ -146,10 +146,11 @@ export async function cancelCustomerBooking(input: {
   return cancelled;
 }
 
-export async function rescheduleCustomerBooking(input: {
+async function rescheduleBookingCore(input: {
   bookingId: string;
-  customerId: string;
+  customerId?: string;
   startsAt: Date;
+  actor: "customer" | "admin";
   actorUserId?: string | null;
   now?: Date;
 }) {
@@ -158,7 +159,7 @@ export async function rescheduleCustomerBooking(input: {
     throw new BookingError("La nueva fecha u hora no es válida.", "invalid");
   }
 
-  let updated: { id: string };
+  let updated: { id: string; startsAt: Date; endsAt: Date };
   try {
     updated = await prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<
@@ -173,11 +174,13 @@ export async function rescheduleCustomerBooking(input: {
       >`
         SELECT "id", "customerId", "staffId", "serviceId", "status"::text AS "status", "startsAt"
         FROM "Booking"
-        WHERE "id" = ${input.bookingId} AND "customerId" = ${input.customerId}
+        WHERE "id" = ${input.bookingId}
         FOR UPDATE
       `;
       const booking = rows[0];
-      if (!booking) throw new BookingError("Reserva no encontrada.", "invalid");
+      if (!booking || (input.customerId && booking.customerId !== input.customerId)) {
+        throw new BookingError("Reserva no encontrada.", "invalid");
+      }
 
       // Same lock order as createBooking: Staff row first when changing a slot.
       const staffRows = await tx.$queryRaw<Array<{ id: string; active: boolean }>>`
@@ -189,18 +192,25 @@ export async function rescheduleCustomerBooking(input: {
       }
 
       const settings = await tx.businessSettings.findUnique({ where: { id: 1 } });
-      const actions = getCustomerBookingActions(
-        { status: booking.status as BookingStatus, startsAt: new Date(booking.startsAt) },
-        {
-          allowCancellation: settings?.allowCancellation ?? false,
-          allowRescheduling: settings?.allowRescheduling ?? false,
-          cancellationMinutes: settings?.cancellationMinutes ?? 1440,
-          reschedulingMinutes: settings?.reschedulingMinutes ?? 1440,
-        },
-        now,
-      );
-      if (!actions.canReschedule) {
-        throw new BookingError(actions.rescheduleBlockedReason ?? "No se puede reprogramar esta cita.", "unavailable");
+      if (input.actor === "customer") {
+        const actions = getCustomerBookingActions(
+          { status: booking.status as BookingStatus, startsAt: new Date(booking.startsAt) },
+          {
+            allowCancellation: settings?.allowCancellation ?? false,
+            allowRescheduling: settings?.allowRescheduling ?? false,
+            cancellationMinutes: settings?.cancellationMinutes ?? 1440,
+            reschedulingMinutes: settings?.reschedulingMinutes ?? 1440,
+          },
+          now,
+        );
+        if (!actions.canReschedule) {
+          throw new BookingError(actions.rescheduleBlockedReason ?? "No se puede reprogramar esta cita.", "unavailable");
+        }
+      } else if (booking.status !== "pending" && booking.status !== "confirmed") {
+        throw new BookingError(
+          "Solo se pueden reprogramar reservas pendientes o confirmadas.",
+          "unavailable",
+        );
       }
       if (new Date(booking.startsAt).getTime() === input.startsAt.getTime()) {
         throw new BookingError("Elige un horario distinto al actual.", "invalid");
@@ -237,17 +247,20 @@ export async function rescheduleCustomerBooking(input: {
           endsAt: slot.endsAt,
           occupiedUntil: slot.occupiedUntil,
         },
-        select: { id: true },
+        select: { id: true, startsAt: true, endsAt: true },
       });
       await tx.bookingEvent.create({
         data: {
           bookingId: booking.id,
           type: "modified",
-          actor: "customer",
+          actor: input.actor,
           actorUserId: input.actorUserId ?? null,
           fromStartsAt: new Date(booking.startsAt),
           toStartsAt: slot.startsAt,
-          reason: "Reprogramada por el cliente",
+          reason:
+            input.actor === "customer"
+              ? "Reprogramada por el cliente"
+              : "Reprogramada por el negocio",
           createdAt: now,
         },
       });
@@ -275,6 +288,32 @@ export async function rescheduleCustomerBooking(input: {
     });
   });
   return updated;
+}
+
+export async function rescheduleCustomerBooking(input: {
+  bookingId: string;
+  customerId: string;
+  startsAt: Date;
+  actorUserId?: string | null;
+  now?: Date;
+}) {
+  return rescheduleBookingCore({
+    ...input,
+    actor: "customer",
+    customerId: input.customerId,
+  });
+}
+
+export async function rescheduleBookingAsAdmin(input: {
+  bookingId: string;
+  startsAt: Date;
+  actorUserId?: string | null;
+  now?: Date;
+}) {
+  return rescheduleBookingCore({
+    ...input,
+    actor: "admin",
+  });
 }
 
 export async function getRescheduleSlots(input: {

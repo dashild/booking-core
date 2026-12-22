@@ -18,6 +18,7 @@ export const policies = definePolicies<CurrentUser>({
         create: (ctx) => hasRole(ctx, "owner", "receptionist"),
         update: (ctx) => hasRole(ctx, "owner", "receptionist"),
         delete: () => false,
+        manageCustomerAccounts: (ctx) => hasRole(ctx, "owner", "receptionist"),
       },
     },
     Staff: {
@@ -45,6 +46,18 @@ export const policies = definePolicies<CurrentUser>({
         manageBookings: (ctx) => hasRole(ctx, "owner", "receptionist"),
         updateBookingStatus: (ctx) =>
           hasRole(ctx, "owner", "receptionist", "staff"),
+        rescheduleBookings: (ctx) =>
+          hasRole(ctx, "owner", "receptionist", "staff"),
+      },
+    },
+    BookingNotification: {
+      scope: (ctx) =>
+        hasRole(ctx, "owner", "receptionist") ? {} : null,
+      can: {
+        create: () => false,
+        update: () => false,
+        delete: () => false,
+        resendNotification: (ctx) => hasRole(ctx, "owner", "receptionist"),
       },
     },
   },

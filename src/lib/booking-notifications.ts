@@ -467,6 +467,39 @@ export async function deliverPendingNotifications(limit = 25) {
 }
 
 /**
+ * Manual resend from the panel. Resets the retry budget so a notification
+ * that exhausted its automatic attempts can be delivered again.
+ */
+export async function resendNotificationById(
+  id: string,
+): Promise<{ ok: boolean; message: string }> {
+  const notification = await prisma.bookingNotification.findUnique({
+    where: { id },
+    select: { id: true },
+  });
+  if (!notification) return { ok: false, message: "Notificación no encontrada." };
+  await prisma.bookingNotification.update({
+    where: { id },
+    data: {
+      status: "pending",
+      attempts: 0,
+      lastError: null,
+      scheduledFor: new Date(),
+    },
+  });
+  const delivered = await deliver(id);
+  if (delivered) return { ok: true, message: "Correo reenviado." };
+  const after = await prisma.bookingNotification.findUnique({
+    where: { id },
+    select: { lastError: true },
+  });
+  return {
+    ok: false,
+    message: `No se pudo reenviar: ${after?.lastError ?? "error desconocido"}`,
+  };
+}
+
+/**
  * Reminders for confirmed bookings starting in the next 30 minutes. The cron
  * runs every 5 minutes; dedupeKey per booking + startsAt prevents duplicates.
  */

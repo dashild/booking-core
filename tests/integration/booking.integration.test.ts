@@ -14,8 +14,19 @@ import {
 } from "../../src/domain/bookings";
 import {
   cancelCustomerBooking,
+  rescheduleBookingAsAdmin,
   rescheduleCustomerBooking,
 } from "../../src/domain/customer-bookings";
+import {
+  InvitationError,
+  acceptCustomerInvitation,
+  getPendingInvitation,
+  inviteCustomerAccount,
+  linkCustomerAccount,
+  resendCustomerInvitation,
+  unlinkCustomerAccount,
+} from "../../src/domain/customer-invitations";
+import { resendNotificationById } from "../../src/lib/booking-notifications";
 import { dateInTimeZone, localTimeToInstant } from "../../src/domain/availability";
 import { prisma } from "../../src/lib/prisma";
 
@@ -363,6 +374,29 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
       }),
       /ya no se puede reprogramar/,
     );
+
+    const failedNotification = await prisma.bookingNotification.create({
+      data: {
+        bookingId: booking.id,
+        kind: "booking_confirmed",
+        dedupeKey: `${booking.id}:manual-resend-test`,
+        recipient: customer.email!,
+        subject: "Reserva confirmada · reenvío",
+        text: "Contenido de prueba para reenvío manual.",
+        status: "failed",
+        attempts: 5,
+        lastError: "Fallo de prueba",
+      },
+    });
+    const resend = await resendNotificationById(failedNotification.id);
+    assert.equal(resend.ok, true);
+    const resent = await prisma.bookingNotification.findUniqueOrThrow({
+      where: { id: failedNotification.id },
+    });
+    assert.equal(resent.status, "sent");
+    assert.equal(resent.attempts, 1);
+    assert.equal(resent.lastError, null);
+    assert.equal((await resendNotificationById("missing-notification")).ok, false);
   } finally {
     if (staffId) await prisma.booking.deleteMany({ where: { staffId } });
     if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } });
@@ -453,5 +487,282 @@ test("la vinculación automática solo usa un email verificado con una única co
       await prisma.customer.deleteMany({ where: { id: { in: ambiguousCustomerIds } } });
     }
     await prisma.user.deleteMany({ where: { id: { in: [userId, ambiguousUserId] } } });
+  }
+});
+
+test("el panel reprograma una reserva validando disponibilidad y auditoría aunque el cliente no pueda", async () => {
+  const previousSettings = await prisma.businessSettings.findUnique({ where: { id: 1 } });
+  const previousHours = await prisma.businessHour.findMany();
+  const previousOutbox = process.env.EMAIL_OUTBOX;
+  const outbox = mkdtempSync(join(tmpdir(), "booking-admin-outbox-"));
+  process.env.EMAIL_OUTBOX = outbox;
+  const suffix = randomUUID().slice(0, 8);
+  let staffId = "";
+  let serviceId = "";
+  let customerId = "";
+
+  try {
+    await prisma.businessHour.deleteMany();
+    await prisma.businessSettings.upsert({
+      where: { id: 1 },
+      update: {
+        timezone: "Europe/Madrid",
+        slotMinutes: 15,
+        minLeadMinutes: 0,
+        maxLeadDays: 365,
+        gapMinutes: 0,
+        autoConfirm: true,
+        allowRescheduling: false,
+        cancellationMinutes: 60,
+        reschedulingMinutes: 60,
+      },
+      create: {
+        id: 1,
+        name: "Prueba de integración",
+        timezone: "Europe/Madrid",
+        slotMinutes: 15,
+        minLeadMinutes: 0,
+        maxLeadDays: 365,
+        gapMinutes: 0,
+        autoConfirm: true,
+        allowRescheduling: false,
+        cancellationMinutes: 60,
+        reschedulingMinutes: 60,
+      },
+    });
+    const date = dateInTimeZone(new Date(Date.now() + 6 * 86_400_000), "Europe/Madrid");
+    const dayOfWeek = Temporal.PlainDate.from(date).dayOfWeek % 7;
+    await prisma.businessHour.create({
+      data: { dayOfWeek, opensMinute: 3 * 60, closesMinute: 5 * 60 },
+    });
+    const service = await prisma.service.create({
+      data: {
+        name: `Servicio admin ${suffix}`,
+        slug: `admin-reschedule-${suffix}`,
+        priceCents: 2000,
+        durationMinutes: 30,
+        bufferMinutes: 0,
+      },
+    });
+    serviceId = service.id;
+    const staff = await prisma.staff.create({
+      data: {
+        firstName: "Admin",
+        lastName: suffix,
+        services: { connect: { id: service.id } },
+      },
+    });
+    staffId = staff.id;
+    const customer = await prisma.customer.create({
+      data: {
+        firstName: "Cliente",
+        lastName: suffix,
+        phone: `+3467${Math.floor(1000000 + Math.random() * 8999999)}`,
+        email: `admin-cliente-${suffix}@example.test`,
+      },
+    });
+    customerId = customer.id;
+
+    const now = new Date();
+    const startsAt = localTimeToInstant(date, 3 * 60, "Europe/Madrid");
+    const movedAt = localTimeToInstant(date, 3 * 60 + 30, "Europe/Madrid");
+    const booking = await createBooking(
+      { customerId, staffId, serviceId, startsAt, source: "online" },
+      now,
+    );
+    await prisma.bookingNotification.create({
+      data: {
+        bookingId: booking.id,
+        kind: "booking_reminder",
+        dedupeKey: `${booking.id}:reminder:admin-old`,
+        recipient: customer.email!,
+        subject: "Recordatorio antiguo",
+        text: "Recordatorio antiguo",
+        scheduledFor: new Date(startsAt.getTime() - 30 * 60_000),
+      },
+    });
+
+    const moved = await rescheduleBookingAsAdmin({
+      bookingId: booking.id,
+      startsAt: movedAt,
+      actorUserId: "admin-user",
+      now,
+    });
+    assert.equal(moved.startsAt.getTime(), movedAt.getTime());
+    const saved = await prisma.booking.findUniqueOrThrow({
+      where: { id: booking.id },
+      include: { events: true, notifications: true },
+    });
+    assert.equal(saved.endsAt.getTime() - saved.startsAt.getTime(), 30 * 60_000);
+    const modified = saved.events.find((event) => event.type === "modified");
+    assert.ok(modified);
+    assert.equal(modified.actor, "admin");
+    assert.equal(modified.reason, "Reprogramada por el negocio");
+    assert.ok(saved.notifications.some((entry) => entry.kind === "booking_modified"));
+    assert.equal(
+      saved.notifications.filter((entry) => entry.kind === "booking_reminder").length,
+      0,
+    );
+
+    // Availability collision is rejected (another booking occupies 04:00).
+    const occupiedAt = localTimeToInstant(date, 4 * 60, "Europe/Madrid");
+    await createBooking({
+      customerId,
+      staffId,
+      serviceId,
+      startsAt: occupiedAt,
+      source: "manual",
+    }, now);
+    await assert.rejects(
+      rescheduleBookingAsAdmin({
+        bookingId: booking.id,
+        startsAt: occupiedAt,
+        actorUserId: "admin-user",
+        now,
+      }),
+      /ya no está disponible/,
+    );
+  } finally {
+    if (staffId) await prisma.booking.deleteMany({ where: { staffId } });
+    if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } });
+    if (serviceId) await prisma.service.deleteMany({ where: { id: serviceId } });
+    if (customerId) await prisma.customer.deleteMany({ where: { id: customerId } });
+    await prisma.businessHour.deleteMany();
+    if (previousHours.length > 0) await prisma.businessHour.createMany({ data: previousHours });
+    if (previousSettings) {
+      const { id, createdAt, updatedAt, ...restore } = previousSettings;
+      void id;
+      void createdAt;
+      void updatedAt;
+      await prisma.businessSettings.update({
+        where: { id: 1 },
+        data: restore as Prisma.BusinessSettingsUncheckedUpdateInput,
+      });
+    } else {
+      await prisma.businessSettings.deleteMany({ where: { id: 1 } });
+    }
+    if (previousOutbox === undefined) delete process.env.EMAIL_OUTBOX;
+    else process.env.EMAIL_OUTBOX = previousOutbox;
+    rmSync(outbox, { recursive: true, force: true });
+  }
+});
+
+test("invitación de cliente: crear acceso, activar con token, vincular y desvincular", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const customerIds: string[] = [];
+  const userIds: string[] = [];
+  try {
+    const customer = await prisma.customer.create({
+      data: {
+        firstName: "Invitado",
+        lastName: suffix,
+        phone: `+3468${Math.floor(1000000 + Math.random() * 8999999)}`,
+        email: `invitado-${suffix}@example.test`,
+      },
+    });
+    customerIds.push(customer.id);
+
+    const invited = await inviteCustomerAccount(prisma, customer.id);
+    userIds.push(invited.userId);
+    const linkedCustomer = await prisma.customer.findUniqueOrThrow({
+      where: { id: customer.id },
+    });
+    assert.equal(linkedCustomer.userId, invited.userId);
+    const pending = await getPendingInvitation(invited.token);
+    assert.equal(pending?.user.email, customer.email);
+    assert.equal(pending?.user.emailVerified, false);
+
+    await assert.rejects(
+      inviteCustomerAccount(prisma, customer.id),
+      /ya tiene una cuenta web/,
+    );
+
+    const resent = await resendCustomerInvitation(prisma, customer.id);
+    assert.equal(resent.mode, "invitation");
+
+    await assert.rejects(
+      acceptCustomerInvitation({
+        rawToken: invited.token,
+        passwordHash: "hash-obsoleto",
+      }),
+      /no es válido o ha caducado/,
+    );
+
+    const token = resent.mode === "invitation" ? resent.token : "";
+    await acceptCustomerInvitation({
+      rawToken: token,
+      passwordHash: "hash-de-prueba",
+    });
+    const activated = await prisma.user.findUniqueOrThrow({
+      where: { id: invited.userId },
+      include: { accounts: true },
+    });
+    assert.equal(activated.emailVerified, true);
+    assert.equal(activated.accounts.length, 1);
+    assert.equal(activated.accounts[0].providerId, "credential");
+    assert.equal(activated.accounts[0].password, "hash-de-prueba");
+    assert.equal(await getPendingInvitation(token), null);
+    await assert.rejects(
+      acceptCustomerInvitation({ rawToken: token, passwordHash: "otro" }),
+      (error: unknown) =>
+        error instanceof InvitationError && /no es válido o ha caducado/.test(error.message),
+    );
+
+    const unlinked = await unlinkCustomerAccount(prisma, customer.id);
+    assert.equal(unlinked.removedPendingUser, false);
+    const afterUnlink = await prisma.customer.findUniqueOrThrow({
+      where: { id: customer.id },
+    });
+    assert.equal(afterUnlink.userId, null);
+    assert.ok(await prisma.user.findUnique({ where: { id: invited.userId } }));
+
+    const second = await prisma.customer.create({
+      data: {
+        firstName: "Segundo",
+        lastName: suffix,
+        phone: `+3469${Math.floor(1000000 + Math.random() * 8999999)}`,
+        email: `segundo-${suffix}@example.test`,
+      },
+    });
+    customerIds.push(second.id);
+    const linked = await linkCustomerAccount(prisma, second.id, customer.email!.toUpperCase());
+    assert.equal(linked.userId, invited.userId);
+    assert.equal(linked.verified, true);
+    await assert.rejects(
+      linkCustomerAccount(prisma, customer.id, customer.email!),
+      /ya está vinculada a otro cliente/,
+    );
+
+    // An unverified invitation-only user is deleted when unlinked.
+    const pendingCustomer = await prisma.customer.create({
+      data: {
+        firstName: "Pendiente",
+        lastName: suffix,
+        phone: `+3463${Math.floor(1000000 + Math.random() * 8999999)}`,
+        email: `pendiente-${suffix}@example.test`,
+      },
+    });
+    customerIds.push(pendingCustomer.id);
+    const pendingInvite = await inviteCustomerAccount(prisma, pendingCustomer.id);
+    userIds.push(pendingInvite.userId);
+    const removed = await unlinkCustomerAccount(prisma, pendingCustomer.id);
+    assert.equal(removed.removedPendingUser, true);
+    assert.equal(
+      await prisma.user.findUnique({ where: { id: pendingInvite.userId } }),
+      null,
+    );
+  } finally {
+    if (userIds.length > 0) {
+      await prisma.verification.deleteMany({
+        where: { value: { in: userIds } },
+      });
+      await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
+    }
+    if (customerIds.length > 0) {
+      await prisma.customer.deleteMany({ where: { id: { in: customerIds } } });
+    }
+    if (userIds.length > 0) {
+      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    }
   }
 });

@@ -14,17 +14,67 @@ export const customerResource = defineResource({
     pageSize: 25,
     mobileCards: {
       primary: "firstName",
-      secondary: ["lastName", "phone", "email", "active"],
+      secondary: ["lastName", "phone", "email", "user", "active"],
     },
     columns: [
       { field: "firstName", label: "Nombre", sortable: true },
       { field: "lastName", label: "Apellidos", sortable: true },
       { field: "phone", label: "Teléfono", sortable: true },
       { field: "email", label: "Correo" },
+      {
+        field: "user",
+        label: "Cuenta web",
+        display: "emailVerified",
+        cell: "customer-account-status",
+      },
       { field: "active", label: "Activo", format: "badge" },
       { field: "createdAt", label: "Alta", sortable: true, format: "date" },
     ],
     filters: [{ field: "active", type: "boolean", label: "Activo" }],
+    actions: [
+      { name: "view" },
+      { name: "edit" },
+      {
+        name: "inviteCustomer",
+        label: "Crear acceso / Invitar",
+        placement: "row",
+        requires: "manageCustomerAccounts",
+        variant: "outline",
+        confirm:
+          "Se creará una cuenta web para este cliente y se enviará una invitación por correo. ¿Continuar?",
+      },
+      {
+        name: "linkCustomerAccount",
+        label: "Vincular cuenta",
+        placement: "row",
+        requires: "manageCustomerAccounts",
+        variant: "outline",
+        form: [
+          {
+            field: "email",
+            type: "email",
+            label: "Correo de la cuenta",
+            rules: { required: true, max: 254 },
+          },
+        ],
+      },
+      {
+        name: "resendCustomerInvite",
+        label: "Reenviar invitación",
+        placement: "row",
+        requires: "manageCustomerAccounts",
+        variant: "outline",
+      },
+      {
+        name: "unlinkCustomerAccount",
+        label: "Desvincular cuenta",
+        placement: "row",
+        requires: "manageCustomerAccounts",
+        variant: "destructive",
+        confirm:
+          "Se desvinculará la cuenta web de este cliente y se cerrarán sus sesiones. ¿Continuar?",
+      },
+    ],
   },
   form: {
     fields: [

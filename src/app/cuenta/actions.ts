@@ -15,6 +15,10 @@ import {
   rescheduleCustomerBooking,
 } from "../../domain/customer-bookings";
 import { linkCustomerForVerifiedUser } from "../../domain/customer-accounts";
+import {
+  InvitationError,
+  acceptCustomerInvitation,
+} from "../../domain/customer-invitations";
 import { normalizePhone } from "../../domain/phone";
 import type { AccountActionState } from "../../lib/account-action-types";
 import { sendCustomerVerificationEmail } from "../../lib/account-emails";
@@ -240,6 +244,61 @@ export async function registerCustomerAction(
         "Hemos creado tu cuenta, pero no pudimos enviar el correo de verificación. Intenta iniciar sesión más tarde para recibir un nuevo enlace.",
     };
   }
+}
+
+const invitationSchema = z
+  .object({
+    token: z.string().min(20, "El enlace no es válido.").max(200, "El enlace no es válido."),
+    password: z
+      .string()
+      .min(12, "La contraseña debe tener al menos 12 caracteres.")
+      .max(128, "La contraseña es demasiado larga."),
+    confirmPassword: z.string(),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "Las contraseñas no coinciden.",
+  });
+
+export async function acceptCustomerInvitationAction(
+  _previous: AccountActionState,
+  formData: FormData,
+): Promise<AccountActionState> {
+  const parsed = invitationSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return {
+      status: "error",
+      message: parsed.error.issues[0]?.message ?? "Revisa los datos del formulario.",
+    };
+  }
+  if (await isRateLimited("customer-accept-invitation", 10, 30 * 60_000)) {
+    return {
+      status: "error",
+      message: "Demasiados intentos. Espera unos minutos antes de volver a intentarlo.",
+    };
+  }
+  let passwordHash: string;
+  try {
+    passwordHash = await hashPassword(parsed.data.password);
+  } catch {
+    return { status: "error", message: "No se pudo procesar la contraseña." };
+  }
+  try {
+    await acceptCustomerInvitation({
+      rawToken: parsed.data.token,
+      passwordHash,
+    });
+  } catch (error) {
+    if (error instanceof InvitationError) {
+      return { status: "error", message: error.message };
+    }
+    console.error("No se pudo activar la invitación de cliente", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { status: "error", message: "No se pudo activar la cuenta. Inténtalo de nuevo." };
+  }
+  revalidatePath("/cuenta/login");
+  redirect("/cuenta/login?activada=1");
 }
 
 const profileSchema = z.object({

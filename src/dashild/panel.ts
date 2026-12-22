@@ -7,6 +7,7 @@ import { serviceResource } from "./resources/service";
 import { customerResource } from "./resources/customer";
 import { staffResource } from "./resources/staff";
 import { bookingResource } from "./resources/booking";
+import { notificationResource } from "./resources/notification";
 import { settingsPage } from "./pages/settings";
 import { calendarPage } from "./pages/calendar";
 import { availabilityPage } from "./pages/availability";
@@ -30,6 +31,7 @@ export const panel = definePanel({
     customerResource,
     staffResource,
     bookingResource,
+    notificationResource,
   ],
   pages: [calendarPage, availabilityPage, settingsPage],
   widgets: [dashboardOverviewWidget, quickActionsWidget, upcomingBookingsWidget],

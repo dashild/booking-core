@@ -101,6 +101,39 @@ export async function sendVerificationEmailMessage(
   await sendEmail({ to: user.email, subject, text, html });
 }
 
+export function customerInvitationUrl(token: string): string {
+  return `${authBaseUrl()}/cuenta/aceptar?token=${encodeURIComponent(token)}`;
+}
+
+export async function sendCustomerInvitationMessage(
+  user: { email: string; name?: string | null },
+  url: string,
+): Promise<void> {
+  const business = await businessIdentity();
+  const greeting = user.name?.trim() ? `Hola ${user.name.trim()}:` : "Hola:";
+  const subject = `Activa tu cuenta · ${business.name}`;
+  const text = [
+    greeting,
+    "",
+    `${business.name} te ha creado una cuenta para reservar y gestionar tus citas.`,
+    "",
+    "Abre este enlace para crear tu contraseña (caduca en 48 horas):",
+    url,
+    "",
+    "Si no esperabas este mensaje, ignora este correo.",
+  ].join("\n");
+  const html = wrapEmailHtml({
+    businessName: business.name,
+    title: "Activa tu cuenta",
+    body: `${greeting} ${business.name} te ha creado una cuenta para reservar y gestionar tus citas. Crea tu contraseña para entrar.`,
+    buttonLabel: "Crear mi contraseña",
+    buttonUrl: url,
+    footer:
+      "El enlace caduca en 48 horas. Si no esperabas este mensaje, ignora este correo.",
+  });
+  await sendEmail({ to: user.email, subject, text, html });
+}
+
 export function withCustomerVerificationCallback(url: string): string {
   try {
     const parsed = new URL(url);

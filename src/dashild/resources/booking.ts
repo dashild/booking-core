@@ -106,6 +106,32 @@ export const bookingResource = defineResource({
           },
         ],
       },
+      {
+        name: "rescheduleBooking",
+        label: "Reprogramar",
+        placement: "row",
+        requires: "rescheduleBookings",
+        confirm:
+          "Indica la nueva fecha y hora. Se mantienen el servicio y el profesional; se comprobará la disponibilidad y se avisará al cliente.",
+        variant: "outline",
+        form: [
+          {
+            field: "date",
+            type: "date",
+            label: "Nueva fecha",
+            rules: { required: true },
+          },
+          {
+            field: "time",
+            type: "text",
+            label: "Nueva hora (HH:MM)",
+            rules: {
+              required: true,
+              pattern: "^([01]\\d|2[0-3]):[0-5]\\d$",
+            },
+          },
+        ],
+      },
     ],
   },
   form: {

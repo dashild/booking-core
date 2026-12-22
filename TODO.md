@@ -31,12 +31,12 @@ Base actual: implementación P0 + área de cliente P1 (diciembre 2026) · produc
 
 ## P1 — Panel administrativo
 
-- [ ] Acciones en Clientes: crear acceso/invitar, vincular cuenta por email, reenviar invitación y desvincular.
-- [ ] Estado de cuenta web visible en Clientes.
-- [ ] Acción de reprogramar/editar reserva con validación de disponibilidad.
-- [ ] Disparar `notifyBookingModified` al modificar/reprogramar.
-- [ ] Opcional: drag & drop en CalendarKit con Server Action autorizada.
-- [ ] Vista/registro de notificaciones fallidas y reenvío manual.
+- [x] Acciones en Clientes: crear acceso/invitar, vincular cuenta por email, reenviar invitación y desvincular. El cliente invitado activa su cuenta con contraseña en `/cuenta/aceptar`.
+- [x] Estado de cuenta web visible en Clientes (`Sin cuenta`, `Cuenta sin verificar`, `Cuenta verificada`).
+- [x] Acción de reprogramar reserva con validación de disponibilidad, bloqueo por profesional/GiST y fecha/hora en la zona del negocio.
+- [x] Disparar `notifyBookingModified` al modificar/reprogramar desde el panel y registrar el evento de auditoría con actor `admin`.
+- [ ] Opcional: drag & drop en CalendarKit con Server Action autorizada (no incluido en esta entrega; se usa la acción Reprogramar).
+- [x] Vista de Notificaciones con filtros de estado/tipo, último error e intentos, y reenvío manual que reinicia el presupuesto de reintentos y entrega de inmediato.
 
 ## P2 — Demo y contenido
 

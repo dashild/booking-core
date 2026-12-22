@@ -4,16 +4,18 @@
 
 import { RegistryProvider } from "@dashild/admin";
 
+import { CustomerAccountStatusCell } from "../components/dashild/customer-account-status-cell";
+
+const cells = {
+  "customer-account-status": CustomerAccountStatusCell,
+};
+
 /**
  * App registry for custom cells and fields.
  *
- * Register components with registerCell/registerField from @dashild/core:
- *
- *   registerCell("avatar", AvatarCell);
- *   registerField("color", ColorField);
- *
- * The provider is a client component because the renderers are functions.
+ * Custom renderers are functions, so they stay in this client module and are
+ * passed to the admin shell through context.
  */
 export function AppRegistryProvider({ children }: { children: React.ReactNode }) {
-  return <RegistryProvider>{children}</RegistryProvider>;
+  return <RegistryProvider cells={cells}>{children}</RegistryProvider>;
 }

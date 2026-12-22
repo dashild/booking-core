@@ -44,6 +44,11 @@ export default async function CustomerLoginPage({
           Contraseña actualizada. Ya puedes iniciar sesión con la nueva contraseña.
         </AccountNotice>
       ) : null}
+      {params.activada === "1" ? (
+        <AccountNotice>
+          Cuenta activada. Ya puedes iniciar sesión con tu nueva contraseña.
+        </AccountNotice>
+      ) : null}
       <section className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
         <CustomerLoginForm next={next} />
       </section>
