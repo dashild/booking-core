@@ -1,15 +1,15 @@
 "use server";
 
-import { createHash } from "node:crypto";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { localTimeToInstant } from "../../domain/availability";
 import { BookingError, createBooking } from "../../domain/bookings";
+import { linkCustomerForVerifiedUser } from "../../domain/customer-accounts";
 import { normalizeOptionalEmail, normalizePhone } from "../../domain/phone";
 import { parseTimeInput } from "../../domain/settings";
 import { prisma } from "../../lib/prisma";
+import { isRateLimited } from "../../lib/rate-limit";
 import { getCurrentUser } from "../../lib/session";
 
 const bookingSchema = z.object({
@@ -21,14 +21,15 @@ const bookingSchema = z.object({
   lastName: z.string().trim().max(120).optional().default(""),
   phone: z.string().trim().max(32).optional().default(""),
   email: z.preprocess(
-    (value) => (typeof value === "string" && value.trim() === "" ? "" : value),
-    z.union([z.literal(""), z.string().trim().toLowerCase().email().max(254)]),
+    (value) => {
+      if (typeof value !== "string") return "";
+      const trimmed = value.trim().toLowerCase();
+      return trimmed === "" ? "" : trimmed;
+    },
+    z.union([z.literal(""), z.string().email().max(254)]),
   ),
   customerNotes: z.string().trim().max(2000).optional().default(""),
 });
-
-const WINDOW_MS = 15 * 60_000;
-const MAX_ATTEMPTS = 20;
 
 function back(
   selection: { serviceId?: string; staffId?: string; date?: string; time?: string },
@@ -40,21 +41,6 @@ function back(
   }
   query.set("error", error);
   redirect(`/reservar?${query.toString()}`);
-}
-
-async function checkRateLimit(): Promise<boolean> {
-  const store = await headers();
-  const ip = store.get("cf-connecting-ip")
-    ?? store.get("x-forwarded-for")?.split(",")[0]?.trim()
-    ?? "local";
-  const secret = process.env.BETTER_AUTH_SECRET ?? "development-only";
-  const key = createHash("sha256").update(`${ip}:${secret}:public-booking`).digest("hex");
-  const since = new Date(Date.now() - WINDOW_MS);
-  await prisma.rateLimitEvent.deleteMany({ where: { createdAt: { lt: since } } });
-  const count = await prisma.rateLimitEvent.count({ where: { key, createdAt: { gte: since } } });
-  if (count >= MAX_ATTEMPTS) return true;
-  await prisma.rateLimitEvent.create({ data: { key } });
-  return false;
 }
 
 export async function createPublicBooking(formData: FormData): Promise<void> {
@@ -69,7 +55,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
     date: input.date,
     time: input.time,
   };
-  if (await checkRateLimit()) {
+  if (await isRateLimited("public-booking", 20, 15 * 60_000)) {
     back(selection, "Demasiados intentos. Espera unos minutos antes de volver a intentarlo.");
   }
   if (formData.get("privacyAccepted") !== "on") {
@@ -117,6 +103,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
         customerId = created.id;
       }
     } else {
+      await linkCustomerForVerifiedUser(user.id);
       const linked = await prisma.customer.findUnique({
         where: { userId: user.id },
         select: { id: true, active: true },
@@ -164,7 +151,11 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
       startsAt: localTimeToInstant(input.date, minute, timezone),
       source: "online",
       customerNotes: input.customerNotes || null,
+      actor: { type: "customer", userId: user?.id },
     });
+    if (user) {
+      redirect(`/cuenta/citas/${booking.id}?creada=1`);
+    }
     redirect(`/reservar/confirmacion?ref=${encodeURIComponent(booking.reference)}`);
   } catch (error) {
     if (error instanceof BookingError) back(selection, error.message);

@@ -1,7 +1,7 @@
 # TODO — Booking Core
 
 Ver plan detallado en [docs/plan-trabajo.md](docs/plan-trabajo.md).
-Base actual: `5afb80f` + implementación P0 (diciembre 2026) · producción https://booking.lidaka.xyz
+Base actual: implementación P0 + área de cliente P1 (diciembre 2026) · producción https://booking.lidaka.xyz
 
 ## P0 — Bloqueantes antes de vender
 
@@ -18,16 +18,16 @@ Base actual: `5afb80f` + implementación P0 (diciembre 2026) · producción http
 
 ## P1 — Área de cliente
 
-- [ ] `/cuenta/registro`, login, recuperación y verificación de email con Better Auth + Resend.
-- [ ] Crear `User` rol `customer` y `Customer` vinculado en transacción.
-- [ ] Vinculación automática solo por email verificado coincidente; teléfono solo con admin.
-- [ ] `/cuenta`: próximas citas, historial, detalle y perfil.
-- [ ] Crear reserva autenticado reutilizando el motor de disponibilidad.
-- [ ] Cancelar propias reservas con `allowCancellation` y `cancellationMinutes`.
-- [ ] Reprogramar propias reservas con `allowRescheduling`, `reschedulingMinutes` y GiST.
-- [ ] Tabla `BookingEvent` de auditoría e historial.
-- [ ] Email de cancelación/reprogramación y anulación del recordatorio anterior.
-- [ ] Tests de permisos y E2E de cliente.
+- [x] `/cuenta/registro`, `/cuenta/login`, `/cuenta/recuperar`, `/cuenta/restablecer` y `/cuenta/verificar` con Better Auth + Resend. El registro solo está disponible si `publicRegistration` está activo.
+- [x] Crear `User` rol `customer` y `Customer` vinculado en transacción (se conserva la coincidencia de invitado para vincularla al verificar el email).
+- [x] Vinculación automática solo por email verificado con una única coincidencia activa; nunca se vincula por teléfono.
+- [x] `/cuenta`: próximas citas, historial, detalle con historial de eventos y perfil editable.
+- [x] Crear reserva autenticado reutilizando el motor de disponibilidad y redirigir al detalle de la cita.
+- [x] Cancelar propias reservas con `allowCancellation`, `cancellationMinutes`, diálogo de confirmación y motivo opcional.
+- [x] Reprogramar propias reservas con `allowRescheduling`, `reschedulingMinutes`, GiST y selección de nueva hora.
+- [x] Tabla `BookingEvent` de auditoría e historial (`created`, `confirmed`, `modified`, `cancelled`; actor y motivo).
+- [x] Email de cancelación/reprogramación y anulación de recordatorios pendientes anteriores.
+- [x] Tests unitarios de política, integración de propiedad/auditoría/vinculación y E2E de cliente (registro verificado, reserva, reprogramación, cancelación, perfil y recuperación de contraseña).
 
 ## P1 — Panel administrativo
 

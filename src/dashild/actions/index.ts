@@ -13,7 +13,7 @@ const targets: Record<string, BookingStatus> = {
 };
 
 function handlerFor(actionName: string): ActionHandler<CurrentUser> {
-  return async ({ db, id, values }) => {
+  return async ({ db, id, values, user }) => {
     const target = targets[actionName];
     if (!target || !id) return { ok: false, message: "Acción no válida." };
     const client = db as PrismaClient;
@@ -31,14 +31,36 @@ function handlerFor(actionName: string): ActionHandler<CurrentUser> {
         : "";
     const cancellationReason =
       requestedReason || "Cancelada manualmente desde el panel";
-    await client.booking.update({
-      where: { id: booking.id },
-      data: {
-        status: target,
-        ...(target === "cancelled"
-          ? { cancelledAt: new Date(), cancellationReason }
-          : {}),
-      },
+    await client.$transaction(async (tx) => {
+      await tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          status: target,
+          ...(target === "cancelled"
+            ? { cancelledAt: new Date(), cancellationReason }
+            : {}),
+        },
+      });
+      if (target === "confirmed" || target === "cancelled") {
+        await tx.bookingEvent.create({
+          data: {
+            bookingId: booking.id,
+            type: target,
+            actor: "admin",
+            actorUserId: user.id,
+            ...(target === "cancelled" ? { reason: cancellationReason } : {}),
+          },
+        });
+      }
+      if (target === "cancelled") {
+        await tx.bookingNotification.deleteMany({
+          where: {
+            bookingId: booking.id,
+            kind: "booking_reminder",
+            status: { in: ["pending", "failed"] },
+          },
+        });
+      }
     });
     if (target === "confirmed" || target === "cancelled") {
       await notifyBookingStatus(

@@ -1,0 +1,320 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { Temporal } from "@js-temporal/polyfill";
+
+import { AccountNav } from "../../../../components/account/account-nav";
+import {
+  AccountNotice,
+  BookingStatusPill,
+} from "../../../../components/account/account-ui";
+import { CancelBookingDialog } from "../../../../components/account/cancel-booking-dialog";
+import { RescheduleBookingForm } from "../../../../components/account/reschedule-booking-form";
+import { dateInTimeZone } from "../../../../domain/availability";
+import { formatCalendarDate, formatTime, parseCalendarDate } from "../../../../domain/calendar";
+import {
+  getCustomerBookingActions,
+  getRescheduleSlots,
+} from "../../../../domain/customer-bookings";
+import { getCustomerAccount } from "../../../../lib/account";
+import { prisma } from "../../../../lib/prisma";
+
+export const dynamic = "force-dynamic";
+
+function first(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export default async function CustomerBookingDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { id } = await params;
+  const query = await searchParams;
+  const { customer } = await getCustomerAccount(`/cuenta/citas/${id}`);
+  if (!customer) redirect("/cuenta/perfil?completar=1");
+
+  const [settings, booking] = await Promise.all([
+    prisma.businessSettings.findUnique({ where: { id: 1 } }),
+    prisma.booking.findFirst({
+      where: { id, customerId: customer.id },
+      include: {
+        service: { select: { name: true, description: true } },
+        staff: { select: { firstName: true, lastName: true } },
+        events: { orderBy: [{ createdAt: "desc" }, { id: "desc" }] },
+      },
+    }),
+  ]);
+  if (!booking) notFound();
+
+  const timezone = settings?.timezone ?? "Europe/Madrid";
+  const locale = settings?.locale ?? "es-ES";
+  const currency = settings?.currency ?? "EUR";
+  const money = new Intl.NumberFormat(locale, { style: "currency", currency });
+  const dateTimeFormatter = new Intl.DateTimeFormat(locale, {
+    timeZone: timezone,
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const now = new Date();
+  const bookingDate = dateInTimeZone(booking.startsAt, timezone);
+  const dayLabel = `${formatCalendarDate(bookingDate, locale, { weekday: "long" })}`;
+  const actions = getCustomerBookingActions(
+    booking,
+    {
+      allowCancellation: settings?.allowCancellation ?? false,
+      allowRescheduling: settings?.allowRescheduling ?? false,
+      cancellationMinutes: settings?.cancellationMinutes ?? 1440,
+      reschedulingMinutes: settings?.reschedulingMinutes ?? 1440,
+    },
+    now,
+  );
+
+  const today = dateInTimeZone(now, timezone);
+  const maxDate = Temporal.PlainDate.from(today)
+    .add({ days: settings?.maxLeadDays ?? 30 })
+    .toString();
+  const chosenDate = parseCalendarDate(first(query.date), timezone, now);
+  const slots = actions.canReschedule
+    ? await getRescheduleSlots({
+        bookingId: booking.id,
+        customerId: customer.id,
+        date: chosenDate,
+        now,
+      })
+    : [];
+  const rescheduleSlots = slots
+    .filter((slot) => slot.startsAt.getTime() !== booking.startsAt.getTime())
+    .map((slot) => ({
+      value: slot.startsAt.toISOString(),
+      label: formatTime(slot.startsAt, timezone, locale),
+    }));
+
+  const eventLabels: Record<string, string> = {
+    created: "Cita creada",
+    confirmed: "Cita confirmada",
+    modified: "Cita reprogramada",
+    cancelled: "Cita cancelada",
+  };
+  const actorLabels: Record<string, string> = {
+    customer: "Cliente",
+    admin: "Equipo del negocio",
+    staff: "Profesional",
+    system: "Sistema",
+  };
+
+  const activeStatus = booking.status === "pending" || booking.status === "confirmed";
+
+  return (
+    <>
+      <AccountNav />
+      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-7 px-4 py-10 sm:px-6">
+        <div className="flex flex-col gap-3">
+          <Link
+            href="/cuenta/citas"
+            className="inline-flex min-h-11 w-fit items-center text-sm font-semibold text-[#e7e1d6]/70 underline underline-offset-4 hover:text-[#f59e0b]"
+          >
+            ← Volver a mis citas
+          </Link>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+                {booking.reference}
+              </p>
+              <h1 className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
+                {booking.service.name}
+              </h1>
+            </div>
+            <BookingStatusPill status={booking.status} />
+          </div>
+        </div>
+
+        {query.creada === "1" ? (
+          <AccountNotice>
+            Reserva creada. Te hemos enviado un correo con los detalles de la cita.
+          </AccountNotice>
+        ) : null}
+        {query.cancelada === "1" ? (
+          <AccountNotice>La cita se ha cancelado correctamente.</AccountNotice>
+        ) : null}
+        {query.reprogramada === "1" ? (
+          <AccountNotice>
+            La cita se ha reprogramado. Te hemos enviado un correo con los nuevos datos.
+          </AccountNotice>
+        ) : null}
+
+        <section aria-labelledby="detail-heading" className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
+          <h2 id="detail-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
+            Detalles de la cita
+          </h2>
+          <dl className="mt-4 grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
+            {[
+              [
+                "Fecha",
+                <span key="date" className="capitalize">
+                  {dayLabel}
+                </span>,
+              ],
+              [
+                "Hora",
+                `${formatTime(booking.startsAt, timezone, locale)}–${formatTime(booking.endsAt, timezone, locale)}`,
+              ],
+              [
+                "Profesional",
+                `${booking.staff.firstName} ${booking.staff.lastName}`,
+              ],
+              ["Duración", `${booking.durationMinutes} min`],
+              ["Precio", money.format(booking.priceCents / 100)],
+              ["Referencia", booking.reference],
+            ].map(([label, value]) => (
+              <div key={String(label)} className="flex flex-col gap-0.5">
+                <dt className="text-xs uppercase tracking-wider text-[#e7e1d6]/45">
+                  {label}
+                </dt>
+                <dd className="font-medium text-[#f4efe6]">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {booking.customerNotes ? (
+            <div className="mt-5 border-t border-white/10 pt-4 text-sm">
+              <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/45">
+                Notas para el negocio
+              </p>
+              <p className="mt-1 whitespace-pre-wrap text-[#e7e1d6]/80">
+                {booking.customerNotes}
+              </p>
+            </div>
+          ) : null}
+          {booking.status === "cancelled" && booking.cancellationReason ? (
+            <div className="mt-5 border-t border-white/10 pt-4 text-sm">
+              <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/45">
+                Motivo de cancelación
+              </p>
+              <p className="mt-1 text-[#e7e1d6]/80">{booking.cancellationReason}</p>
+            </div>
+          ) : null}
+        </section>
+
+        {activeStatus ? (
+          <section aria-labelledby="manage-heading" className="flex flex-col gap-4">
+            <h2 id="manage-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
+              Gestionar cita
+            </h2>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#171717] p-5">
+                <h3 className="text-lg font-semibold text-[#f8f3ea]">Cancelar</h3>
+                {actions.canCancel ? (
+                  <>
+                    <p className="text-sm leading-relaxed text-[#e7e1d6]/70">
+                      Puedes cancelar esta cita online. El hueco quedará disponible para
+                      otros clientes.
+                    </p>
+                    <div>
+                      <CancelBookingDialog bookingId={booking.id} />
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-sm leading-relaxed text-[#e7e1d6]/60">
+                    {actions.cancelBlockedReason}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#171717] p-5">
+                <h3 className="text-lg font-semibold text-[#f8f3ea]">Reprogramar</h3>
+                {actions.canReschedule ? (
+                  <>
+                    <p className="text-sm leading-relaxed text-[#e7e1d6]/70">
+                      Elige otra fecha y hora con el mismo servicio y profesional.
+                    </p>
+                    <form
+                      method="get"
+                      action={`/cuenta/citas/${booking.id}`}
+                      aria-label="Elegir fecha para reprogramar"
+                      className="flex flex-wrap items-end gap-2"
+                    >
+                      <label className="flex min-w-40 flex-1 flex-col gap-1 text-sm font-medium text-[#e7e1d6]">
+                        <span>Fecha</span>
+                        <input
+                          type="date"
+                          name="date"
+                          defaultValue={chosenDate}
+                          min={today}
+                          max={maxDate}
+                          required
+                          className="min-h-11 w-full rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-base text-[#f4efe6] outline-none focus-visible:border-[#f59e0b] focus-visible:ring-2 focus-visible:ring-[#f59e0b]/40"
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-3 text-sm text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
+                      >
+                        Ver horas
+                      </button>
+                    </form>
+                    <p className="text-xs text-[#e7e1d6]/55">
+                      {formatCalendarDate(chosenDate, locale, { weekday: "long" })}
+                    </p>
+                    <RescheduleBookingForm
+                      bookingId={booking.id}
+                      date={chosenDate}
+                      slots={rescheduleSlots}
+                    />
+                  </>
+                ) : (
+                  <p className="text-sm leading-relaxed text-[#e7e1d6]/60">
+                    {actions.rescheduleBlockedReason}
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+        ) : (
+          <p className="rounded-2xl border border-dashed border-white/15 bg-[#171717] p-5 text-sm text-[#e7e1d6]/65">
+            Esta cita ya no se puede modificar. Si necesitas ayuda, contacta con el negocio.
+          </p>
+        )}
+
+        <section aria-labelledby="history-heading" className="flex flex-col gap-4">
+          <h2 id="history-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
+            Historial de la cita
+          </h2>
+          {booking.events.length === 0 ? (
+            <p className="text-sm text-[#e7e1d6]/60">Sin movimientos registrados.</p>
+          ) : (
+            <ol className="flex flex-col gap-3">
+              {booking.events.map((event) => (
+                <li key={event.id} className="rounded-2xl border border-white/10 bg-[#171717] p-4 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-base font-semibold text-[#f8f3ea]">
+                      {eventLabels[event.type] ?? event.type}
+                    </h3>
+                    <p className="text-xs text-[#e7e1d6]/50">
+                      {dateTimeFormatter.format(event.createdAt)}
+                    </p>
+                  </div>
+                  <p className="mt-1 text-xs text-[#e7e1d6]/55">
+                    {actorLabels[event.actor] ?? event.actor}
+                  </p>
+                  {event.type === "modified" && event.fromStartsAt && event.toStartsAt ? (
+                    <p className="mt-2 text-[#e7e1d6]/75">
+                      {dateTimeFormatter.format(event.fromStartsAt)} →{" "}
+                      {dateTimeFormatter.format(event.toStartsAt)}
+                    </p>
+                  ) : null}
+                  {event.reason ? (
+                    <p className="mt-2 text-[#e7e1d6]/65">Motivo: {event.reason}</p>
+                  ) : null}
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      </main>
+    </>
+  );
+}

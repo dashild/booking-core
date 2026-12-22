@@ -4,6 +4,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { createPublicBooking } from "./actions";
 import { dateInTimeZone } from "../../domain/availability";
 import { dayName, formatCalendarDate, formatTime, parseCalendarDate } from "../../domain/calendar";
+import { linkCustomerForVerifiedUser } from "../../domain/customer-accounts";
 import { getPublicAvailability } from "../../domain/public-availability";
 import { prisma } from "../../lib/prisma";
 import { getCurrentUser } from "../../lib/session";
@@ -96,13 +97,15 @@ export default async function PublicBookingPage({
     : undefined;
   const invalidSlot = Boolean(slotTime && slotStaff && !selectedSlot);
 
+  if (user) {
+    await linkCustomerForVerifiedUser(user.id);
+  }
   const linkedCustomer = user
     ? await prisma.customer.findUnique({
         where: { userId: user.id },
         select: { firstName: true, lastName: true, phone: true, email: true },
       })
     : null;
-
   const queryFor = (overrides: Record<string, string | undefined>) => {
     const query = new URLSearchParams();
     const values: Record<string, string | undefined> = {
@@ -117,6 +120,10 @@ export default async function PublicBookingPage({
     const text = query.toString();
     return text ? `/reservar?${text}` : "/reservar";
   };
+  const currentUrl = queryFor({
+    time: selectedSlot ? slotTime : undefined,
+    slotStaff: selectedSlot ? slotStaff : undefined,
+  });
   const logo =
     settings?.logoUrl && /^https?:\/\//i.test(settings.logoUrl)
       ? settings.logoUrl
@@ -140,10 +147,14 @@ export default async function PublicBookingPage({
             <h1 className="barber-display text-5xl leading-none sm:text-6xl">Reservar cita</h1>
           </div>
           {user ? (
-            <Link href="/" className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]">
-              Inicio
+            <Link href="/cuenta" className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]">
+              Mi cuenta
             </Link>
-          ) : null}
+          ) : (
+            <Link href={`/cuenta/login?next=${encodeURIComponent(currentUrl)}`} className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]">
+              Iniciar sesión
+            </Link>
+          )}
         </div>
 
       {!onlineBooking ? (
@@ -315,6 +326,16 @@ export default async function PublicBookingPage({
                   Para reservar necesitas iniciar sesión con una cuenta existente.
                 </p>
               ) : (
+                <>
+                {!user ? (
+                  <p className="text-sm text-[#e7e1d6]/65">
+                    ¿Ya tienes cuenta?{" "}
+                    <Link href={`/cuenta/login?next=${encodeURIComponent(currentUrl)}`} className="font-semibold text-[#f59e0b] underline underline-offset-4">
+                      Inicia sesión
+                    </Link>{" "}
+                    para gestionar tus citas.
+                  </p>
+                ) : null}
                 <form action={createPublicBooking} className="grid gap-3 sm:grid-cols-2">
                   <input type="hidden" name="serviceId" value={selectedService.id} />
                   <input type="hidden" name="staffId" value={selectedSlot.staffId} />
@@ -366,6 +387,7 @@ export default async function PublicBookingPage({
                     <BookingSubmitButton />
                   </div>
                 </form>
+                </>
               )}
               <p className="text-xs text-[#e7e1d6]/55">
                 La disponibilidad se comprueba de nuevo en el servidor al confirmar.

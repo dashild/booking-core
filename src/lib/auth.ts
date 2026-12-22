@@ -1,9 +1,14 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-
-import { sendEmail } from "./email";
-import { prisma } from "./prisma";
 import { nextCookies } from "better-auth/next-js";
+
+import { linkCustomerForVerifiedUser } from "../domain/customer-accounts";
+import {
+  sendPasswordResetMessage,
+  sendVerificationEmailMessage,
+  withCustomerVerificationCallback,
+} from "./account-emails";
+import { prisma } from "./prisma";
 
 /**
  * Better Auth with the app's Prisma client.
@@ -11,8 +16,9 @@ import { nextCookies } from "better-auth/next-js";
  * Auth models live in prisma/schema.prisma. Keep BETTER_AUTH_SECRET out of
  * version control; see .env.example.
  *
- * The bootstrap CLI creates the first owner. Public sign-up stays disabled
- * until the verified customer registration flow is ready.
+ * Endpoint sign-up stays disabled: customer registration is a server action
+ * gated by BusinessSettings.publicRegistration, so the public auth endpoint
+ * cannot create users when registration is closed.
  */
 function trustedOrigins(): string[] {
   return [
@@ -42,20 +48,30 @@ function createAuth() {
       requireEmailVerification: true,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => {
-        await sendEmail({
-          to: user.email,
-          subject: "Restablece tu contraseña",
-          text: "Abre este enlace para restablecer tu contraseña: " + url,
-        });
+        await sendPasswordResetMessage(
+          { email: user.email, name: user.name },
+          url,
+        );
       },
     },
     emailVerification: {
+      sendOnSignIn: true,
+      autoSignInAfterVerification: true,
       sendVerificationEmail: async ({ user, url }) => {
-        await sendEmail({
-          to: user.email,
-          subject: "Verifica tu correo",
-          text: "Abre este enlace para verificar tu correo: " + url,
-        });
+        await sendVerificationEmailMessage(
+          { email: user.email, name: user.name },
+          withCustomerVerificationCallback(url),
+        );
+      },
+      afterEmailVerification: async (user) => {
+        try {
+          await linkCustomerForVerifiedUser(user.id);
+        } catch (error) {
+          console.error("No se pudo vincular el cliente tras verificar el correo", {
+            userId: user.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
       },
     },
     plugins: [nextCookies()],

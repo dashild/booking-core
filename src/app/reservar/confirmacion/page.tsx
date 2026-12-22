@@ -190,6 +190,12 @@ export default async function ConfirmationPage({
           >
             Reservar otra cita
           </Link>
+          <Link
+            href="/cuenta"
+            className="inline-flex min-h-12 items-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
+          >
+            Acceder a mi cuenta
+          </Link>
         </div>
       </main>
       <PublicFooter

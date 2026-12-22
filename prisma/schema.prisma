@@ -243,12 +243,42 @@ model Booking {
   createdAt          DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
   notifications      BookingNotification[]
+  events             BookingEvent[]
 
   @@index([staffId, startsAt])
   @@index([customerId, startsAt])
   @@index([serviceId, startsAt])
   @@index([status, startsAt])
   @@index([startsAt])
+}
+
+enum BookingEventType {
+  created
+  confirmed
+  modified
+  cancelled
+}
+
+enum BookingEventActor {
+  customer
+  admin
+  staff
+  system
+}
+
+model BookingEvent {
+  id           String            @id @default(cuid())
+  bookingId    String
+  booking      Booking           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  type         BookingEventType
+  actor        BookingEventActor @default(system)
+  actorUserId  String?
+  fromStartsAt DateTime?         @db.Timestamptz(3)
+  toStartsAt   DateTime?         @db.Timestamptz(3)
+  reason       String?
+  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([bookingId, createdAt])
 }
 
 enum BookingNotificationKind {

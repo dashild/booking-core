@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import {
   Card,
   CardContent,
@@ -26,6 +28,12 @@ export default async function LoginPage({
         </CardHeader>
         <CardContent>
           <LoginForm next={next} />
+          <p className="mt-4 text-center text-xs text-muted-foreground">
+            ¿Eres cliente?{" "}
+            <Link href="/cuenta/login" className="inline-flex min-h-11 items-center underline underline-offset-4">
+              Accede a tu cuenta
+            </Link>
+          </p>
         </CardContent>
       </Card>
     </main>

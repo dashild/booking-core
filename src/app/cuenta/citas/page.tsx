@@ -1,0 +1,114 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+
+import { AccountNav } from "../../../components/account/account-nav";
+import { CustomerBookingCard } from "../../../components/account/booking-card";
+import { getCustomerAccount } from "../../../lib/account";
+import { prisma } from "../../../lib/prisma";
+
+export const dynamic = "force-dynamic";
+
+export default async function CustomerBookingsPage() {
+  const { customer } = await getCustomerAccount("/cuenta/citas");
+  if (!customer) redirect("/cuenta/perfil?completar=1");
+
+  const [settings, bookings] = await Promise.all([
+    prisma.businessSettings.findUnique({
+      where: { id: 1 },
+      select: { timezone: true, locale: true, currency: true, onlineBooking: true },
+    }),
+    prisma.booking.findMany({
+      where: { customerId: customer.id },
+      orderBy: { startsAt: "desc" },
+      include: {
+        service: { select: { name: true } },
+        staff: { select: { firstName: true, lastName: true } },
+      },
+    }),
+  ]);
+  const timezone = settings?.timezone ?? "Europe/Madrid";
+  const locale = settings?.locale ?? "es-ES";
+  const currency = settings?.currency ?? "EUR";
+  const now = new Date();
+  const upcoming = bookings
+    .filter(
+      (booking) =>
+        booking.startsAt.getTime() >= now.getTime() &&
+        (booking.status === "pending" || booking.status === "confirmed" || booking.status === "in_progress"),
+    )
+    .reverse();
+  const history = bookings.filter((booking) => !upcoming.some((entry) => entry.id === booking.id));
+
+  return (
+    <>
+      <AccountNav />
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-4 py-10 sm:px-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+              Tu cuenta
+            </p>
+            <h1 className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
+              Mis citas
+            </h1>
+          </div>
+          {settings?.onlineBooking ? (
+            <Link
+              href="/reservar"
+              className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] transition-colors hover:bg-[#fbbf24]"
+            >
+              Reservar nueva cita
+            </Link>
+          ) : null}
+        </div>
+
+        <section aria-labelledby="upcoming-heading" className="flex flex-col gap-4">
+          <h2 id="upcoming-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
+            Próximas
+          </h2>
+          {upcoming.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-white/15 bg-[#171717] p-5 text-sm text-[#e7e1d6]/65">
+              No tienes citas próximas.
+            </p>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {upcoming.map((booking) => (
+                <CustomerBookingCard
+                  key={booking.id}
+                  booking={booking}
+                  timezone={timezone}
+                  locale={locale}
+                  currency={currency}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section aria-labelledby="history-heading" className="flex flex-col gap-4">
+          <h2 id="history-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
+            Historial
+          </h2>
+          {history.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-white/15 bg-[#171717] p-5 text-sm text-[#e7e1d6]/65">
+              Todavía no hay citas anteriores.
+            </p>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {history.map((booking) => (
+                <CustomerBookingCard
+                  key={booking.id}
+                  booking={booking}
+                  timezone={timezone}
+                  locale={locale}
+                  currency={currency}
+                  past
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+    </>
+  );
+}

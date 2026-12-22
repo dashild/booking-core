@@ -1,0 +1,27 @@
+"use client";
+
+import { useFormStatus } from "react-dom";
+
+import { accountButtonClass, accountSecondaryButtonClass } from "./account-ui";
+
+export function SubmitButton({
+  children,
+  pendingText,
+  variant = "primary",
+}: {
+  children: React.ReactNode;
+  pendingText?: string;
+  variant?: "primary" | "secondary";
+}) {
+  const { pending } = useFormStatus();
+  return (
+    <button
+      type="submit"
+      disabled={pending}
+      aria-busy={pending}
+      className={variant === "primary" ? accountButtonClass : accountSecondaryButtonClass}
+    >
+      {pending ? (pendingText ?? "Guardando…") : children}
+    </button>
+  );
+}
