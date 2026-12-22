@@ -20,7 +20,7 @@ export default async function AcceptCustomerInvitationPage({
   const invitation = await getPendingInvitation(token);
 
   return (
-    <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-12 sm:px-6">
+    <main id="contenido" className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-12 sm:px-6">
       <div>
         <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
           Área de cliente
@@ -63,7 +63,7 @@ export default async function AcceptCustomerInvitationPage({
           />
         )}
       </section>
-      <p className="text-xs leading-relaxed text-[#e7e1d6]/50">
+      <p className="text-xs leading-relaxed text-[#e7e1d6]/65">
         Al activar tu cuenta aceptas la{" "}
         <Link href="/privacidad" className="text-[#f59e0b] underline underline-offset-4">
           política de privacidad

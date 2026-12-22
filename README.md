@@ -1,28 +1,48 @@
-# Booking Core
+# Booking Core — Norte Barbería
 
-Base reutilizable de reservas para un único negocio por instalación. Integra Next.js, Dashild, Better Auth y PostgreSQL. El panel incluye los recursos nativos de **Servicios, Clientes, Personal y Reservas**, widgets de resumen y acciones rápidas, un **calendario** operativo con creación manual de reservas, **configuración del negocio** y gestión de **disponibilidad** (horarios individuales, ausencias, bloqueos y cierres). El área pública tiene una **landing con estética urbana de barbería**, flujo de reserva para invitados o clientes identificados, límite de intentos por IP, página de confirmación y correos de confirmación/cancelación con recordatorio 30 minutos antes. El registro público de cuentas y el área privada del cliente están pendientes en el [plan](docs/roadmap.md).
+Plantilla de reservas para un negocio único construida con **Next.js 16, Prisma 7, Better Auth, Dashild `0.1.0-alpha.19` y PostgreSQL**. Incluye una web pública de barbería urbana, reserva online para invitados o clientes, área privada de cliente y panel de administración.
+
+## Funcionalidades
+
+- **Web pública**: landing urban barber con servicios, equipo, galería, horarios, ubicación, SEO/Open Graph, JSON-LD `HairSalon`, PWA/manifest, `robots.txt` y `sitemap.xml`.
+- **Reserva online** (`/reservar`): servicio, profesional, fecha y hora con `calculateAvailability`; invitados o clientes con sesión; revalidación en servidor, rate limiting y confirmación.
+- **Área de cliente** (`/cuenta`): registro con verificación de email, login, recuperación de contraseña, invitación del negocio, próximas citas, historial, perfil, reserva autenticada, cancelación y reprogramación con las reglas del negocio.
+- **Panel Dashild** (`/dashboard`):
+  - recursos de Servicios, Clientes, Personal, Reservas y Notificaciones;
+  - calendario con CalendarKit Pro, disponibilidad, configuración y widgets;
+  - invitación/vinculación/desvinculación de cuentas de cliente;
+  - reprogramación de reservas con validación de disponibilidad;
+  - estado de notificaciones y reenvío manual.
+- **Correo transaccional**: Resend con plantillas HTML/texto para verificación, recuperación, invitación, confirmación, modificación, cancelación y recordatorio; cola `BookingNotification` con reintentos y alerta al negocio tras 5 fallos.
+- **Auditoría**: `BookingEvent` registra creación, confirmación, reprogramación y cancelación con actor y motivo.
+- **Cron**: función programada de Netlify cada 5 minutos para recordatorios (~30 min antes) y reintentos.
 
 ## Desarrollo local
 
-Requisitos: Node.js 22, pnpm 12, Porto 0.1.0 y el PostgreSQL de Lerd ya disponible.
+Requisitos: Node.js 22, pnpm 12 y PostgreSQL 16 (el proyecto actual usa Lerd; también sirve cualquier PostgreSQL con `btree_gist`).
 
 ```sh
 porto detect
 porto doctor
 porto install --js --locked
-lerd db:create booking_core --service postgres
 cp .env.example .env.development.local
-```
-
-Configura `DATABASE_URL` con el puerto publicado por Lerd y las credenciales de esa instalación. `BETTER_AUTH_SECRET` debe ser aleatorio (`openssl rand -base64 32`). `BETTER_AUTH_URL` debe coincidir con el origen desde el que abres la aplicación. Define `EMAIL_OUTBOX=.local-mail` para recoger el correo de desarrollo en una bandeja local.
-
-```sh
+# Configura DATABASE_URL, BETTER_AUTH_SECRET y BETTER_AUTH_URL.
 pnpm db:deploy
 pnpm owner:create
+pnpm demo:seed     # opcional, requiere DEMO_SEED=true
 pnpm dev
 ```
 
-`owner:create` lee `OWNER_NAME`, `OWNER_EMAIL` y `OWNER_PASSWORD` del entorno o de `.env.development.local`, ignorado por Git. Usa una contraseña de 12 a 128 caracteres y retírala del archivo tras el alta. El comando requiere que todavía no exista un propietario. Abre `http://localhost:3000/dashboard`.
+`owner:create` lee `OWNER_NAME`, `OWNER_EMAIL` y `OWNER_PASSWORD` (contraseña de 12 a 128 caracteres) del entorno o de `.env.development.local`, que está ignorado por Git. El registro público de clientes se activa en **Dashboard → Configuración → Reservas → Permitir registro público de clientes**.
+
+Para cargar o limpiar los datos ficticios de **Norte Barbería**:
+
+```sh
+DEMO_SEED=true pnpm demo:seed
+DEMO_CLEANUP=true pnpm demo:cleanup
+```
+
+`demo:cleanup` elimina las reservas, clientes, profesionales y servicios de demostración sin tocar reservas reales asociadas. Consulta [operaciones](docs/operations.md).
 
 ## Comprobaciones
 
@@ -31,13 +51,27 @@ pnpm dashild doctor
 pnpm lint
 pnpm typecheck
 pnpm test:unit
+source .env.spike && pnpm test:integration
 pnpm build
 ```
 
-Las pruebas de integración necesitan el PostgreSQL de pruebas (`source .env.spike && pnpm test:integration` en el entorno local actual) y comprueban reservas concurrentes y la restricción GiST.
+Para E2E, usa la base de pruebas (`booking_core_testing`), arranca la app y define `E2E_BASE_URL`, `E2E_OWNER_EMAIL` y `E2E_OWNER_PASSWORD`:
 
-Para las pruebas E2E, usa `booking_core_testing` y crea un propietario de pruebas. Arranca la app conectada a esa base, configura `E2E_BASE_URL`, `E2E_OWNER_EMAIL` y `E2E_OWNER_PASSWORD`, instala el navegador con `pnpm exec playwright install chromium` y ejecuta `pnpm test:e2e`. Las pruebas cubren recursos nativos, configuración, calendario, dashboard y anchos móviles de 320 a 430 px.
+```sh
+pnpm exec playwright install chromium firefox webkit
+pnpm test:e2e
+pnpm test:e2e:cross-browser
+```
 
-El flujo de autenticación, panel y persistencia está validado en `next dev` con Lerd y en el despliegue de Node.js de Netlify con Neon. Consulta [despliegue](docs/deployment.md) para configurar Netlify, las variables de entorno y las migraciones.
+La suite incluye recursos, configuración, calendario, panel, área de cliente, notificaciones, accesibilidad con axe, cabeceras/SEO/PWA y humo en Firefox/WebKit. El CI de GitHub Actions está en `.github/workflows/ci.yml`.
 
-Consulta la [arquitectura](docs/architecture.md), el [procedimiento de despliegue](docs/deployment.md) y los [hallazgos de Dashild y Porto](docs/upstream-feedback.md).
+## Documentación
+
+- [Arquitectura](docs/architecture.md)
+- [Seguridad y matriz de roles](docs/security.md)
+- [Operaciones: backups, monitorización y créditos](docs/operations.md)
+- [Calidad verificada: tests, accesibilidad, Lighthouse y producción](docs/quality.md)
+- [Despliegue en Netlify y Neon](docs/deployment.md)
+- [Créditos y licencias de la demo](docs/demo-assets.md)
+- [Plan de trabajo](docs/plan-trabajo.md)
+- [Hallazgos de Dashild y Porto](docs/upstream-feedback.md)

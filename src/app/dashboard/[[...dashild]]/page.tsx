@@ -1,4 +1,5 @@
 // dashild:generated 0.1.0-alpha.15
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 
@@ -27,6 +28,11 @@ import {
  */
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Administración",
+  robots: { index: false, follow: false },
+};
 
 type SearchParams = Record<string, string | string[] | undefined>;
 

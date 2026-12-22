@@ -62,7 +62,7 @@ export function PasswordField({
         </button>
       </div>
       {description ? (
-        <p id={descriptionId} className="text-xs font-normal text-[#e7e1d6]/55">
+        <p id={descriptionId} className="text-xs font-normal text-[#e7e1d6]/65">
           {description}
         </p>
       ) : null}

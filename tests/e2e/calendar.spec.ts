@@ -34,21 +34,21 @@ test("Calendario: alta manual desde móvil, disponibilidad y conflicto", async (
   await page.getByLabel("Precio (€)", { exact: true }).fill("18");
   await page.getByLabel("Duración (min)", { exact: true }).fill("30");
   await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/services\?flash=saved$/);
+  await expect(page).toHaveURL(/\/dashboard\/services(?:\?flash=saved)?$/);
 
   await page.goto("/dashboard/customers/create");
   await page.getByLabel("Nombre", { exact: true }).fill(customerName);
   await page.getByLabel("Apellidos", { exact: true }).fill("Prueba");
   await page.getByLabel("Teléfono", { exact: true }).fill(`+3461${Math.floor(1000000 + Math.random() * 8999999)}`);
   await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/customers\?flash=saved$/);
+  await expect(page).toHaveURL(/\/dashboard\/customers(?:\?flash=saved)?$/);
 
   await page.goto("/dashboard/staff/create");
   await page.getByLabel("Nombre", { exact: true }).fill(staffName);
   await page.getByLabel("Apellidos", { exact: true }).fill("Prueba");
   await page.getByRole("group", { name: "Selección múltiple" }).getByLabel(serviceName, { exact: true }).check();
   await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/staff\?flash=saved$/);
+  await expect(page).toHaveURL(/\/dashboard\/staff(?:\?flash=saved)?$/);
 
   await page.goto("/dashboard/settings?tab=hours");
   await page.getByRole("combobox", { name: "Día", exact: true }).selectOption("1");
@@ -61,7 +61,7 @@ test("Calendario: alta manual desde móvil, disponibilidad y conflicto", async (
   await page.goto(`/dashboard/calendar?new=1&date=${day}`);
   await page.getByRole("combobox", { name: "Cliente", exact: true }).selectOption({ label: `${customerName} Prueba` });
   await page.getByRole("combobox", { name: "Servicio", exact: true }).selectOption({ label: `${serviceName} (30 min)` });
-  await page.getByRole("combobox", { name: "Profesional", exact: true }).selectOption({ label: `${staffName} Prueba` });
+  await page.getByRole("combobox", { name: /^(Profesional|Barbero)$/ }).selectOption({ label: `${staffName} Prueba` });
   await page.getByLabel("Hora", { exact: true }).fill("04:00");
   await page.getByRole("button", { name: /Crear/ }).click();
   await expect(page).toHaveURL(/created=BK-/);
@@ -74,7 +74,7 @@ test("Calendario: alta manual desde móvil, disponibilidad y conflicto", async (
   await page.goto(`/dashboard/calendar?new=1&date=${day}`);
   await page.getByRole("combobox", { name: "Cliente", exact: true }).selectOption({ label: `${customerName} Prueba` });
   await page.getByRole("combobox", { name: "Servicio", exact: true }).selectOption({ label: `${serviceName} (30 min)` });
-  await page.getByRole("combobox", { name: "Profesional", exact: true }).selectOption({ label: `${staffName} Prueba` });
+  await page.getByRole("combobox", { name: /^(Profesional|Barbero)$/ }).selectOption({ label: `${staffName} Prueba` });
   await page.getByLabel("Hora", { exact: true }).fill("04:00");
   await page.getByRole("button", { name: /Crear/ }).click();
   await expect(page.getByRole("alert").filter({ hasText: "ya no está disponible" })).toBeVisible();

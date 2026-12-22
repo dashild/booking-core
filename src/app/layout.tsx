@@ -1,12 +1,35 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { ThemeScript } from "@dashild/admin";
 
+import { siteUrl } from "../lib/site";
 import "calendarkit-pro/styles.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Booking Core",
+  metadataBase: new URL(siteUrl("/")),
+  title: {
+    default: "Booking Core",
+    template: "%s · Booking Core",
+  },
   description: "Gestión profesional de citas y reservas.",
+  applicationName: "Booking Core",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Norte Barbería",
+  },
+  formatDetection: { telephone: false },
+  openGraph: {
+    type: "website",
+    locale: "es_ES",
+    siteName: "Booking Core",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0b0b0c",
+  colorScheme: "light dark",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

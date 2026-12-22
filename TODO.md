@@ -1,7 +1,7 @@
 # TODO — Booking Core
 
 Ver plan detallado en [docs/plan-trabajo.md](docs/plan-trabajo.md).
-Base actual: implementación P0 + área de cliente P1 (diciembre 2026) · producción https://booking.lidaka.xyz
+Base actual: P0 + P1 + P2 implementados (diciembre 2026) · producción https://booking.lidaka.xyz
 
 ## P0 — Bloqueantes antes de vender
 
@@ -9,7 +9,7 @@ Base actual: implementación P0 + área de cliente P1 (diciembre 2026) · produc
 - [x] Crear páginas legales: `/privacidad`, `/terminos`, `/aviso-legal` y `/cookies`.
 - [x] Enlazar la política de privacidad y condiciones desde el checkbox del formulario y el footer legal común.
 - [ ] Rotar contraseña del propietario compartida por chat (acción manual pendiente).
-- [ ] Rotar/separar API key de Resend; confirmar variables por contexto en Netlify (acción manual pendiente).
+- [x] Rotar/separar API key de Resend y variables por contexto en Netlify — realizado por el usuario; `.env` local usa una clave de pruebas.
 - [x] Añadir registro DMARC en Cloudflare (`_dmarc.lidaka.xyz`, `v=DMARC1; p=none; rua=mailto:admin@lidaka.xyz`) — hecho por el usuario.
 - [x] Limpiar reservas/clientes de prueba de producción (eliminados 9 bookings y 9 clientes `Prueba Web *`; se conservan datos demo y reservas reales).
 - [x] Crear seed demo reproducible (negocio, servicios, personal, horarios, redes, dirección; `DEMO_SEED=true pnpm demo:seed`).
@@ -40,24 +40,24 @@ Base actual: implementación P0 + área de cliente P1 (diciembre 2026) · produc
 
 ## P2 — Demo y contenido
 
-- [ ] Seed urban barber coherente: nombre, slogan, textos, servicios, equipo, precios, horarios, dirección, teléfono, WhatsApp, email y redes.
-- [ ] Revisar fotos de Unsplash y documentar fuentes/licencias; evitar fotos de personal genéricas que parezcan empleados reales.
-- [ ] Añadir créditos de fuentes OFL (Bebas Neue/Manrope) y fotografías.
-- [ ] Favicon, iconos, manifest PWA, `robots.txt`, `sitemap.xml`, Open Graph e `LocalBusiness` JSON-LD.
-- [ ] Revisar textos de conversión y estados vacíos/error/carga.
-- [ ] Script de seed y limpieza de demo.
+- [x] Seed urban barber coherente: Norte Barbería con textos, servicios, equipo, precios, horarios, dirección, teléfono, WhatsApp, email y redes demo.
+- [x] Revisar fotos de Unsplash y documentar fuentes/licencias en `docs/demo-assets.md` y `/creditos`; el equipo usa monogramas si no hay foto propia.
+- [x] Añadir créditos de fuentes OFL (Bebas Neue/Manrope) y fotografías en `/creditos` y footer.
+- [x] Favicon, iconos 192/512/maskable, manifest PWA, `robots.txt`, `sitemap.xml`, Open Graph/Twitter image, JSON-LD `HairSalon` y preload de hero/fuentes.
+- [x] Revisar textos de conversión y estados vacíos/error/carga (error boundaries, not-found, estados de envío y calendario).
+- [x] Script de seed y limpieza de demo (`demo:seed`, `demo:cleanup`) probados; seed aplicado a producción.
 
 ## P2 — Calidad y seguridad
 
-- [ ] Matriz de autorización por rol (owner, receptionist, staff, customer).
-- [ ] Tests de notificaciones, recordatorio, reintentos y deduplicación.
-- [ ] Probar Scheduled Function en producción y revisar créditos Netlify.
-- [ ] Auditar accesibilidad (axe, foco, contraste, teclado, `prefers-reduced-motion`).
-- [ ] Lighthouse/Core Web Vitals (LCP hero, imágenes, fuentes).
-- [ ] Probar Chromium, Firefox y WebKit/Safari; móviles 320–430 px.
-- [ ] Cabeceras/CSP, rate limiting auth/formularios, auditoría de dependencias.
-- [ ] Backups Neon + procedimiento de restauración; monitorización de errores.
-- [ ] CI con `dashild doctor`, lint, typecheck, unit, integration, E2E y build.
+- [x] Matriz de autorización por rol (owner, receptionist, staff, customer) documentada y cubierta en `tests/unit/policies.test.ts`.
+- [x] Tests de notificaciones, recordatorio, reintentos, aviso al negocio, reenvío y deduplicación.
+- [x] Scheduled Function verificada en producción por logs (`*/5 * * * *`, ~0,8 s) y uso Netlify revisado (muy por debajo de límites).
+- [x] Auditoría axe (0 violaciones públicas/cliente y 0 graves/críticas en panel), foco/teclado, contraste y `prefers-reduced-motion`; limitación moderada upstream de landmarks del sidebar documentada.
+- [x] Lighthouse producción móvil: Rendimiento 90, Accesibilidad 100, Buenas prácticas 100, SEO 100; LCP 1,9 s `/` y 0,9 s `/reservar`, CLS 0,003.
+- [x] Chromium y Firefox verificados en local; móviles 320–430 px cubiertos. WebKit no arranca en el host Arch por libs ABI de Ubuntu; configurado en CI `ubuntu-latest` con `playwright install --with-deps webkit`.
+- [x] Cabeceras/CSP/HSTS, rate limits de auth/formularios y `pnpm audit --prod` sin vulnerabilidades.
+- [x] Backups Neon + copia lógica documentada, simulacro `pg_dump`/`pg_restore` probado, `onRequestError` estructurado y monitorización documentada.
+- [x] CI de GitHub Actions con PostgreSQL 16, `dashild doctor`, lint, typecheck, unit, integration, audit, build, arranque de producción, E2E y cross-browser.
 
 ## P3 — Empaquetado y Envato/CodeCanyon
 
@@ -80,7 +80,9 @@ Base actual: implementación P0 + área de cliente P1 (diciembre 2026) · produc
 
 ## Dashild — seguimiento upstream
 
-Issues abiertos reportados el 2026-12-19:
+Issues abiertos reportados:
+
+- [#20](https://github.com/dashild/dashild/issues/20) accesibilidad del shell (landmarks del sidebar y `h1` en login del scaffold) — abierto el 2026-12-22.
 
 Resueltos en Dashild `0.1.0-alpha.19` (2026-12-19):
 

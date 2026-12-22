@@ -9,7 +9,7 @@ export default async function CustomerProfilePage() {
   return (
     <>
       <AccountNav />
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 sm:px-6">
+      <main id="contenido" className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 sm:px-6">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
             Tu cuenta

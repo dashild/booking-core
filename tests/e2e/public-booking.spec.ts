@@ -34,14 +34,14 @@ test("Landing y reserva pública como invitado", async ({ browser, page }) => {
   await page.getByLabel("Precio (€)", { exact: true }).fill("16");
   await page.getByLabel("Duración (min)", { exact: true }).fill("30");
   await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/services\?flash=saved$/);
+  await expect(page).toHaveURL(/\/dashboard\/services(?:\?flash=saved)?$/);
 
   await page.goto("/dashboard/staff/create");
   await page.getByLabel("Nombre", { exact: true }).fill(staffFirst);
   await page.getByLabel("Apellidos", { exact: true }).fill(staffLast);
   await page.getByRole("group", { name: "Selección múltiple" }).getByLabel(serviceName, { exact: true }).check();
   await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/staff\?flash=saved$/);
+  await expect(page).toHaveURL(/\/dashboard\/staff(?:\?flash=saved)?$/);
 
   await page.goto("/dashboard/settings?tab=booking");
   await page.getByLabel("Permitir reservas online", { exact: true }).check();

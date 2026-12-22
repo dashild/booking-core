@@ -3,7 +3,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@dashild/admin/ui/card";
 
 import { ResetPasswordForm } from "../../components/dashild/reset-password-form";
@@ -19,7 +18,7 @@ export default async function ResetPasswordPage({
     <main className="flex min-h-svh items-center justify-center p-6">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>Reset password</CardTitle>
+          <h1 className="font-heading text-base leading-snug font-medium">Restablecer contraseña</h1>
           <CardDescription>Choose a new password for your account.</CardDescription>
         </CardHeader>
         <CardContent>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Norte Barbería">
+  <rect width="512" height="512" rx="112" fill="#0b0b0c"/>
+  <rect x="22" y="22" width="468" height="468" rx="94" fill="none" stroke="#f59e0b" stroke-width="14" opacity="0.9"/>
+  <g stroke="#f59e0b" stroke-width="30" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="158" cy="170" r="52"/>
+    <circle cx="158" cy="342" r="52"/>
+    <path d="M218 208 L398 330"/>
+    <path d="M218 304 L398 182"/>
+  </g>
+  <rect x="338" y="368" width="94" height="22" rx="11" fill="#f8f3ea" opacity="0.9"/>
+  <rect x="356" y="398" width="56" height="24" rx="8" fill="#f8f3ea" opacity="0.7"/>
+</svg>

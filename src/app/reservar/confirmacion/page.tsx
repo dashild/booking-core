@@ -33,7 +33,7 @@ export default async function ConfirmationPage({
     return (
       <div className="barber-page min-h-svh bg-[#0b0b0c] text-[#f4efe6]">
         <PublicHeader name="Booking Core" onlineBooking={false} homePrefix="/" />
-        <main className="mx-auto flex min-h-[70svh] max-w-xl flex-col justify-center gap-4 px-4 py-12">
+        <main id="contenido" className="mx-auto flex min-h-[70svh] max-w-xl flex-col justify-center gap-4 px-4 py-12">
           <h1 className="barber-display text-5xl leading-none">Confirmación de reserva</h1>
           <p role="alert" className="text-sm text-red-300">
             Falta la referencia de la reserva.
@@ -75,7 +75,7 @@ export default async function ConfirmationPage({
           phone={settings?.phone}
           homePrefix="/"
         />
-        <main className="mx-auto flex min-h-[70svh] max-w-xl flex-col justify-center gap-4 px-4 py-12">
+        <main id="contenido" className="mx-auto flex min-h-[70svh] max-w-xl flex-col justify-center gap-4 px-4 py-12">
           <h1 className="barber-display text-5xl leading-none">Confirmación de reserva</h1>
           <p role="alert" className="text-sm text-red-300">
             No encontramos ninguna reserva con esa referencia.
@@ -105,7 +105,7 @@ export default async function ConfirmationPage({
         phone={settings?.phone}
         homePrefix="/"
       />
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 sm:py-14">
+      <main id="contenido" className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 sm:py-14">
         <div>
           <p className="mb-2 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
             {businessName}
@@ -123,7 +123,7 @@ export default async function ConfirmationPage({
         <section className="rounded-2xl border border-white/10 bg-[#171717] p-5 text-sm sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
             <div>
-              <p className="text-xs uppercase tracking-[0.2em] text-[#e7e1d6]/50">
+              <p className="text-xs uppercase tracking-[0.2em] text-[#e7e1d6]/65">
                 Referencia
               </p>
               <p className="barber-display mt-1 text-3xl leading-none text-[#f59e0b]">
@@ -156,7 +156,7 @@ export default async function ConfirmationPage({
               ["Precio estimado", money.format(booking.priceCents / 100)],
             ].map(([label, value]) => (
               <div key={label} className="flex flex-col gap-0.5">
-                <dt className="text-xs uppercase tracking-wider text-[#e7e1d6]/45">
+                <dt className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
                   {label}
                 </dt>
                 <dd className="font-medium text-[#f4efe6]">{value}</dd>

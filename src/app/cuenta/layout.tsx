@@ -1,8 +1,15 @@
+import type { Metadata } from "next";
+
 import { PublicFooter } from "../../components/public/public-footer";
 import { PublicHeader } from "../../components/public/public-header";
 import { prisma } from "../../lib/prisma";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Área de cliente",
+  robots: { index: false, follow: false },
+};
 
 export default async function CustomerAreaLayout({
   children,

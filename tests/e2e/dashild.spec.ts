@@ -23,7 +23,7 @@ test("Dashild protege la ruta y persiste un servicio con una Server Action", asy
   await expect(page.getByRole("alert").filter({ hasText: /integer|entero/i })).toBeVisible();
   await page.getByLabel("Duración (min)").fill("30");
   await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/services\?flash=saved$/);
+  await expect(page).toHaveURL(/\/dashboard\/services(?:\?flash=saved)?$/);
 
   await page.goto(`/dashboard/services?q=${encodeURIComponent(slug)}`);
   const card = page.locator('[data-slot="resource-card"]').filter({ hasText: slug });

@@ -35,7 +35,14 @@ export function PublicHeader({
   }
 
   return (
-    <header className="sticky top-0 z-50 border-b border-white/10 bg-[#0b0b0c]/90 backdrop-blur supports-[backdrop-filter]:bg-[#0b0b0c]/75">
+    <>
+      <a
+        href="#contenido"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-full focus:bg-[#f59e0b] focus:px-4 focus:text-sm focus:font-bold focus:text-[#0b0b0c]"
+      >
+        Saltar al contenido
+      </a>
+      <header className="sticky top-0 z-50 border-b border-white/10 bg-[#0b0b0c]/90 backdrop-blur supports-[backdrop-filter]:bg-[#0b0b0c]/75">
       <div className="mx-auto flex h-[4.5rem] w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
         <Link
           href="/"
@@ -169,6 +176,7 @@ export function PublicHeader({
           ) : null}
         </div>
       </div>
-    </header>
+      </header>
+    </>
   );
 }

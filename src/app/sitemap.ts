@@ -1,0 +1,22 @@
+import type { MetadataRoute } from "next";
+
+import { siteUrl } from "../lib/site";
+
+export default function sitemap(): MetadataRoute.Sitemap {
+  const now = new Date();
+  const pages = [
+    { path: "/", priority: 1, changeFrequency: "weekly" as const },
+    { path: "/reservar", priority: 0.9, changeFrequency: "daily" as const },
+    { path: "/privacidad", priority: 0.2, changeFrequency: "yearly" as const },
+    { path: "/terminos", priority: 0.2, changeFrequency: "yearly" as const },
+    { path: "/cookies", priority: 0.2, changeFrequency: "yearly" as const },
+    { path: "/aviso-legal", priority: 0.2, changeFrequency: "yearly" as const },
+    { path: "/creditos", priority: 0.2, changeFrequency: "yearly" as const },
+  ];
+  return pages.map((page) => ({
+    url: siteUrl(page.path),
+    lastModified: now,
+    changeFrequency: page.changeFrequency,
+    priority: page.priority,
+  }));
+}

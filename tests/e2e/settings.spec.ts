@@ -31,6 +31,7 @@ test("Configuración: guarda datos, etiquetas, valida reservas y gestiona franja
 
   await page.goto("/dashboard/settings?tab=booking");
   await page.getByLabel("Permitir reservas online", { exact: true }).check();
+  await page.getByLabel("Permitir registro público de clientes", { exact: true }).uncheck();
   await page.getByLabel("Permitir reservas como invitado", { exact: true }).uncheck();
   await page.getByRole("button", { name: "Guardar configuración de reservas" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "activa el registro público" })).toBeVisible();

@@ -37,7 +37,7 @@ export async function sendEmail(message: EmailMessage): Promise<void> {
   }
 
   const outbox = process.env.EMAIL_OUTBOX;
-  if (process.env.NODE_ENV !== "production" && outbox) {
+  if (outbox) {
     await mkdir(outbox, { recursive: true, mode: 0o700 });
     await writeFile(join(outbox, `${randomUUID()}.json`), JSON.stringify(message), {
       mode: 0o600,

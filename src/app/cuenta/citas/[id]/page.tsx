@@ -113,7 +113,7 @@ export default async function CustomerBookingDetailPage({
   return (
     <>
       <AccountNav />
-      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-7 px-4 py-10 sm:px-6">
+      <main id="contenido" className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-7 px-4 py-10 sm:px-6">
         <div className="flex flex-col gap-3">
           <Link
             href="/cuenta/citas"
@@ -173,7 +173,7 @@ export default async function CustomerBookingDetailPage({
               ["Referencia", booking.reference],
             ].map(([label, value]) => (
               <div key={String(label)} className="flex flex-col gap-0.5">
-                <dt className="text-xs uppercase tracking-wider text-[#e7e1d6]/45">
+                <dt className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
                   {label}
                 </dt>
                 <dd className="font-medium text-[#f4efe6]">{value}</dd>
@@ -182,7 +182,7 @@ export default async function CustomerBookingDetailPage({
           </dl>
           {booking.customerNotes ? (
             <div className="mt-5 border-t border-white/10 pt-4 text-sm">
-              <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/45">
+              <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
                 Notas para el negocio
               </p>
               <p className="mt-1 whitespace-pre-wrap text-[#e7e1d6]/80">
@@ -192,7 +192,7 @@ export default async function CustomerBookingDetailPage({
           ) : null}
           {booking.status === "cancelled" && booking.cancellationReason ? (
             <div className="mt-5 border-t border-white/10 pt-4 text-sm">
-              <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/45">
+              <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
                 Motivo de cancelación
               </p>
               <p className="mt-1 text-[#e7e1d6]/80">{booking.cancellationReason}</p>
@@ -219,7 +219,7 @@ export default async function CustomerBookingDetailPage({
                     </div>
                   </>
                 ) : (
-                  <p className="text-sm leading-relaxed text-[#e7e1d6]/60">
+                  <p className="text-sm leading-relaxed text-[#e7e1d6]/70">
                     {actions.cancelBlockedReason}
                   </p>
                 )}
@@ -256,7 +256,7 @@ export default async function CustomerBookingDetailPage({
                         Ver horas
                       </button>
                     </form>
-                    <p className="text-xs text-[#e7e1d6]/55">
+                    <p className="text-xs text-[#e7e1d6]/65">
                       {formatCalendarDate(chosenDate, locale, { weekday: "long" })}
                     </p>
                     <RescheduleBookingForm
@@ -266,7 +266,7 @@ export default async function CustomerBookingDetailPage({
                     />
                   </>
                 ) : (
-                  <p className="text-sm leading-relaxed text-[#e7e1d6]/60">
+                  <p className="text-sm leading-relaxed text-[#e7e1d6]/70">
                     {actions.rescheduleBlockedReason}
                   </p>
                 )}
@@ -284,7 +284,7 @@ export default async function CustomerBookingDetailPage({
             Historial de la cita
           </h2>
           {booking.events.length === 0 ? (
-            <p className="text-sm text-[#e7e1d6]/60">Sin movimientos registrados.</p>
+            <p className="text-sm text-[#e7e1d6]/70">Sin movimientos registrados.</p>
           ) : (
             <ol className="flex flex-col gap-3">
               {booking.events.map((event) => (
@@ -293,11 +293,11 @@ export default async function CustomerBookingDetailPage({
                     <h3 className="text-base font-semibold text-[#f8f3ea]">
                       {eventLabels[event.type] ?? event.type}
                     </h3>
-                    <p className="text-xs text-[#e7e1d6]/50">
+                    <p className="text-xs text-[#e7e1d6]/65">
                       {dateTimeFormatter.format(event.createdAt)}
                     </p>
                   </div>
-                  <p className="mt-1 text-xs text-[#e7e1d6]/55">
+                  <p className="mt-1 text-xs text-[#e7e1d6]/65">
                     {actorLabels[event.actor] ?? event.actor}
                   </p>
                   {event.type === "modified" && event.fromStartsAt && event.toStartsAt ? (

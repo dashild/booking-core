@@ -1,11 +1,11 @@
 # Motor de disponibilidad
 
-Diseño para la fase de reservas, pendiente de implementación.
+Implementado en `src/domain/availability.ts`, `src/domain/bookings.ts` y `src/domain/customer-bookings.ts`.
 
-1. Construir los intervalos hábiles de cada profesional intersectando sus horarios individuales con los del negocio y restando descansos, ausencias y cierres.
+1. Construir los intervalos hábiles de cada profesional intersectando sus horarios individuales con los del negocio y restando descansos, ausencias, bloqueos y cierres.
 2. Evaluar los candidatos en la zona horaria IANA del negocio. Los cambios de hora requieren distinguir instantes repetidos y descartar horas inexistentes.
 3. Comprobar antelación, asignación al servicio, duración y márgenes aplicados, y ausencia de ocupaciones incompatibles.
-4. Recalcular dentro de la transacción que confirma o reprograma. Una restricción de exclusión GiST sobre el profesional y el rango temporal será la última barrera contra carreras; `btree_gist` está disponible en PostgreSQL 16 de Lerd y documentado por Neon.
+4. Recalcular dentro de la transacción que confirma o reprograma. Una restricción de exclusión GiST sobre el profesional y el rango temporal es la última barrera contra carreras; `btree_gist` está instalado por migración.
 
 Los límites se modelarán como `[inicio, fin)`, para permitir citas consecutivas. Una reserva cancelada liberará el intervalo. Las reglas se usarán desde Dashild, la web y la cuenta sin depender de sus componentes.
 

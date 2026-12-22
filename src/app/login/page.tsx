@@ -5,7 +5,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@dashild/admin/ui/card";
 
 import { LoginForm } from "../../components/dashild/login-form";
@@ -21,7 +20,7 @@ export default async function LoginPage({
     <main className="flex min-h-svh items-center justify-center p-6">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>Iniciar sesión</CardTitle>
+          <h1 className="font-heading text-base leading-snug font-medium">Iniciar sesión</h1>
           <CardDescription>
             Accede con tu correo electrónico y contraseña.
           </CardDescription>

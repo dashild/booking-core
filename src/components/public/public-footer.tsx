@@ -5,6 +5,7 @@ const legalLinks = [
   { href: "/terminos", label: "Términos" },
   { href: "/cookies", label: "Cookies" },
   { href: "/aviso-legal", label: "Aviso legal" },
+  { href: "/creditos", label: "Créditos" },
 ];
 
 export function PublicFooter({
@@ -20,7 +21,7 @@ export function PublicFooter({
 }) {
   return (
     <footer className="border-t border-white/10 bg-[#0b0b0c]">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-10 text-xs text-[#e7e1d6]/55 sm:px-6">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-10 text-xs text-[#e7e1d6]/65 sm:px-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex flex-col gap-1.5">
             <span className="barber-display text-2xl leading-none text-[#f4efe6]">

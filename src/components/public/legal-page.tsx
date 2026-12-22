@@ -63,18 +63,18 @@ export function LegalPage({
         phone={settings?.phone}
         homePrefix="/"
       />
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 sm:py-16">
+      <main id="contenido" className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 sm:py-16">
         <p className="mb-3 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
           Información legal
         </p>
         <h1 className="barber-display text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
           {title}
         </h1>
-        <p className="mt-3 text-xs text-[#e7e1d6]/50">
+        <p className="mt-3 text-xs text-[#e7e1d6]/70">
           Última actualización: {updated}
         </p>
         <div className="legal-prose mt-8">{children}</div>
-        <p className="mt-10 rounded-2xl border border-white/10 bg-[#171717] p-4 text-xs leading-relaxed text-[#e7e1d6]/55">
+        <p className="mt-10 rounded-2xl border border-white/10 bg-[#171717] p-4 text-xs leading-relaxed text-[#e7e1d6]/65">
           Este documento es una plantilla base de información legal para el
           negocio. Revísalo y adáptalo a la actividad, país y asesoría jurídica
           correspondientes antes de publicarlo.

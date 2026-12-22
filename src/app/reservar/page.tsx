@@ -1,5 +1,11 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Temporal } from "@js-temporal/polyfill";
+
+export const metadata: Metadata = {
+  title: "Reservar cita",
+  description: "Elige servicio, profesional, día y hora y reserva tu cita online.",
+};
 
 import { createPublicBooking } from "./actions";
 import { dateInTimeZone } from "../../domain/availability";
@@ -138,7 +144,7 @@ export default async function PublicBookingPage({
         phone={settings?.phone}
         homePrefix="/"
       />
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8 sm:py-12">
+      <main id="contenido" className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8 sm:py-12">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="mb-2 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
@@ -169,7 +175,7 @@ export default async function PublicBookingPage({
             </p>
           ) : null}
 
-          <ol className="flex flex-wrap gap-2 text-xs text-[#e7e1d6]/55" aria-label="Pasos de la reserva">
+          <ol className="flex flex-wrap gap-2 text-xs text-[#e7e1d6]/65" aria-label="Pasos de la reserva">
             {["Servicio", "Profesional", "Fecha y hora", "Confirmar"].map((label, index) => (
               <li key={label} className="flex items-center gap-1">
                 <span className="flex size-6 items-center justify-center rounded-full border border-white/20 text-[#f59e0b]">{index + 1}</span>
@@ -261,7 +267,7 @@ export default async function PublicBookingPage({
                   Ver horas
                 </button>
               </form>
-              <p className="text-xs text-[#e7e1d6]/55">
+              <p className="text-xs text-[#e7e1d6]/65">
                 {dayName(date, locale, "long")} {formatCalendarDate(date, locale)}
               </p>
               {slots.length === 0 ? (
@@ -281,7 +287,7 @@ export default async function PublicBookingPage({
                       >
                         <span className="font-medium">{label}</span>
                         {staffChoice === "any" ? (
-                          <span className="max-w-full truncate text-xs text-[#e7e1d6]/55">
+                          <span className="max-w-full truncate text-xs text-[#e7e1d6]/65">
                             {staffNames.get(slot.staffId) ?? "Profesional"}
                           </span>
                         ) : null}
@@ -389,7 +395,7 @@ export default async function PublicBookingPage({
                 </form>
                 </>
               )}
-              <p className="text-xs text-[#e7e1d6]/55">
+              <p className="text-xs text-[#e7e1d6]/65">
                 La disponibilidad se comprueba de nuevo en el servidor al confirmar.
               </p>
             </section>

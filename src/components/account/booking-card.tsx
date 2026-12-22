@@ -44,7 +44,7 @@ export function CustomerBookingCard({
     <article className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#171717] p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-xs uppercase tracking-[0.2em] text-[#e7e1d6]/45">
+          <p className="text-xs uppercase tracking-[0.2em] text-[#e7e1d6]/65">
             {booking.reference}
           </p>
           <h3 className="mt-1 text-lg font-semibold text-[#f8f3ea]">
@@ -55,23 +55,23 @@ export function CustomerBookingCard({
       </div>
       <dl className="grid gap-1.5 text-sm text-[#e7e1d6]/80 sm:grid-cols-2">
         <div>
-          <dt className="inline text-[#e7e1d6]/50">Fecha: </dt>
+          <dt className="inline text-[#e7e1d6]/65">Fecha: </dt>
           <dd className="inline capitalize">{dateFormatter.format(booking.startsAt)}</dd>
         </div>
         <div>
-          <dt className="inline text-[#e7e1d6]/50">Hora: </dt>
+          <dt className="inline text-[#e7e1d6]/65">Hora: </dt>
           <dd className="inline">
             {timeFormatter.format(booking.startsAt)}–{timeFormatter.format(booking.endsAt)}
           </dd>
         </div>
         <div>
-          <dt className="inline text-[#e7e1d6]/50">Profesional: </dt>
+          <dt className="inline text-[#e7e1d6]/65">Profesional: </dt>
           <dd className="inline">
             {booking.staff.firstName} {booking.staff.lastName}
           </dd>
         </div>
         <div>
-          <dt className="inline text-[#e7e1d6]/50">Precio: </dt>
+          <dt className="inline text-[#e7e1d6]/65">Precio: </dt>
           <dd className="inline">{money.format(booking.priceCents / 100)}</dd>
         </div>
       </dl>

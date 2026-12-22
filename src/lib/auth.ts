@@ -40,6 +40,12 @@ function createAuth() {
       enabled: true,
       window: 60,
       max: 100,
+      customRules: {
+        "/sign-in/email": { window: 60, max: 20 },
+        "/request-password-reset": { window: 900, max: 5 },
+        "/send-verification-email": { window: 900, max: 5 },
+        "/reset-password": { window: 900, max: 10 },
+      },
     },
     emailAndPassword: {
       enabled: true,

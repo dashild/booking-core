@@ -1,18 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { preload } from "react-dom";
 
 import { PublicHeader } from "../components/public/public-header";
 import { PublicFooter } from "../components/public/public-footer";
 import { DAY_NAMES, formatMinute } from "../domain/settings";
 import { prisma } from "../lib/prisma";
+import { siteUrl } from "../lib/site";
 
 export const dynamic = "force-dynamic";
 
-const staffFallbackImages = [
-  "/images/barber/barber-1000.webp",
-  "/images/barber/shave-1000.webp",
-  "/images/barber/fade-1000.webp",
-];
+const SCHEMA_DAYS = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+] as const;
 
 const galleryImages = [
   { src: "/images/barber/chair-1000.webp", alt: "Sillón de barbero de cuero clásico" },
@@ -49,6 +55,7 @@ async function landingData() {
         firstName: true,
         lastName: true,
         specialty: true,
+        bio: true,
         photoUrl: true,
       },
     }),
@@ -62,10 +69,36 @@ export async function generateMetadata(): Promise<Metadata> {
   const description =
     settings?.shortDescription ||
     "Barbería urbana. Cortes de precisión, afeitado clásico y reserva online.";
+  const ogImage = siteUrl("/images/barber/og.jpg");
   return {
-    title: name,
+    metadataBase: new URL(siteUrl("/")),
+    title: {
+      absolute: settings?.city ? `${name} · Barbería en ${settings.city}` : name,
+    },
     description,
-    openGraph: { title: name, description },
+    alternates: { canonical: "/" },
+    openGraph: {
+      title: name,
+      description,
+      url: siteUrl("/"),
+      siteName: name,
+      locale: settings?.locale ?? "es-ES",
+      type: "website",
+      images: [
+        {
+          url: ogImage,
+          width: 1200,
+          height: 630,
+          alt: `${name} — barbería urbana`,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: name,
+      description,
+      images: [ogImage],
+    },
   };
 }
 
@@ -116,9 +149,74 @@ export default async function Home() {
     settings?.longDescription ||
     "Somos una barbería urbana para gente que cuida su estilo. Trabajamos el detalle, respetamos tu tiempo y te enviamos a la calle con una imagen que habla por ti.";
   const whatsapp = settings?.whatsapp?.replace(/[^\d+]/g, "");
+  const socialSameAs = socialLinks.map(([, href]) => href);
+  const businessSchema = {
+    "@context": "https://schema.org",
+    "@type": "HairSalon",
+    name,
+    description: shortDescription,
+    url: siteUrl("/"),
+    image: [siteUrl("/images/barber/hero-1600.webp")],
+    priceRange: "€€",
+    ...(settings?.phone ? { telephone: settings.phone } : {}),
+    ...(settings?.email ? { email: settings.email } : {}),
+    ...(address
+      ? {
+          address: {
+            "@type": "PostalAddress",
+            streetAddress: settings?.address ?? "",
+            postalCode: settings?.postalCode ?? "",
+            addressLocality: settings?.city ?? "",
+            addressRegion: settings?.province ?? "",
+            addressCountry: settings?.country ?? "ES",
+          },
+        }
+      : {}),
+    ...(typeof settings?.latitude === "number" && typeof settings?.longitude === "number"
+      ? {
+          geo: {
+            "@type": "GeoCoordinates",
+            latitude: settings.latitude,
+            longitude: settings.longitude,
+          },
+        }
+      : {}),
+    openingHoursSpecification: hours.map((range) => ({
+      "@type": "OpeningHoursSpecification",
+      dayOfWeek: `https://schema.org/${SCHEMA_DAYS[range.dayOfWeek] ?? "Monday"}`,
+      opens: formatMinute(range.opensMinute),
+      closes: formatMinute(range.closesMinute),
+    })),
+    ...(socialSameAs.length > 0 ? { sameAs: socialSameAs } : {}),
+  };
+
+  preload("/fonts/manrope-latin.woff2", {
+    as: "font",
+    type: "font/woff2",
+    crossOrigin: "anonymous",
+  });
+  preload("/fonts/bebas-neue-latin.woff2", {
+    as: "font",
+    type: "font/woff2",
+    crossOrigin: "anonymous",
+  });
+  preload("/images/barber/hero-1600.webp", {
+    as: "image",
+    imageSrcSet:
+      "/images/barber/hero-800.webp 800w, /images/barber/hero-1600.webp 1600w",
+    imageSizes: "100vw",
+    type: "image/webp",
+    fetchPriority: "high",
+  });
 
   return (
     <div className="barber-page min-h-svh bg-[#0b0b0c] text-[#f4efe6] selection:bg-[#f59e0b] selection:text-[#0b0b0c]">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(businessSchema).replaceAll("<", "\\u003c"),
+        }}
+      />
       <PublicHeader
         name={name}
         logoUrl={logo}
@@ -126,7 +224,7 @@ export default async function Home() {
         phone={settings?.phone}
       />
 
-      <main>
+      <main id="contenido">
         {/* Hero */}
         <section className="relative isolate overflow-hidden border-b border-white/10">
           <picture>
@@ -197,7 +295,7 @@ export default async function Home() {
               ) : null}
             </div>
 
-            <dl className="mt-12 grid max-w-2xl grid-cols-3 gap-4 border-t border-white/15 pt-5 text-xs uppercase tracking-[0.18em] text-[#e7e1d6]/60 sm:gap-8 sm:text-sm">
+            <dl className="mt-12 grid max-w-2xl grid-cols-3 gap-4 border-t border-white/15 pt-5 text-xs uppercase tracking-[0.18em] text-[#e7e1d6]/70 sm:gap-8 sm:text-sm">
               {[
                 ["01", "Tradición"],
                 ["02", "Precisión"],
@@ -254,7 +352,7 @@ export default async function Home() {
                       <span className="barber-display text-3xl leading-none text-[#f59e0b]/70">
                         {String(index + 1).padStart(2, "0")}
                       </span>
-                      <span className="rounded-full border border-white/10 px-3 py-1 text-xs font-medium text-[#e7e1d6]/60">
+                      <span className="rounded-full border border-white/10 px-3 py-1 text-xs font-medium text-[#e7e1d6]/70">
                         {service.durationMinutes} min
                       </span>
                     </div>
@@ -360,32 +458,47 @@ export default async function Home() {
                 El equipo
               </h2>
               <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {staff.map((member, index) => {
-                  const photo =
-                    safeExternalUrl(member.photoUrl) ??
-                    staffFallbackImages[index % staffFallbackImages.length];
+                {staff.map((member) => {
+                  const photo = safeExternalUrl(member.photoUrl);
+                  const initials = `${member.firstName.charAt(0)}${member.lastName.charAt(0)}`.toUpperCase();
                   return (
                     <li
                       key={member.id}
-                      className="overflow-hidden rounded-2xl border border-white/10 bg-[#171717]"
+                      className="flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#171717]"
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={photo}
-                        alt={`${member.firstName} ${member.lastName}`}
-                        width={1000}
-                        height={667}
-                        loading="lazy"
-                        decoding="async"
-                        className="h-64 w-full object-cover object-center opacity-90 transition-transform duration-500 hover:scale-[1.03]"
-                      />
-                      <div className="flex flex-col gap-1 p-5">
+                      {photo ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={photo}
+                          alt={`${member.firstName} ${member.lastName}`}
+                          width={1000}
+                          height={667}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-56 w-full object-cover object-center opacity-90 transition-transform duration-500 hover:scale-[1.03]"
+                        />
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          className="flex h-40 items-center justify-center border-b border-white/10 bg-[radial-gradient(circle_at_30%_20%,#2b2418,#141414_68%)]"
+                        >
+                          <span className="barber-display text-7xl leading-none text-[#f59e0b]/85">
+                            {initials}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex flex-1 flex-col gap-2 p-5">
                         <h3 className="barber-display text-3xl leading-none text-[#f8f3ea]">
                           {member.firstName} {member.lastName}
                         </h3>
-                        <p className="text-sm text-[#f59e0b]">
+                        <p className="text-sm font-medium text-[#f59e0b]">
                           {member.specialty || "Barbero"}
                         </p>
+                        {member.bio ? (
+                          <p className="text-sm leading-relaxed text-[#e7e1d6]/65">
+                            {member.bio}
+                          </p>
+                        ) : null}
                       </div>
                     </li>
                   );
@@ -511,7 +624,7 @@ export default async function Home() {
                             <dt className="font-medium text-[#e7e1d6]">
                               {DAY_NAMES[day]}
                             </dt>
-                            <dd className="text-right text-[#e7e1d6]/55">
+                            <dd className="text-right text-[#e7e1d6]/65">
                               {ranges.length === 0
                                 ? "Cerrado"
                                 : ranges
@@ -535,7 +648,7 @@ export default async function Home() {
                       {address ? (
                         <p className="leading-relaxed">{address}</p>
                       ) : (
-                        <p className="text-[#e7e1d6]/50">
+                        <p className="text-[#e7e1d6]/65">
                           Dirección no configurada.
                         </p>
                       )}
