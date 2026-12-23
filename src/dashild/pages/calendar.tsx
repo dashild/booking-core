@@ -13,6 +13,7 @@ import {
 } from "../../domain/calendar";
 import { BOOKING_CALENDARS } from "../../domain/calendar-events";
 import { readLabels } from "../../domain/settings";
+import { isDemoMode } from "../../lib/demo";
 import { prisma } from "../../lib/prisma";
 
 export const calendarPage = definePage({
@@ -34,7 +35,8 @@ export const calendarPage = definePage({
     });
     const timezone = settings?.timezone ?? "Europe/Madrid";
     const labels = readLabels(settings?.labels);
-    const view = parseCalendarView(searchParams.view);
+    const explicitView = typeof searchParams.view === "string" && searchParams.view.length > 0;
+    const view = !explicitView && isDemoMode() ? "week" : parseCalendarView(searchParams.view);
     const date = parseCalendarDate(searchParams.date, timezone);
     const access = await getCalendarAccess(user);
 

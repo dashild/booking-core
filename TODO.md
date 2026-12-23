@@ -12,7 +12,7 @@ Base actual: P0 + P1 + P2 implementados (diciembre 2026) · producción https://
 - [x] Rotar/separar API key de Resend y variables por contexto en Netlify — realizado por el usuario; `.env` local usa una clave de pruebas.
 - [x] Añadir registro DMARC en Cloudflare (`_dmarc.lidaka.xyz`, `v=DMARC1; p=none; rua=mailto:admin@lidaka.xyz`) — hecho por el usuario.
 - [x] Limpiar reservas/clientes de prueba de producción (eliminados 9 bookings y 9 clientes `Prueba Web *`; se conservan datos demo y reservas reales).
-- [x] Crear seed demo reproducible (negocio, servicios, personal, horarios, redes, dirección; `DEMO_SEED=true pnpm demo:seed`).
+- [x] Crear seed demo reproducible (negocio, servicios, personal, horarios, contacto/ubicación ficticios; `DEMO_SEED=true pnpm demo:seed`).
 - [x] Alinear la zona horaria del panel/filtros con `BusinessSettings.timezone` (el dashboard crea el runtime y pasa el timezone del negocio en cada petición).
 - [x] Alertar al negocio de notificaciones fallidas tras 5 intentos (aviso al email de `BusinessSettings`).
 
@@ -51,12 +51,13 @@ Base actual: P0 + P1 + P2 implementados (diciembre 2026) · producción https://
 - [x] Personal con rol de acceso al panel (incluido Administrador) y propietario como ficha de `Staff`; «Mi cuenta» funcional.
 - [x] Migración `20261223090000_panel_roles_media` con backfill de `panelRole` y fichas de `Staff` para usuarios del panel.
 - [x] Dashild `0.1.0-alpha.21`: usados los campos nativos `color` (color de calendario en Personal/Servicios con paletas y swatch en tablas), `url` (logo del negocio/panel, fotos e imágenes con subida `/media` o URL), `time` (hora en reprogramar reserva) y `currency` (selector ISO 4217 en Configuración); validación normalizada en servidor/cliente.
+- [x] Dashild `0.1.0-alpha.22`: botón de tema del header convertido en dropdown con Sistema/Claro/Oscuro (opción activa marcada, envío de `mode` a `toggleTheme`); probado en E2E.
 - [x] Configuración → Panel: selector visual de modo de tema y color de acento (paletas Dashild), subida de logo propio que sustituye `BrandMark` en el sidebar y selector de 10 tipografías Google Fonts locales (`Inter`, `Roboto`, `Open Sans`, `Lato`, `Montserrat`, `Poppins`, `Raleway`, `Nunito`, `Oswald`, `Playfair Display`) aplicadas al panel; persistido en `BusinessSettings.appearance.panel`.
 - [x] Actualizado a Dashild `0.1.0-alpha.20` y adoptadas las APIs nativas: `panel.home` (subtitle false, cards sin modelo), `panel.navigation` (Dashboard en Panel y orden de grupos/recursos/páginas), `ColumnDefinition.labels`/`tone` semánticos en badges, y campos comunes `locale`/`timezone`/`country`/`phone` en Configuración y en teléfonos de Clientes/Personal. Eliminados los overrides `admin-page.tsx` y `panel-shell.tsx`; `Mi cuenta` usa ruta estática con `AdminShell` y los filtros traducidos se aplican decorando `runtime.filterOptions`.
 
 ## P2 — Demo y contenido
 
-- [x] Seed urban barber coherente: Norte Barbería con textos, servicios, equipo, precios, horarios, dirección, teléfono, WhatsApp, email y redes demo.
+- [x] Seed urban barber coherente: Norte Barbería con textos, servicios, equipo, precios, horarios, dirección y contacto ficticios no contactables (`Calle de la Demostración 0, Ciudad Demo`, `.test`, teléfono/WhatsApp vacíos, sin redes).
 - [x] Revisar fotos de Unsplash y documentar fuentes/licencias en `docs/demo-assets.md` y `/creditos`; el equipo usa monogramas si no hay foto propia.
 - [x] Añadir créditos de fuentes OFL (Bebas Neue/Manrope) y fotografías en `/creditos` y footer.
 - [x] Favicon, iconos 192/512/maskable, manifest PWA, `robots.txt`, `sitemap.xml`, Open Graph/Twitter image, JSON-LD `HairSalon` y preload de hero/fuentes.
@@ -81,6 +82,8 @@ Base actual: P0 + P1 + P2 implementados (diciembre 2026) · producción https://
 - [ ] Demo pública limpia con credenciales de demo y sin datos de pruebas.
   - [x] Código de modo demo: `DEMO_MODE`, cuenta admin compartida en `/login`, `pnpm demo:reset`, Scheduled Function `demo-reset` cada 6 h (configurable a 12 h), supresión de correos reales y protección de la cuenta demo.
   - [x] Activado en producción el 2026-12-23: rama Neon `demo` creada desde `production` (la rama `production` conserva los datos originales como respaldo), Netlify apuntando a la rama `demo`, `DEMO_MODE=true`, cuenta pública `demo@nortebarberia.test` en `/login`, primer reset ejecutado y Scheduled Function `demo-reset` activa cada 6 h (`0 */6 * * *`).
+  - [x] Mejoras de demo: aviso persistente con próximo reinicio, calendario semanal por defecto, agenda relativa representativa (6 estados, 3 barberos, 6 servicios), ficha `Administrador Demo` inactiva fuera de filtros/estadísticas, contacto y ubicación ficticios no contactables, `noindex`/`robots.txt`/`sitemap` vacío, `X-Robots-Tag` y badge Netlify ocultada.
+  - [x] Seguridad de demo: aislamiento obligatorio por `DEMO_ALLOWED_DB_HOSTS`, bloqueo de endpoints auth sensibles, protección de la cuenta demo y de creación de owners, rate limiting extra por IP en escrituras/subidas, reset atómico que invalida sesiones activas y no expuesto como ruta pública; E2E de demo (`demo-mode.spec.ts`) en verde.
 - [ ] Revisar requisitos y categoría vigentes de Envato.
 - [ ] Revisar licencias de fotos, fuentes, dependencias y ausencia de secretos.
 - [ ] Descripción, capturas, vídeo y política de soporte/versiones.
@@ -103,6 +106,7 @@ Issues abiertos reportados:
 - [#20](https://github.com/dashild/dashild/issues/20) accesibilidad del shell (landmarks del sidebar y `h1` en login del scaffold) — abierto el 2026-12-22.
 - [#21](https://github.com/dashild/dashild/issues/21) campos comunes nativos (idiomas, zonas horarias, países, ciudades y prefijos telefónicos) — abierto el 2026-12-23.
 - [#22](https://github.com/dashild/dashild/issues/22) personalizar dashboard/sidebar sin copiar `AdminPage`/`AdminShell` y etiquetas de badge — abierto el 2026-12-23.
+- [#24](https://github.com/dashild/dashild/issues/24) botón de tema del header como dropdown con las 3 opciones — resuelto en `0.1.0-alpha.22`.
 
 Resueltos en Dashild `0.1.0-alpha.19` (2026-12-19):
 

@@ -22,7 +22,12 @@ import {
   labelsSchema,
   parseTimeInput,
 } from "../../domain/settings";
+import { assertDemoDatabaseIsolation, isDemoMode } from "../../lib/demo";
 import { prisma } from "../../lib/prisma";
+import {
+  DEMO_PANEL_WRITE_BUDGET,
+  isDemoRateLimited,
+} from "../../lib/rate-limit";
 import { getCurrentUser } from "../../lib/session";
 import { PANEL_THEME_COOKIE } from "../panel-request";
 
@@ -42,6 +47,19 @@ function back(tab: string, error?: string): never {
   redirect(`${SETTINGS_PATH}?${query.toString()}`);
 }
 
+async function guardDemoWrite(tab: string): Promise<void> {
+  if (!isDemoMode()) return;
+  assertDemoDatabaseIsolation();
+  const limited = await isDemoRateLimited(
+    DEMO_PANEL_WRITE_BUDGET.scope,
+    DEMO_PANEL_WRITE_BUDGET.limit,
+    DEMO_PANEL_WRITE_BUDGET.windowMs,
+  );
+  if (limited) {
+    back(tab, "La demo pública limita los cambios por IP. Inténtalo de nuevo en unos minutos.");
+  }
+}
+
 async function saveSettings(data: Prisma.BusinessSettingsUncheckedUpdateInput) {
   await prisma.businessSettings.upsert({
     where: { id: 1 },
@@ -58,6 +76,7 @@ async function saveSettings(data: Prisma.BusinessSettingsUncheckedUpdateInput) {
 
 export async function updateGeneralSettings(formData: FormData): Promise<void> {
   await requireOwner();
+  await guardDemoWrite("general");
   const parsed = generalSettingsSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
     back("general", parsed.error.issues[0]?.message ?? "Revisa los datos generales.");
@@ -68,6 +87,7 @@ export async function updateGeneralSettings(formData: FormData): Promise<void> {
 
 export async function updateLabels(formData: FormData): Promise<void> {
   await requireOwner();
+  await guardDemoWrite("labels");
   const parsed = labelsSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
     back("labels", parsed.error.issues[0]?.message ?? "Revisa las etiquetas.");
@@ -78,6 +98,7 @@ export async function updateLabels(formData: FormData): Promise<void> {
 
 export async function updateBookingSettings(formData: FormData): Promise<void> {
   await requireOwner();
+  await guardDemoWrite("booking");
   const parsed = bookingSettingsSchema.safeParse({
     onlineBooking: checkboxValue(formData, "onlineBooking"),
     allowGuests: checkboxValue(formData, "allowGuests"),
@@ -107,6 +128,7 @@ export async function updateBookingSettings(formData: FormData): Promise<void> {
 
 export async function addBusinessHour(formData: FormData): Promise<void> {
   await requireOwner();
+  await guardDemoWrite("hours");
   const dayOfWeek = Number(formData.get("dayOfWeek"));
   const opensMinute = parseTimeInput(formData.get("opensMinute"), false);
   const closesMinute = parseTimeInput(formData.get("closesMinute"), true);
@@ -127,6 +149,7 @@ export async function addBusinessHour(formData: FormData): Promise<void> {
 
 export async function deleteBusinessHour(formData: FormData): Promise<void> {
   await requireOwner();
+  await guardDemoWrite("hours");
   const id = formData.get("id");
   if (typeof id !== "string" || !id) back("hours", "Franja no válida.");
   await prisma.businessHour.deleteMany({ where: { id } });
@@ -143,6 +166,7 @@ const panelAppearanceInputSchema = z.object({
 
 export async function updatePanelSettings(formData: FormData): Promise<void> {
   await requireOwner();
+  await guardDemoWrite("panel");
   const parsed = panelAppearanceInputSchema.safeParse({
     themeMode: formData.get("themeMode") ?? "",
     themePrimary: formData.get("themePrimary") ?? "",

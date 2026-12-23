@@ -108,3 +108,49 @@ test("Panel: tema, logo y tipografía se guardan y se aplican", async ({ page })
   await expect(page.getByRole("radio", { name: "Esmeralda", exact: true })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Inter", exact: true })).toBeChecked();
 });
+
+test("Header: el tema es un dropdown con Sistema, Claro y Oscuro", async ({ page, context }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  const trigger = page.getByRole("button", { name: /^Cambiar tema: / });
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+  await trigger.click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toContainText("Tema");
+  await expect(page.getByRole("menuitem", { name: "Sistema" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Claro" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Oscuro" })).toBeVisible();
+
+  await page.getByRole("menuitem", { name: "Claro", exact: true }).click();
+  await expect
+    .poll(async () => (await context.cookies()).find((cookie) => cookie.name === "dashild_theme")?.value)
+    .toBe("light");
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.classList.contains("dark")))
+    .toBe(false);
+  await expect(page.getByRole("button", { name: "Cambiar tema: Claro" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Cambiar tema: Claro" }).click();
+  await expect(page.getByRole("menuitem", { name: "Claro", exact: true })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await page.getByRole("menuitem", { name: "Oscuro", exact: true }).click();
+  await expect
+    .poll(async () => (await context.cookies()).find((cookie) => cookie.name === "dashild_theme")?.value)
+    .toBe("dark");
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.classList.contains("dark")))
+    .toBe(true);
+  await expect(page.getByRole("button", { name: "Cambiar tema: Oscuro" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Cambiar tema: Oscuro" }).click();
+  await page.getByRole("menuitem", { name: "Sistema", exact: true }).click();
+  await expect
+    .poll(async () => (await context.cookies()).find((cookie) => cookie.name === "dashild_theme")?.value)
+    .toBe("system");
+  await expect(page.getByRole("button", { name: "Cambiar tema: Sistema" })).toBeVisible();
+});

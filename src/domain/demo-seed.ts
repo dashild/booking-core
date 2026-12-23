@@ -18,25 +18,22 @@ const demoStaffIds = ["demo-staff-1", "demo-staff-2", "demo-staff-3"] as const;
 
 const settingsData = {
   name: "Norte Barbería",
-  legalName: "Norte Barbería S.L.",
+  legalName: "Norte Barbería Demo S.L.",
   taxId: "B00000000",
   businessType: "barbershop",
   shortDescription:
-    "Cortes de precisión y arreglo de barba en el centro de Madrid. Reserva online sin esperas.",
+    "Cortes de precisión y arreglo de barba en una barbería ficticia de demostración. Reserva online sin esperas.",
   longDescription:
-    "Norte Barbería es un taller de barbería urbana donde el corte clásico se encuentra con las técnicas de hoy. Trabajamos con cita previa, sin prisas y con producto profesional para que salgas con el estilo intacto. Cortes, degradados, barba y afeitado a navaja en un espacio de luz cálida, cuero y acero.",
-  phone: "+34910000001",
-  whatsapp: "+34910000001",
+    "Norte Barbería es un taller de barbería urbana de demostración donde el corte clásico se encuentra con las técnicas de hoy. Todos los datos de contacto, ubicación y redes son ficticios y no corresponden a un negocio real.",
+  phone: "",
+  whatsapp: "",
   email: "hola@nortebarberia.test",
-  address: "Calle del Pez 18",
-  postalCode: "28004",
-  city: "Madrid",
-  province: "Madrid",
+  address: "Calle de la Demostración 0",
+  postalCode: "00000",
+  city: "Ciudad Demo",
+  province: "Provincia Demo",
   country: "ES",
-  social: {
-    instagram: "https://www.instagram.com/norte.barberia",
-    tiktok: "https://www.tiktok.com/@norte.barberia",
-  },
+  social: {},
   timezone: DEMO_TIMEZONE,
   locale: "es-ES",
   currency: "EUR",
@@ -55,7 +52,7 @@ const settingsData = {
   maxLeadDays: 30,
   gapMinutes: 0,
   confirmationMessage:
-    "¡Hecho! Tu cita queda registrada en Norte Barbería. Te esperamos en Calle del Pez 18.",
+    "¡Hecho! Tu cita queda registrada en Norte Barbería (demo). Te esperamos en la dirección ficticia de la demo.",
   labels: {
     staffPlural: "Barberos",
     staffSingular: "Barbero",
@@ -189,7 +186,7 @@ export async function seedDemoData(tx: Prisma.TransactionClient): Promise<void> 
       specialty: "Barbero senior · fades y barba",
       bio: "12 años cortando en Madrid. Precisión milimétrica y conversación justa.",
       color: "#D97706",
-      phone: "+34600000001",
+      phone: null,
       email: "alvaro@nortebarberia.test",
       slugs: [...demoServiceSlugs],
     },
@@ -200,7 +197,7 @@ export async function seedDemoData(tx: Prisma.TransactionClient): Promise<void> 
       specialty: "Barbera · cortes texturizados",
       bio: "Especialista en tijera, rizos y cortes con movimiento. Te escucha antes de cortar.",
       color: "#0F766E",
-      phone: "+34600000002",
+      phone: null,
       email: "nerea@nortebarberia.test",
       slugs: ["corte-de-cabello", "degradado-fade", "arreglo-de-barba", "corte-y-barba"],
     },
@@ -211,7 +208,7 @@ export async function seedDemoData(tx: Prisma.TransactionClient): Promise<void> 
       specialty: "Afeitado clásico y barba",
       bio: "Navaja, toalla caliente y paciencia. El ritual de siempre, bien hecho.",
       color: "#9A3412",
-      phone: "+34600000003",
+      phone: null,
       email: "ivan@nortebarberia.test",
       slugs: ["corte-de-cabello", "arreglo-de-barba", "corte-y-barba", "afeitado-clasico"],
     },
@@ -254,7 +251,7 @@ export async function seedDemoData(tx: Prisma.TransactionClient): Promise<void> 
   const customers: Array<{ id: string; firstName: string; lastName: string }> = [];
   for (const [index, [firstName, lastName]] of customerNames.entries()) {
     const id = `demo-customer-${index + 1}`;
-    const phone = `+346001${String(index + 1).padStart(5, "0")}`;
+    const phone = `+34${String(index + 1).padStart(9, "0")}`;
     const customer = await tx.customer.upsert({
       where: { id },
       update: {
@@ -324,14 +321,52 @@ export async function seedDemoData(tx: Prisma.TransactionClient): Promise<void> 
     },
   });
 
-  const servicePool = [...demoServiceSlugs];
+  const staffServices: Record<number, readonly string[]> = {
+    0: demoServiceSlugs,
+    1: ["corte-de-cabello", "degradado-fade", "arreglo-de-barba", "corte-y-barba"],
+    2: ["corte-de-cabello", "arreglo-de-barba", "corte-y-barba", "afeitado-clasico"],
+  };
+  const weekdaySlotPlans = [
+    [10 * 60, 12 * 60 + 15, 17 * 60 + 30],
+    [10 * 60 + 30, 12 * 60, 18 * 60],
+    [11 * 60, 13 * 60, 18 * 60 + 30],
+    [10 * 60 + 15, 12 * 60 + 45, 19 * 60],
+    [10 * 60 + 45, 13 * 60, 17 * 60 + 45],
+  ];
+  const saturdaySlotPlans = [
+    [10 * 60, 11 * 60, 12 * 60 + 30],
+    [10 * 60 + 30, 11 * 60 + 30, 13 * 60],
+    [11 * 60, 12 * 60, 13 * 60],
+    [10 * 60 + 15, 11 * 60 + 15, 12 * 60 + 45],
+    [10 * 60 + 45, 11 * 60 + 45, 13 * 60],
+  ];
+  const pastSlotPlans = [
+    [10 * 60, 10 * 60 + 30],
+    [11 * 60, 11 * 60 + 30],
+    [12 * 60, 12 * 60 + 30],
+    [17 * 60, 17 * 60 + 30],
+  ];
+  const saturdayPastPlans = [
+    [10 * 60, 10 * 60 + 30],
+    [11 * 60, 11 * 60 + 30],
+    [12 * 60, 12 * 60 + 30],
+  ];
+  const futureTimesFor = (dayIndex: number, date: string): number[] => {
+    const dayOfWeek = Temporal.PlainDate.from(date).dayOfWeek % 7;
+    const plans = dayOfWeek === 6 ? saturdaySlotPlans : weekdaySlotPlans;
+    return plans[dayIndex % plans.length];
+  };
+  const pastTimesFor = (dayIndex: number, date: string): number[] => {
+    const dayOfWeek = Temporal.PlainDate.from(date).dayOfWeek % 7;
+    const plans = dayOfWeek === 6 ? saturdayPastPlans : pastSlotPlans;
+    return plans[dayIndex % plans.length];
+  };
   const staffPool = [...demoStaffIds];
   let bookingNumber = 1;
   const createDemoBooking = async (options: {
     date: string;
-    hour: number;
-    minute: number;
-    status: "pending" | "confirmed" | "completed" | "cancelled" | "no_show";
+    minuteOfDay: number;
+    status: "pending" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show";
     source: "manual" | "online" | "phone" | "whatsapp" | "walk_in";
     staffIndex: number;
     serviceSlug: string;
@@ -341,7 +376,7 @@ export async function seedDemoData(tx: Prisma.TransactionClient): Promise<void> 
     const service = services.get(options.serviceSlug)!;
     const startsAt = localTimeToInstant(
       options.date,
-      options.hour * 60 + options.minute,
+      options.minuteOfDay,
       timezone,
     );
     const endsAt = new Date(startsAt.getTime() + service.durationMinutes * 60_000);
@@ -385,18 +420,26 @@ export async function seedDemoData(tx: Prisma.TransactionClient): Promise<void> 
   };
 
   for (const [dayIndex, day] of pastDays.entries()) {
-    const dayOfWeek = Temporal.PlainDate.from(day).dayOfWeek % 7;
-    const hour = dayOfWeek === 6 ? 11 : 17;
+    const times = pastTimesFor(dayIndex, day);
     for (let slot = 0; slot < 2; slot += 1) {
-      const status = slot === 0 ? "completed" : dayIndex === 1 ? "cancelled" : "no_show";
+      const status =
+        slot === 0
+          ? "completed"
+          : dayIndex === 2
+            ? "cancelled"
+            : dayIndex === 3
+              ? "no_show"
+              : "completed";
+      const staffIndex = (dayIndex + slot) % 3;
+      const servicesForStaff = staffServices[staffIndex];
       await createDemoBooking({
         date: day,
-        hour,
-        minute: slot * 30,
+        minuteOfDay: times[slot] ?? times[0] + slot * 30,
         status,
-        source: slot === 0 ? "online" : "phone",
-        staffIndex: (dayIndex + slot) % 3,
-        serviceSlug: servicePool[(dayIndex + slot) % servicePool.length],
+        source: slot === 0 ? "online" : dayIndex % 2 === 0 ? "phone" : "whatsapp",
+        staffIndex,
+        serviceSlug:
+          servicesForStaff[(dayIndex + slot) % servicesForStaff.length],
         customerIndex: (dayIndex * 2 + slot) % customers.length,
         notes:
           slot === 0 && dayIndex === 0
@@ -406,17 +449,37 @@ export async function seedDemoData(tx: Prisma.TransactionClient): Promise<void> 
     }
   }
   for (const [dayIndex, day] of futureDays.entries()) {
-    for (let slot = 0; slot < 2; slot += 1) {
-      const status = (dayIndex + slot) % 2 === 0 ? "confirmed" : "pending";
+    const times = futureTimesFor(dayIndex, day);
+    for (let slot = 0; slot < 3; slot += 1) {
+      const status =
+        slot === 0
+          ? "confirmed"
+          : slot === 1
+            ? "pending"
+            : dayIndex === 0
+              ? "in_progress"
+              : dayIndex % 2 === 0
+                ? "confirmed"
+                : "pending";
+      const staffIndex = (dayIndex + slot) % 3;
+      const servicesForStaff = staffServices[staffIndex];
       await createDemoBooking({
         date: day,
-        hour: 11,
-        minute: slot * 30,
+        minuteOfDay: times[slot] ?? times[0] + slot * 45,
         status,
         source:
-          slot === 0 ? "online" : dayIndex % 2 === 0 ? "whatsapp" : "phone",
-        staffIndex: (dayIndex + slot) % 3,
-        serviceSlug: servicePool[(dayIndex * 2 + slot) % servicePool.length],
+          slot === 0
+            ? "online"
+            : slot === 1
+              ? dayIndex % 2 === 0
+                ? "whatsapp"
+                : "phone"
+              : dayIndex % 2 === 0
+                ? "walk_in"
+                : "manual",
+        staffIndex,
+        serviceSlug:
+          servicesForStaff[(dayIndex * 2 + slot) % servicesForStaff.length],
         customerIndex: (dayIndex * 3 + slot + 5) % customers.length,
         notes:
           dayIndex === 0 && slot === 0

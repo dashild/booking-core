@@ -17,6 +17,8 @@ import type {
 
 import { panel } from "./panel";
 import { runtime } from "./runtime";
+import { assertDemoDatabaseIsolation, isDemoMode } from "../lib/demo";
+import { DEMO_PANEL_WRITE_BUDGET, isDemoRateLimited } from "../lib/rate-limit";
 import { safeRedirectPath } from "../lib/safe-redirect";
 
 /**
@@ -28,11 +30,34 @@ import { safeRedirectPath } from "../lib/safe-redirect";
 
 const THEME_COOKIE = "dashild_theme";
 
+const DEMO_WRITE_LIMIT_MESSAGE =
+  "La demo pública limita los cambios por IP. Inténtalo de nuevo en unos minutos.";
+
+function assertDemoRuntime() {
+  if (isDemoMode()) assertDemoDatabaseIsolation();
+}
+
+async function demoPanelWriteLimited(): Promise<boolean> {
+  if (!isDemoMode()) return false;
+  return isDemoRateLimited(
+    DEMO_PANEL_WRITE_BUDGET.scope,
+    DEMO_PANEL_WRITE_BUDGET.limit,
+    DEMO_PANEL_WRITE_BUDGET.windowMs,
+  );
+}
+
 export async function toggleTheme(formData: FormData): Promise<void> {
   const store = await cookies();
   const current = store.get(THEME_COOKIE)?.value;
+  const requested = formData.get("mode");
   const next =
-    current === "dark" ? "system" : current === "system" ? "light" : "dark";
+    requested === "light" || requested === "dark" || requested === "system"
+      ? requested
+      : current === "dark"
+        ? "system"
+        : current === "system"
+          ? "light"
+          : "dark";
 
   store.set(THEME_COOKIE, next, {
     httpOnly: false,
@@ -59,6 +84,10 @@ export async function saveResource(input: {
   if (!user) {
     return { ok: false, message: translate(panel.locale, "error.session") };
   }
+  assertDemoRuntime();
+  if (await demoPanelWriteLimited()) {
+    return { ok: false, message: DEMO_WRITE_LIMIT_MESSAGE };
+  }
 
   const parsed = z.object({
     slug: z.enum(panel.resources.map((resource) => resource.navigation.slug)),
@@ -83,6 +112,10 @@ export async function deleteResource(input: {
   if (!user) {
     return { ok: false, message: translate(panel.locale, "error.session") };
   }
+  assertDemoRuntime();
+  if (await demoPanelWriteLimited()) {
+    return { ok: false, message: DEMO_WRITE_LIMIT_MESSAGE };
+  }
 
   const result = await runtime.remove(input, user);
   if (!result.ok) return result;
@@ -98,6 +131,10 @@ export async function runResourceAction(
   if (!user) {
     return { ok: false, message: translate(panel.locale, "error.session") };
   }
+  assertDemoRuntime();
+  if (await demoPanelWriteLimited()) {
+    return { ok: false, message: DEMO_WRITE_LIMIT_MESSAGE };
+  }
 
   return runtime.runAction(input, user);
 }
@@ -108,6 +145,10 @@ export async function runRelationAction(
   const user = await panel.auth.getCurrentUser();
   if (!user) {
     return { ok: false, message: translate(panel.locale, "error.session") };
+  }
+  assertDemoRuntime();
+  if (await demoPanelWriteLimited()) {
+    return { ok: false, message: DEMO_WRITE_LIMIT_MESSAGE };
   }
 
   const result = await runtime.relationAction(input, user);

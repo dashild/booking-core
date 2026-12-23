@@ -1,6 +1,6 @@
 # Booking Core — Norte Barbería
 
-Plantilla de reservas para un negocio único construida con **Next.js 16, Prisma 7, Better Auth, Dashild `0.1.0-alpha.21` y PostgreSQL**. Incluye una web pública de barbería urbana, reserva online para invitados o clientes, área privada de cliente y panel de administración.
+Plantilla de reservas para un negocio único construida con **Next.js 16, Prisma 7, Better Auth, Dashild `0.1.0-alpha.22` y PostgreSQL**. Incluye una web pública de barbería urbana, reserva online para invitados o clientes, área privada de cliente y panel de administración.
 
 ## Funcionalidades
 
@@ -18,10 +18,11 @@ Plantilla de reservas para un negocio único construida con **Next.js 16, Prisma
   - campos comunes nativos de Dashild en Configuración (idioma, zona horaria, país, moneda y teléfonos con prefijo) y teléfonos de Clientes/Personal;
   - campos nativos `color` (selector de color del calendario en Personal/Servicios con paleta), `url` (logo, fotos e imágenes con subida local o URL) y `time` (reprogramación de reservas);
   - **Configuración → Panel**: modo de tema (sistema/claro/oscuro), color de acento de Dashild, logo propio que sustituye el icono de Dashild y 10 tipografías populares de Google Fonts servidas en local.
+  - **Menú de tema en el header**: dropdown con Sistema, Claro y Oscuro (opción activa marcada) que aplica el modo al instante sin alternar por clic.
 - **Correo transaccional**: Resend con plantillas HTML/texto para verificación, recuperación, invitación, confirmación, modificación, cancelación y recordatorio; cola `BookingNotification` con reintentos y alerta al negocio tras 5 fallos.
 - **Auditoría**: `BookingEvent` registra creación, confirmación, reprogramación y cancelación con actor y motivo.
 - **Cron**: función programada de Netlify cada 5 minutos para recordatorios (~30 min antes) y reintentos.
-- **Modo demo** (`DEMO_MODE=true`): cuenta administradora pública en `/login`, `pnpm demo:reset` y función programada `demo-reset` cada 6 horas que reinicia la demo; correos reales suprimidos. No usar sobre una base con datos reales.
+- **Modo demo** (`DEMO_MODE=true`): cuenta administradora pública en `/login`, aviso persistente con próximo reinicio, calendario semanal por defecto, agenda y contacto ficticios no contactables, `noindex`, límites de escritura por IP, `pnpm demo:reset` y función programada `demo-reset` cada 6 horas; correos reales suprimidos y base aislada obligatoria mediante `DEMO_ALLOWED_DB_HOSTS`. No usar sobre una base con datos reales.
 
 ## Desarrollo local
 

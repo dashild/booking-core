@@ -4,14 +4,15 @@
 
 | Suite | Comando | Resultado |
 | --- | --- | --- |
-| Unitarias | `pnpm test:unit` | 23/23 |
-| Integración PostgreSQL | `source .env.spike && pnpm test:integration` | 6/6 |
-| E2E Chromium (18 pruebas) | `pnpm test:e2e` | 18/18 |
+| Unitarias | `pnpm test:unit` | 26/26 |
+| Integración PostgreSQL | `source .env.spike && pnpm test:integration` | 8/8 |
+| E2E Chromium (20 pruebas) | `pnpm test:e2e` | 20/20 |
+| E2E modo demo (2 pruebas) | `DEMO_MODE=true` + `E2E_DEMO_MODE=true pnpm test:e2e:demo` | 2/2 |
 | Cross-browser Firefox | `pnpm test:e2e:cross-browser -- --project=firefox` | 1/1 |
-| Build de producción | `pnpm build` | correcto |
+| Build de producción (estándar y demo) | `pnpm build` | correcto |
 | Dashild | `pnpm dashild doctor` | 5 recursos, 0 avisos |
 
-Las pruebas de integración cubren carreras de reserva con GiST, propiedad de reservas, reprogramación y cancelación, vinculación de cuentas, invitaciones, reprogramación desde el panel, notificaciones (deduplicación, reintentos, aviso al negocio, reenvío manual) y recordatorios.
+Las pruebas de integración cubren carreras de reserva con GiST, propiedad de reservas, reprogramación y cancelación, vinculación de cuentas, invitaciones, reprogramación desde el panel, notificaciones (deduplicación, reintentos, aviso al negocio, reenvío manual), recordatorios, rate limiting por IP y el reset demo atómico sobre una base temporal (aislamiento por host, datos relativos representativos e invalidación de sesiones activas).
 
 WebKit no arranca en el host local Arch Linux porque el binario de Playwright para Ubuntu requiere `libicu74`, `libxml2` y `libjxl` con ABI de Ubuntu. El workflow `.github/workflows/ci.yml` instala Chromium, Firefox y WebKit con `--with-deps` en `ubuntu-latest` y ejecuta `pnpm test:e2e:cross-browser` para cubrir Safari/WebKit en CI.
 
@@ -42,6 +43,7 @@ Medidas aplicadas: hero con `srcset` WebP y `fetchPriority="high"`, preload del 
 - Cabeceras de producción verificadas con `curl -I`: CSP, HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y `Permissions-Policy`.
 - Matriz de autorización cubierta en `tests/unit/policies.test.ts`; `customer` recibe 404 en `/dashboard`.
 - Límites de intentos adicionales para login, recuperación, verificación y restablecimiento en Better Auth, además de los límites por IP en PostgreSQL para reserva/registro/invitación/reprogramación.
+- Modo demo: aislamiento fail-closed por `DEMO_ALLOWED_DB_HOSTS`, bloqueo de endpoints auth sensibles y de ascensos a owner, ficha del administrador demo inactiva, correos reales suprimidos, rate limiting adicional en escrituras/subidas, `noindex`/`robots.txt` sin indexación y reset solo ejecutable por la Scheduled Function (sin ruta pública). Cubierto por tests unitarios, de integración y E2E de demo.
 
 ## Scheduled Function en producción
 

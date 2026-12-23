@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 
 import { hashPassword } from "better-auth/crypto";
 
-import { requireDemoAdminCredentials } from "../lib/demo";
+import {
+  assertDemoDatabaseIsolation,
+  requireDemoAdminCredentials,
+} from "../lib/demo";
 import { prisma } from "../lib/prisma";
 import { seedDemoData } from "./demo-seed";
 
@@ -46,6 +49,7 @@ export interface DemoResetResult {
  */
 export async function resetDemoData(): Promise<DemoResetResult> {
   const credentials = requireDemoAdminCredentials();
+  assertDemoDatabaseIsolation();
   const startedAt = Date.now();
   const passwordHash = await hashPassword(credentials.password);
 
@@ -77,7 +81,7 @@ export async function resetDemoData(): Promise<DemoResetResult> {
               email: credentials.email,
               specialty: "Administración",
               panelRole: "owner",
-              active: true,
+              active: false,
               publiclyBookable: false,
               displayOrder: 0,
             },

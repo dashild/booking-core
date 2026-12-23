@@ -1,6 +1,11 @@
 "use server";
 
+import { assertDemoDatabaseIsolation, isDemoMode } from "../../lib/demo";
 import { prisma } from "../../lib/prisma";
+import {
+  DEMO_UPLOAD_BUDGET,
+  isDemoRateLimited,
+} from "../../lib/rate-limit";
 import { getCurrentUser } from "../../lib/session";
 
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -35,10 +40,29 @@ function looksLikeImage(bytes: Uint8Array, mimeType: string): boolean {
 }
 
 export async function uploadMediaAsset(formData: FormData): Promise<UploadMediaResult> {
+  if (isDemoMode()) {
+    try {
+      assertDemoDatabaseIsolation();
+    } catch {
+      return { ok: false, message: "La demo no está disponible temporalmente." };
+    }
+  }
   const user = await getCurrentUser();
   if (!user) return { ok: false, message: "No autenticado." };
   if (user.role !== "owner") {
     return { ok: false, message: "Sin permiso para subir imágenes." };
+  }
+  if (
+    await isDemoRateLimited(
+      DEMO_UPLOAD_BUDGET.scope,
+      DEMO_UPLOAD_BUDGET.limit,
+      DEMO_UPLOAD_BUDGET.windowMs,
+    )
+  ) {
+    return {
+      ok: false,
+      message: "La demo limita las subidas por IP. Inténtalo de nuevo en unos minutos.",
+    };
   }
   const file = formData.get("file");
   if (!(file instanceof File)) {
@@ -68,7 +92,6 @@ export async function uploadMediaAsset(formData: FormData): Promise<UploadMediaR
     return { ok: true, url: `/media/${asset.id}` };
   } catch (error) {
     console.error("No se pudo guardar la imagen", {
-      userId: user.id,
       error: error instanceof Error ? error.message : String(error),
     });
     return { ok: false, message: "No se pudo guardar la imagen. Inténtalo de nuevo." };

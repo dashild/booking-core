@@ -51,6 +51,7 @@ La demo pública se activa con variables de entorno y una Scheduled Function de 
    - `DEMO_MODE=true`
    - `DEMO_ADMIN_EMAIL=demo@nortebarberia.test` (correo público de la cuenta demo; `.test` evita envíos reales)
    - `DEMO_ADMIN_PASSWORD=<contraseña pública de 12 a 128 caracteres>`
+   - `DEMO_ALLOWED_DB_HOSTS=<host pooled>,<host directo>` con los hosts de la rama Neon de demo (separados por coma). La app falla cerrada si falta o no coincide con el host de `DATABASE_URL`; nunca apuntes el modo demo a la base de un cliente.
    - `DATABASE_URL` / `DIRECT_URL` apuntando a la base de demo.
 4. Ejecuta una vez el reinicio inicial contra esa base (con la URL directa de Neon):
 
@@ -65,12 +66,17 @@ DIRECT_URL="$DEMO_DATABASE_URL" pnpm demo:reset
 ### Qué hace el modo demo
 
 - `/login` muestra el bloque **Acceso de demostración** con las credenciales públicas y el botón **Entrar en la demo**; el pie público enlaza a `/login`.
+- Todas las páginas muestran un **aviso persistente de demo pública** con datos ficticios, frecuencia de reinicio y próximo reinicio calculado con la programación real (`0 */6 * * *` en UTC, mostrado en hora de Madrid).
 - El logo, tema y tipografía de `Configuración → Panel` se guardan en la demo y vuelven a los valores iniciales en cada reinicio.
+- La demo arranca en **calendario semanal** por defecto (el resto de instalaciones mantiene la vista diaria). El seed relativo crea una agenda representativa con varios profesionales, servicios, horarios y todos los estados (pendiente, confirmada, en curso, completada, cancelada y ausencia); la ficha de **Administrador Demo** queda inactiva y no aparece en el filtro de profesionales ni en estadísticas de personal.
+- Los datos de contacto, ubicación, teléfono, WhatsApp y redes son **ficticios y no contactables** (`.test`, dirección `Calle de la Demostración 0, Ciudad Demo`, teléfono/WhatsApp vacíos, sin redes); no hay enlaces `tel:`, `wa.me`, Instagram ni TikTok de negocios reales.
 - Se suprimen todos los correos reales (`DEMO_MODE=true`): Resend no se llama y las acciones de invitación/notificación no envían mensajes a terceros.
-- La cuenta administradora de la demo no puede cambiar su correo, rol ni contraseña desde la interfaz ni por los endpoints de Better Auth; cualquier intento se rechaza. El resto de cambios de visitantes se revierte en el siguiente reinicio.
-- Si quieres cambiar la frecuencia a 12 horas, edita el `schedule` de `netlify/functions/demo-reset.mts` a `0 */12 * * *` y `DEMO_RESET_HOURS` en `src/lib/demo.ts` (la etiqueta visible se actualiza con esa constante).
-- El reinicio es atómico (`TRUNCATE ...` + seed dentro de una transacción) y tarda ~1–2 s en local. Si falla, los logs de la función muestran `demo-reset failed` y los datos anteriores permanecen.
-- En Netlify Free la función añade 4 invocaciones/día (o 2 con 12 h); no está expuesta como endpoint HTTP público.
+- La cuenta administradora de la demo no puede cambiar su correo, rol, estado activo ni contraseña desde la interfaz ni por los endpoints de Better Auth (`change-password`, `set-password`, `update-user`, `change-email`, `delete-user`, `reset-password`, `request-password-reset`, `send-verification-email`); cualquier intento se rechaza. Tampoco se pueden crear ni ascender administradores desde Personal. El resto de cambios de visitantes se revierte en el siguiente reinicio.
+- Los endpoints de escritura del panel, subidas de medios, ajustes y creación rápida tienen límites de tasa adicionales por IP en modo demo (60 escrituras / 10 min y 15 subidas / 10 min).
+- `robots.txt` bloquea todo el sitio, `sitemap.xml` queda vacío y las páginas llevan `X-Robots-Tag`/metadata `noindex, nofollow` solo con `DEMO_MODE=true`: la demo no se indexa como negocio real.
+- El reinicio y los endpoints de auth comprueban `DEMO_ALLOWED_DB_HOSTS` antes de tocar la base. El reinicio solo lo ejecuta la Scheduled Function `demo-reset` (no hay ruta pública `/api/demo/reset`); si falla, los logs muestran `demo-reset failed` y los datos anteriores permanecen.
+- Si quieres cambiar la frecuencia a 12 horas, edita el `schedule` de `netlify/functions/demo-reset.mts` a `0 */12 * * *` y `DEMO_RESET_HOURS`/`DEMO_RESET_SCHEDULE` en `src/domain/demo-schedule.ts` (la etiqueta visible se actualiza con esa constante).
+- El reinicio es atómico (`TRUNCATE ...` + seed dentro de una transacción), invalida sesiones activas y tarda ~2–6 s en Neon. En Netlify Free la función añade 4 invocaciones/día (o 2 con 12 h); no está expuesta como endpoint HTTP público.
 
 ### Antes de activar en producción
 

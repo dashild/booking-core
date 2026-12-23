@@ -131,3 +131,31 @@ test("cabeceras de seguridad y archivos SEO/PWA", async ({ request }) => {
     expect(response.status(), asset).toBe(200);
   }
 });
+
+test("no expone secretos ni configuración de infraestructura en respuestas públicas", async ({ request }) => {
+  const secretKeys = [
+    "DATABASE_URL",
+    "DIRECT_URL",
+    "BETTER_AUTH_SECRET",
+    "RESEND_API_KEY",
+    "OWNER_PASSWORD",
+    "NEON_DATABASE_URL",
+    "DEMO_ALLOWED_DB_HOSTS",
+  ];
+  const secretValues = secretKeys
+    .map((key) => process.env[key])
+    .filter((value): value is string => typeof value === "string" && value.length >= 8);
+  expect(secretValues.length).toBeGreaterThan(0);
+
+  for (const path of ["/", "/login", "/reservar", "/robots.txt", "/sitemap.xml", "/manifest.webmanifest"]) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(200);
+    const body = await response.text();
+    for (const key of secretKeys) {
+      expect(body, `${path} no debe mencionar ${key}`).not.toContain(`${key}=`);
+    }
+    for (const secret of secretValues) {
+      expect(body, `${path} no debe filtrar secretos`).not.toContain(secret);
+    }
+  }
+});

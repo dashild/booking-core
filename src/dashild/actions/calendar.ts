@@ -13,7 +13,12 @@ import {
 import type { CalendarEventDto } from "../../domain/calendar-events";
 import { normalizeOptionalEmail, normalizePhone } from "../../domain/phone";
 import { parseTimeInput } from "../../domain/settings";
+import { assertDemoDatabaseIsolation, isDemoMode } from "../../lib/demo";
 import { prisma } from "../../lib/prisma";
+import {
+  DEMO_PANEL_WRITE_BUDGET,
+  isDemoRateLimited,
+} from "../../lib/rate-limit";
 import { getCurrentUser } from "../../lib/session";
 
 const adminBookingSchema = z.object({
@@ -80,6 +85,20 @@ export async function createAdminBooking(formData: FormData): Promise<void> {
   }
 
   const rawDate = String(formData.get("date") ?? "");
+  if (isDemoMode()) {
+    assertDemoDatabaseIsolation();
+    const limited = await isDemoRateLimited(
+      DEMO_PANEL_WRITE_BUDGET.scope,
+      DEMO_PANEL_WRITE_BUDGET.limit,
+      DEMO_PANEL_WRITE_BUDGET.windowMs,
+    );
+    if (limited) {
+      back(
+        /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : "",
+        "La demo pública limita los cambios por IP. Inténtalo de nuevo en unos minutos.",
+      );
+    }
+  }
   const parsed = adminBookingSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
     back(/^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : "", "Revisa los datos de la reserva.");
@@ -141,6 +160,20 @@ export async function createCustomerQuick(
   if (!user) return { ok: false, message: "No autenticado." };
   if (!user.roles.some((role) => role === "owner" || role === "receptionist")) {
     return { ok: false, message: "Sin permiso para crear clientes." };
+  }
+  if (isDemoMode()) {
+    assertDemoDatabaseIsolation();
+    const limited = await isDemoRateLimited(
+      DEMO_PANEL_WRITE_BUDGET.scope,
+      DEMO_PANEL_WRITE_BUDGET.limit,
+      DEMO_PANEL_WRITE_BUDGET.windowMs,
+    );
+    if (limited) {
+      return {
+        ok: false,
+        message: "La demo pública limita los cambios por IP. Inténtalo de nuevo en unos minutos.",
+      };
+    }
   }
   const parsed = quickCustomerSchema.safeParse(input);
   if (!parsed.success) {
