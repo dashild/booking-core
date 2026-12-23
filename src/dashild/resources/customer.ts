@@ -7,6 +7,7 @@ export const customerResource = defineResource({
     label: "Clientes",
     slug: "customers",
     group: "Operaciones",
+    order: 10,
     icon: "users",
   },
   table: {
@@ -27,7 +28,7 @@ export const customerResource = defineResource({
         display: "emailVerified",
         cell: "customer-account-status",
       },
-      { field: "active", label: "Activo", cell: "state-badge" },
+      { field: "active", label: "Activo", format: "badge", labels: { true: "Activo", false: "Inactivo" }, tone: { true: "success", false: "neutral" } },
       { field: "createdAt", label: "Alta", sortable: true, format: "date" },
     ],
     filters: [{ field: "active", type: "boolean", label: "Activo" }],
@@ -96,9 +97,10 @@ export const customerResource = defineResource({
       },
       {
         field: "phone",
-        type: "text",
+        type: "phone",
         label: "Teléfono",
-        rules: { required: true, max: 32, pattern: "^\\+?[0-9 ]{6,32}$" },
+        defaultCountry: "ES",
+        rules: { required: true },
       },
       { field: "email", type: "email", label: "Correo electrónico" },
       {

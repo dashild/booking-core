@@ -1,0 +1,61 @@
+import type { Metadata } from "next";
+
+import { AdminShell } from "@dashild/admin";
+import { translate } from "@dashild/core";
+
+import { PanelAccountPage } from "../../../components/dashild/account-page";
+import { AppIconProvider } from "../../../dashild/icons";
+import { loadPanelNavigation } from "../../../dashild/navigation";
+import { panel } from "../../../dashild/panel";
+import { loadPanelRequest } from "../../../dashild/panel-request";
+import { policies } from "../../../dashild/policies";
+import { AppRegistryProvider } from "../../../dashild/registry";
+import { toggleTheme } from "../../../dashild/server";
+
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Mi cuenta",
+  robots: { index: false, follow: false },
+};
+
+export default async function PanelAccountRoute() {
+  const { user, theme, timezone, locale } = await loadPanelRequest(`${panel.path}/cuenta`);
+  const { groups } = await loadPanelNavigation(panel, policies, user, locale);
+  const canEditStaff = user.roles?.includes("owner") ?? false;
+
+  return (
+    <AppRegistryProvider>
+      <AppIconProvider>
+        <AdminShell
+          title={panel.title}
+          path={panel.path}
+          section="Mi cuenta"
+          theme={theme}
+          primary={panel.theme?.primary}
+          themeToggle={panel.theme?.toggle ?? false}
+          nextPath={`${panel.path}/cuenta`}
+          maxContentWidth={panel.maxContentWidth}
+          sidebarCollapsible={panel.sidebar?.collapsible}
+          groups={groups}
+          user={{
+            name: user.name ?? user.email ?? translate(locale, "shell.user"),
+            email: user.email ?? "",
+          }}
+          signOut={panel.auth.signOut}
+          themeAction={toggleTheme}
+          locale={locale}
+          timezone={timezone}
+          accountHref={`${panel.path}/cuenta`}
+          brand={panel.brand}
+        >
+          <PanelAccountPage
+            user={user}
+            basePath={panel.path}
+            canEditStaff={canEditStaff}
+          />
+        </AdminShell>
+      </AppIconProvider>
+    </AppRegistryProvider>
+  );
+}

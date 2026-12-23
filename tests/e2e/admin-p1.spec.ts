@@ -111,7 +111,7 @@ test("Panel: invitar cliente, activar cuenta, reenviar, desvincular y vincular p
   await page.goto("/dashboard/customers/create");
   await page.getByLabel("Nombre", { exact: true }).fill(firstName);
   await page.getByLabel("Apellidos", { exact: true }).fill(lastName);
-  await page.getByLabel("Teléfono", { exact: true }).fill(phone);
+  await page.getByRole("textbox", { name: "Teléfono", exact: true }).fill(phone);
   await page.getByLabel("Correo electrónico", { exact: true }).fill(email);
   await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page).toHaveURL(/\/dashboard\/customers(?:\?flash=saved)?$/);
@@ -214,7 +214,7 @@ test("Panel: reprogramar reserva y reenviar notificación fallida", async ({ pag
   await page.goto("/dashboard/customers/create");
   await page.getByLabel("Nombre", { exact: true }).fill(customerName);
   await page.getByLabel("Apellidos", { exact: true }).fill("Prueba");
-  await page.getByLabel("Teléfono", { exact: true }).fill(`+3471${Math.floor(1000000 + Math.random() * 8999999)}`);
+  await page.getByRole("textbox", { name: "Teléfono", exact: true }).fill(`+3471${Math.floor(1000000 + Math.random() * 8999999)}`);
   await page.getByLabel("Correo electrónico", { exact: true }).fill(customerEmail);
   await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page).toHaveURL(/\/dashboard\/customers(?:\?flash=saved)?$/);

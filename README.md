@@ -1,6 +1,6 @@
 # Booking Core — Norte Barbería
 
-Plantilla de reservas para un negocio único construida con **Next.js 16, Prisma 7, Better Auth, Dashild `0.1.0-alpha.19` y PostgreSQL**. Incluye una web pública de barbería urbana, reserva online para invitados o clientes, área privada de cliente y panel de administración.
+Plantilla de reservas para un negocio único construida con **Next.js 16, Prisma 7, Better Auth, Dashild `0.1.0-alpha.20` y PostgreSQL**. Incluye una web pública de barbería urbana, reserva online para invitados o clientes, área privada de cliente y panel de administración.
 
 ## Funcionalidades
 
@@ -14,7 +14,8 @@ Plantilla de reservas para un negocio único construida con **Next.js 16, Prisma
   - reprogramación de reservas con validación de disponibilidad;
   - estado de notificaciones y reenvío manual;
   - Personal con acceso al panel (Administrador/Recepción/Profesional) y foto por subida o URL;
-  - «Mi cuenta» en el pie del sidebar con la ficha de personal vinculada.
+  - «Mi cuenta» en el pie del sidebar con la ficha de personal vinculada;
+  - campos comunes nativos de Dashild en Configuración (idioma, zona horaria, país y teléfonos con prefijo) y teléfonos de Clientes/Personal.
 - **Correo transaccional**: Resend con plantillas HTML/texto para verificación, recuperación, invitación, confirmación, modificación, cancelación y recordatorio; cola `BookingNotification` con reintentos y alerta al negocio tras 5 fallos.
 - **Auditoría**: `BookingEvent` registra creación, confirmación, reprogramación y cancelación con actor y motivo.
 - **Cron**: función programada de Netlify cada 5 minutos para recordatorios (~30 min antes) y reintentos.

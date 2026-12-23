@@ -271,3 +271,35 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Dashild alpha.20 semantic badge tones: darker text in light mode for WCAG AA. */
+[data-slot="badge"][data-variant="info"] {
+  color: #075985;
+}
+[data-slot="badge"][data-variant="success"] {
+  color: #065f46;
+}
+[data-slot="badge"][data-variant="warning"] {
+  color: #92400e;
+}
+[data-slot="badge"][data-variant="danger"] {
+  color: #991b1b;
+}
+[data-slot="badge"][data-variant="neutral"] {
+  color: #3f3f46;
+}
+.dark [data-slot="badge"][data-variant="info"] {
+  color: #bae6fd;
+}
+.dark [data-slot="badge"][data-variant="success"] {
+  color: #a7f3d0;
+}
+.dark [data-slot="badge"][data-variant="warning"] {
+  color: #fde68a;
+}
+.dark [data-slot="badge"][data-variant="danger"] {
+  color: #fecaca;
+}
+.dark [data-slot="badge"][data-variant="neutral"] {
+  color: #e4e4e7;
+}

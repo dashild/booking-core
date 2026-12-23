@@ -189,11 +189,11 @@ importers:
   .:
     dependencies:
       '@dashild/admin':
-        specifier: 0.1.0-alpha.19
-        version: 0.1.0-alpha.19(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)(valibot@1.4.2(typescript@5.9.3))
+        specifier: 0.1.0-alpha.20
+        version: 0.1.0-alpha.20(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)(valibot@1.4.2(typescript@5.9.3))
       '@dashild/core':
-        specifier: 0.1.0-alpha.19
-        version: 0.1.0-alpha.19
+        specifier: 0.1.0-alpha.20
+        version: 0.1.0-alpha.20
       '@js-temporal/polyfill':
         specifier: 0.5.1
         version: 0.5.1
@@ -244,11 +244,11 @@ importers:
         specifier: ^4.14.1
         version: 4.14.1(playwright-core@1.66.0)
       '@dashild/cli':
-        specifier: 0.1.0-alpha.19
-        version: 0.1.0-alpha.19
+        specifier: 0.1.0-alpha.20
+        version: 0.1.0-alpha.20
       '@dashild/prisma':
-        specifier: 0.1.0-alpha.19
-        version: 0.1.0-alpha.19
+        specifier: 0.1.0-alpha.20
+        version: 0.1.0-alpha.20
       '@playwright/test':
         specifier: 1.66.0
         version: 1.66.0
@@ -520,25 +520,25 @@ packages:
   '@better-fetch/fetch@1.3.3':
     resolution: {integrity: sha512-U6SlDt/GUWtK2JAxS/NhdoYTEim+EL1G5byz2TUj83KjLZBUpYzb5SmX0aXaCnbGkAjFKnV/o/0+cyXMbEcqqg==}
 
-  '@dashild/admin@0.1.0-alpha.19':
-    resolution: {integrity: sha512-ehYVg8SfzB+AU1CYYLyrEmRyBtr3iNepP7xSv0gzGuoa4Toa6m57uopZo+cuFl7bwk3tbUm3hmrDq35mKNui9Q==}
+  '@dashild/admin@0.1.0-alpha.20':
+    resolution: {integrity: sha512-JPGGKymRdxpHPB/kT33hvbTOGX9B5734kK3HE9V7Nu6GpTaOXW5EIfF97HBVd+KEASFymtLziLAiusAK3aazyA==}
     engines: {node: '>=22'}
     peerDependencies:
       next: '>=15'
       react: '>=19'
       react-dom: '>=19'
 
-  '@dashild/cli@0.1.0-alpha.19':
-    resolution: {integrity: sha512-KicaTb1PangVWjS2DGERBrcvsPHjzShv5PhHWnhA6uWye8C0yWJvM3IipCvdkhYIdCnkzXnUQNhoncNg2F3DFg==}
+  '@dashild/cli@0.1.0-alpha.20':
+    resolution: {integrity: sha512-ugUyAbjWWlHa8MktPhDQzehp4VIkhBnNFzaI93u43WZ1xnKyn5M53XlMo6w6jJDdjfhJrWSKcUQtYP2QGvJ/Rw==}
     engines: {node: '>=22'}
     hasBin: true
 
-  '@dashild/core@0.1.0-alpha.19':
-    resolution: {integrity: sha512-0th3J4xMPqQ6qpfYXXKQ+rwa+nH8W+eGbgRKV/svDyYgoBtknMuGdlt4ZA7H6C+Oz3kzquexwyhjnKFOgDs6YA==}
+  '@dashild/core@0.1.0-alpha.20':
+    resolution: {integrity: sha512-wMPKs2yvntx5un7YoQNwJRRpkgyyQ1Vg4ffNYVINxMtTvN0qrGyoZhBCNKUQvd47B9UfYOUAlwj6iGLjdyMirA==}
     engines: {node: '>=22'}
 
-  '@dashild/prisma@0.1.0-alpha.19':
-    resolution: {integrity: sha512-pjjrjnyTovSvXiNqQf7UxmNc+1o9IoYyAndsA6q6fHRxpts3BHxl2qdywwm+hjRS768LDK2Hkvq/LCaOUUedyQ==}
+  '@dashild/prisma@0.1.0-alpha.20':
+    resolution: {integrity: sha512-lm2e6hz+/35zeXIwEWrCVZ/C3/U+aRzYqTx6NO7QjCBvdRSny/DbTgQGVAu+uylxo4YmMV/KU94RxThuxvmMrw==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -3838,6 +3838,9 @@ packages:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
 
+  libphonenumber-js@1.13.19:
+    resolution: {integrity: sha512-8M4x3urCocM+QsOy5jX4GQkWFBMCBQEw9GUO8ydnWmeiZhRV9cRLFAnDR/dkwEnlJWNGfe8sBL2/xaAiOf4yNw==}
+
   lightningcss-android-arm64@1.32.0:
     resolution: {integrity: sha512-YK7/ClTt4kAK0vo6w3X+Pnm0D2cf2vPHbhOXdoNti1Ga0al1P4TBZhwjATvjNwLEBCnKvjJc2jQgHXH0NEwlAg==}
     engines: {node: '>= 12.0.0'}
@@ -5207,9 +5210,9 @@ snapshots:
 
   '@better-fetch/fetch@1.3.3': {}
 
-  '@dashild/admin@0.1.0-alpha.19(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)(valibot@1.4.2(typescript@5.9.3))':
+  '@dashild/admin@0.1.0-alpha.20(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)(valibot@1.4.2(typescript@5.9.3))':
     dependencies:
-      '@dashild/core': 0.1.0-alpha.19
+      '@dashild/core': 0.1.0-alpha.20
       '@hookform/resolvers': 7.0.21(@standard-schema/spec@1.1.0)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.93.0(@types/react@19.3.4)(react@19.3.1))(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7)
       '@tanstack/react-table': 8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority: 0.7.1
@@ -5251,20 +5254,21 @@ snapshots:
       - vest
       - yup
 
-  '@dashild/cli@0.1.0-alpha.19':
+  '@dashild/cli@0.1.0-alpha.20':
     dependencies:
       '@babel/parser': 8.1.8
       '@babel/types': 8.1.8
-      '@dashild/core': 0.1.0-alpha.19
+      '@dashild/core': 0.1.0-alpha.20
       commander: 15.1.0
 
-  '@dashild/core@0.1.0-alpha.19':
+  '@dashild/core@0.1.0-alpha.20':
     dependencies:
+      libphonenumber-js: 1.13.19
       zod: 4.6.7
 
-  '@dashild/prisma@0.1.0-alpha.19':
+  '@dashild/prisma@0.1.0-alpha.20':
     dependencies:
-      '@dashild/core': 0.1.0-alpha.19
+      '@dashild/core': 0.1.0-alpha.20
       '@prisma/generator-helper': 7.10.1
 
   '@dnd-kit/accessibility@3.1.1(react@19.3.1)':
@@ -8516,6 +8520,8 @@ snapshots:
     dependencies:
       prelude-ls: 1.2.1
       type-check: 0.4.0
+
+  libphonenumber-js@1.13.19: {}
 
   lightningcss-android-arm64@1.32.0:
     optional: true

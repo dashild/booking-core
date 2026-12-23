@@ -1,3 +1,4 @@
+import { normalizeCommonField } from "@dashild/core";
 import { z } from "zod";
 
 export const DAY_NAMES = [
@@ -16,8 +17,6 @@ const nullableText = (max: number) =>
     z.string().trim().max(max).nullable(),
   );
 
-const optionalString = (max: number) => z.string().trim().max(max);
-
 const textEmail = z
   .string()
   .trim()
@@ -25,13 +24,34 @@ const textEmail = z
   .max(254)
   .refine((value) => value === "" || z.string().email().safeParse(value).success, "El correo electrónico no es válido.");
 
-function validTimeZone(value: string) {
-  try {
-    new Intl.DateTimeFormat("es", { timeZone: value }).format();
-    return true;
-  } catch {
-    return false;
-  }
+function commonText(
+  type: "locale" | "timezone" | "country" | "phone",
+  options: { required?: boolean; defaultCountry?: string } = {},
+) {
+  return z.string().transform((raw, ctx) => {
+    const value = raw.trim();
+    if (value === "") {
+      if (options.required) {
+        ctx.addIssue({ code: "custom", message: "Este campo es obligatorio." });
+        return z.NEVER;
+      }
+      return "";
+    }
+    const result = normalizeCommonField(
+      type,
+      value,
+      options.defaultCountry ? { defaultCountry: options.defaultCountry } : {},
+      "es",
+    );
+    if (!result.ok) {
+      ctx.addIssue({
+        code: "custom",
+        message: result.message ?? "El valor no es válido.",
+      });
+      return z.NEVER;
+    }
+    return result.value ?? "";
+  });
 }
 
 export const generalSettingsSchema = z.object({
@@ -42,21 +62,16 @@ export const generalSettingsSchema = z.object({
   shortDescription: z.string().trim().max(300),
   longDescription: z.string().trim().max(4000),
   logoUrl: nullableText(2048),
-  phone: optionalString(32),
-  whatsapp: optionalString(32),
+  phone: commonText("phone", { defaultCountry: "ES" }),
+  whatsapp: commonText("phone", { defaultCountry: "ES" }),
   email: textEmail,
   address: z.string().trim().max(240),
   postalCode: z.string().trim().max(20),
   city: z.string().trim().max(120),
   province: z.string().trim().max(120),
-  country: z.string().trim().toUpperCase().length(2),
-  timezone: z
-    .string()
-    .trim()
-    .min(1)
-    .max(80)
-    .refine(validTimeZone, "La zona horaria IANA no es válida."),
-  locale: z.string().trim().min(2).max(20),
+  country: commonText("country", { required: true }),
+  timezone: commonText("timezone", { required: true }),
+  locale: commonText("locale", { required: true }),
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Usa un código ISO de tres letras."),
 });
 

@@ -21,7 +21,7 @@ test("Cliente: alta, búsqueda y borrado real de campos opcionales", async ({ pa
   await page.goto("/dashboard/customers/create");
   await page.getByLabel("Nombre", { exact: true }).fill(firstName);
   await page.getByLabel("Apellidos", { exact: true }).fill("Prueba");
-  await page.getByLabel("Teléfono", { exact: true }).fill(phone);
+  await page.getByRole("textbox", { name: "Teléfono", exact: true }).fill(phone);
   await page.getByLabel("Correo electrónico", { exact: true }).fill(`${suffix}@example.test`);
   await page.getByLabel("Notas internas", { exact: true }).fill("Nota que se eliminará");
   await page.getByRole("button", { name: "Guardar" }).click();

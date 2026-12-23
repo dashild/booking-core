@@ -4,7 +4,7 @@
 
 | Suite | Comando | Resultado |
 | --- | --- | --- |
-| Unitarias | `pnpm test:unit` | 20/20 |
+| Unitarias | `pnpm test:unit` | 21/21 |
 | Integración PostgreSQL | `source .env.spike && pnpm test:integration` | 6/6 |
 | E2E Chromium (17 pruebas) | `pnpm test:e2e` | 17/17 |
 | Cross-browser Firefox | `pnpm test:e2e:cross-browser -- --project=firefox` | 1/1 |
@@ -23,7 +23,7 @@ WebKit no arranca en el host local Arch Linux porque el binario de Playwright pa
 - Enlace “Saltar al contenido” como primer foco con teclado y `id="contenido"` en las páginas públicas y de cliente.
 - `prefers-reduced-motion` desactiva animaciones, transiciones y scroll suave.
 - Contraste ajustado en textos secundarios del área pública y del avatar/panel.
-- Limitación upstream conocida: el sidebar de Dashild `0.1.0-alpha.19` genera avisos moderados `region` de axe (contenido fuera de landmarks). No es bloqueante y se corrige aguas arriba en el shell del panel.
+- Limitación upstream conocida: el sidebar de Dashild `0.1.0-alpha.19`/`alpha.20` genera avisos moderados `region` de axe (contenido fuera de landmarks). No es bloqueante y se corrige aguas arriba en el shell del panel.
 
 ## Lighthouse / Core Web Vitals (producción, móvil)
 

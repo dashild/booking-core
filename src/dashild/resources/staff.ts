@@ -7,6 +7,7 @@ export const staffResource = defineResource({
     label: "Personal",
     slug: "staff",
     group: "Negocio",
+    order: 10,
     icon: "user",
   },
   table: {
@@ -22,8 +23,8 @@ export const staffResource = defineResource({
       { field: "specialty", label: "Cargo o especialidad" },
       { field: "email", label: "Correo" },
       { field: "panelRole", label: "Acceso al panel", cell: "panel-role-badge" },
-      { field: "active", label: "Activo", cell: "state-badge" },
-      { field: "publiclyBookable", label: "Reservable online", cell: "state-badge" },
+      { field: "active", label: "Activo", format: "badge", labels: { true: "Activo", false: "Inactivo" }, tone: { true: "success", false: "neutral" } },
+      { field: "publiclyBookable", label: "Reservable online", format: "badge", labels: { true: "Reservable online", false: "Solo interno" }, tone: { true: "success", false: "neutral" } },
       { field: "displayOrder", label: "Orden", format: "number", sortable: true },
     ],
     filters: [
@@ -67,7 +68,7 @@ export const staffResource = defineResource({
         component: "image-field",
         rules: { max: 2048, pattern: "^(https://[^\\s]+|/media/[A-Za-z0-9]+)$" },
       },
-      { field: "phone", type: "text", label: "Teléfono", rules: { max: 32 } },
+      { field: "phone", type: "phone", label: "Teléfono", defaultCountry: "ES" },
       { field: "email", type: "email", label: "Correo electrónico" },
       {
         field: "panelRole",

@@ -3,7 +3,7 @@ import { defineResource } from "@dashild/core";
 export const serviceResource = defineResource({
   model: "Service",
   policy: { scope: "instance" },
-  navigation: { label: "Servicios", slug: "services", group: "Negocio", icon: "tag" },
+  navigation: { label: "Servicios", slug: "services", group: "Negocio", order: 20, icon: "tag" },
   table: {
     searchable: ["name", "slug"],
     mobileCards: {
@@ -21,7 +21,7 @@ export const serviceResource = defineResource({
         minorUnits: true,
       },
       { field: "durationMinutes", label: "Duración (min)", sortable: true },
-      { field: "active", label: "Activo", cell: "state-badge" },
+      { field: "active", label: "Activo", format: "badge", labels: { true: "Activo", false: "Inactivo" }, tone: { true: "success", false: "neutral" } },
     ],
     filters: [{ field: "active", type: "boolean", label: "Activo" }],
   },

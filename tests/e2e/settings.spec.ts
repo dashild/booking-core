@@ -17,6 +17,10 @@ test("Configuración: guarda datos, etiquetas, valida reservas y gestiona franja
   const businessName = `Negocio ${randomUUID().slice(0, 8)}`;
 
   await page.goto("/dashboard/settings?tab=general");
+  await expect(page.getByRole("combobox", { name: "País", exact: true })).toContainText("España");
+  await expect(page.getByRole("combobox", { name: "Zona horaria", exact: true })).toContainText(/Europe\/Madrid/);
+  await expect(page.getByRole("combobox", { name: "Idioma", exact: true })).toContainText(/español/i);
+  await expect(page.getByRole("combobox", { name: "Prefijo telefónico", exact: true })).toHaveCount(2);
   await page.getByLabel("Nombre comercial", { exact: true }).fill(businessName);
   await page.getByRole("button", { name: "Guardar información general" }).click();
   await expect(page).toHaveURL(/tab=general&saved=1/);

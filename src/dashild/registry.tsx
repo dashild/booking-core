@@ -1,6 +1,6 @@
 "use client";
 
-// dashild:generated 0.1.0-alpha.19
+// dashild:generated 0.1.0-alpha.20
 
 import { RegistryProvider } from "@dashild/admin";
 
@@ -10,14 +10,10 @@ import {
   StaffAccountField,
   StaffPanelRoleField,
 } from "../components/dashild/staff-role-field";
-import {
-  PanelRoleBadgeCell,
-  StateBadgeCell,
-} from "../components/dashild/status-cells";
+import { PanelRoleBadgeCell } from "../components/dashild/status-cells";
 
 const cells = {
   "customer-account-status": CustomerAccountStatusCell,
-  "state-badge": StateBadgeCell,
   "panel-role-badge": PanelRoleBadgeCell,
 };
 

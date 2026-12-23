@@ -89,7 +89,23 @@ export const upcomingBookingsWidget = defineWidget({
     {
       field: "status",
       label: "Estado",
-      cell: "state-badge",
+      format: "badge",
+      labels: {
+        pending: "Pendiente",
+        confirmed: "Confirmada",
+        in_progress: "En curso",
+        completed: "Completada",
+        cancelled: "Cancelada",
+        no_show: "No presentada",
+      },
+      tone: {
+        pending: "warning",
+        confirmed: "info",
+        in_progress: "info",
+        completed: "success",
+        cancelled: "neutral",
+        no_show: "danger",
+      },
     },
   ],
   async data({ db, now }) {

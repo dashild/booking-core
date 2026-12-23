@@ -20,6 +20,7 @@ export const calendarPage = definePage({
   label: "Calendario",
   icon: "calendar",
   group: "Panel",
+  order: 10,
   canView: ({ user }) =>
     user.roles?.some(
       (role) =>

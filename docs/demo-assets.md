@@ -32,7 +32,7 @@ Ambas se sirven localmente desde `public/fonts/` y se precargan en la landing.
 ## Dependencias principales
 
 - Next.js, React, Prisma: MIT / Apache 2.0 según el proyecto.
-- Dashild `0.1.0-alpha.19`: MIT.
+- Dashild `0.1.0-alpha.20`: MIT.
 - CalendarKit Pro `2.0.0`: MIT.
 - Better Auth: MIT.
 - Servicios externos: Netlify, Neon y Resend tienen sus propios términos y planes.

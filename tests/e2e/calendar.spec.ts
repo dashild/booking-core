@@ -16,6 +16,9 @@ function nextMonday(): string {
   const date = new Date();
   date.setUTCDate(date.getUTCDate() + 1);
   while (date.getUTCDay() !== 1) date.setUTCDate(date.getUTCDate() + 1);
+  // Spread test bookings across the next three Mondays (within the 30-day
+  // booking horizon) so repeated local runs do not pile up on one day.
+  date.setUTCDate(date.getUTCDate() + 7 * Math.floor(Math.random() * 3));
   return date.toISOString().slice(0, 10);
 }
 
@@ -69,6 +72,9 @@ test("Calendario: alta manual desde móvil, disponibilidad y conflicto", async (
   const createdMessage = page.getByRole("status").filter({ hasText: "Reserva creada" });
   await expect(createdMessage).toBeVisible();
   await expect(createdMessage).toContainText("Reserva creada: BK-");
+  await page
+    .getByRole("combobox", { name: /Filtrar por/ })
+    .selectOption({ label: `${staffName} Prueba` });
   await expect(page.getByRole("button", { name: new RegExp(customerName) }).first()).toBeVisible();
   const reference = await createdMessage.innerText();
 

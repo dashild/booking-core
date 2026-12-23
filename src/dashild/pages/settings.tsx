@@ -1,7 +1,11 @@
 import Link from "next/link";
 
 import { PageForm } from "@dashild/admin";
-import { definePage } from "@dashild/core";
+import {
+  definePage,
+  resolveFormFieldOptions,
+  type FieldDefinition,
+} from "@dashild/core";
 
 import {
   addBusinessHour,
@@ -19,6 +23,57 @@ const tabs = [
   { id: "booking", label: "Reservas" },
   { id: "hours", label: "Horarios" },
 ] as const;
+
+const GENERAL_FIELDS: FieldDefinition[] = [
+  {
+    field: "name",
+    type: "text",
+    label: "Nombre comercial",
+    rules: { required: true, min: 1, max: 120 },
+  },
+  { field: "legalName", type: "text", label: "Razón social", rules: { max: 160 } },
+  { field: "taxId", type: "text", label: "NIF/CIF", rules: { max: 40 } },
+  {
+    field: "businessType",
+    type: "text",
+    label: "Tipo de negocio",
+    rules: { required: true, max: 60 },
+  },
+  { field: "phone", type: "phone", label: "Teléfono", defaultCountry: "ES" },
+  { field: "whatsapp", type: "phone", label: "WhatsApp", defaultCountry: "ES" },
+  { field: "email", type: "email", label: "Correo electrónico", rules: { max: 254 } },
+  {
+    field: "logoUrl",
+    type: "text",
+    label: "Sitio web / logotipo (URL)",
+    rules: { max: 2048 },
+  },
+  { field: "address", type: "text", label: "Dirección", rules: { max: 240 } },
+  { field: "postalCode", type: "text", label: "Código postal", rules: { max: 20 } },
+  { field: "city", type: "text", label: "Ciudad", rules: { max: 120 } },
+  { field: "province", type: "text", label: "Provincia", rules: { max: 120 } },
+  { field: "country", type: "country", label: "País", rules: { required: true } },
+  { field: "timezone", type: "timezone", label: "Zona horaria", rules: { required: true } },
+  { field: "locale", type: "locale", label: "Idioma", rules: { required: true } },
+  {
+    field: "currency",
+    type: "text",
+    label: "Moneda (ISO)",
+    rules: { required: true, pattern: "^[A-Za-z]{3}$" },
+  },
+  {
+    field: "shortDescription",
+    type: "textarea",
+    label: "Descripción corta",
+    rules: { max: 300 },
+  },
+  {
+    field: "longDescription",
+    type: "textarea",
+    label: "Descripción extensa",
+    rules: { max: 4000 },
+  },
+];
 
 const inputClass =
   "min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
@@ -71,8 +126,9 @@ export const settingsPage = definePage({
   label: "Configuración",
   icon: "settings",
   group: "Negocio",
+  order: 50,
   canView: ({ user }) => user.roles?.includes("owner") ?? false,
-  async render({ path, searchParams }) {
+  async render({ path, searchParams, timezone }) {
     const requestedTab = Array.isArray(searchParams.tab) ? searchParams.tab[0] : searchParams.tab;
     const tab = tabs.some((item) => item.id === requestedTab) ? requestedTab! : "general";
     const error = Array.isArray(searchParams.error) ? searchParams.error[0] : searchParams.error;
@@ -85,6 +141,11 @@ export const settingsPage = definePage({
       }),
     ]);
     const labels = readLabels(settings?.labels);
+    const generalOptions = resolveFormFieldOptions(
+      GENERAL_FIELDS,
+      "es",
+      timezone,
+    );
 
     return (
       <div className="flex min-w-0 max-w-4xl flex-col gap-5">
@@ -124,67 +185,33 @@ export const settingsPage = definePage({
         ) : null}
 
         {tab === "general" ? (
-          <form action={updateGeneralSettings} className="flex flex-col gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Nombre comercial">
-                <input name="name" defaultValue={settings?.name ?? ""} required maxLength={120} className={inputClass} />
-              </Field>
-              <Field label="Razón social">
-                <input name="legalName" defaultValue={settings?.legalName ?? ""} maxLength={160} className={inputClass} />
-              </Field>
-              <Field label="NIF/CIF">
-                <input name="taxId" defaultValue={settings?.taxId ?? ""} maxLength={40} className={inputClass} />
-              </Field>
-              <Field label="Tipo de negocio">
-                <input name="businessType" defaultValue={settings?.businessType ?? "generic"} required maxLength={60} className={inputClass} />
-              </Field>
-              <Field label="Teléfono">
-                <input name="phone" type="tel" autoComplete="tel" defaultValue={settings?.phone ?? ""} maxLength={32} className={inputClass} />
-              </Field>
-              <Field label="WhatsApp">
-                <input name="whatsapp" type="tel" defaultValue={settings?.whatsapp ?? ""} maxLength={32} className={inputClass} />
-              </Field>
-              <Field label="Correo electrónico">
-                <input name="email" type="email" defaultValue={settings?.email ?? ""} maxLength={254} className={inputClass} />
-              </Field>
-              <Field label="Sitio web / logotipo (URL)">
-                <input name="logoUrl" type="url" defaultValue={settings?.logoUrl ?? ""} maxLength={2048} className={inputClass} />
-              </Field>
-              <Field label="Dirección">
-                <input name="address" autoComplete="street-address" defaultValue={settings?.address ?? ""} maxLength={240} className={inputClass} />
-              </Field>
-              <Field label="Código postal">
-                <input name="postalCode" autoComplete="postal-code" defaultValue={settings?.postalCode ?? ""} maxLength={20} className={inputClass} />
-              </Field>
-              <Field label="Ciudad">
-                <input name="city" autoComplete="address-level2" defaultValue={settings?.city ?? ""} maxLength={120} className={inputClass} />
-              </Field>
-              <Field label="Provincia">
-                <input name="province" autoComplete="address-level1" defaultValue={settings?.province ?? ""} maxLength={120} className={inputClass} />
-              </Field>
-              <Field label="País (ISO de dos letras)">
-                <input name="country" autoComplete="country" defaultValue={settings?.country ?? "ES"} required maxLength={2} className={inputClass} />
-              </Field>
-              <Field label="Zona horaria IANA" hint="Ejemplo: Europe/Madrid">
-                <input name="timezone" defaultValue={settings?.timezone ?? "Europe/Madrid"} required maxLength={80} className={inputClass} />
-              </Field>
-              <Field label="Idioma">
-                <input name="locale" defaultValue={settings?.locale ?? "es-ES"} required maxLength={20} className={inputClass} />
-              </Field>
-              <Field label="Moneda (ISO)">
-                <input name="currency" defaultValue={settings?.currency ?? "EUR"} required maxLength={3} className={inputClass} />
-              </Field>
-            </div>
-            <Field label="Descripción corta">
-              <textarea name="shortDescription" rows={3} defaultValue={settings?.shortDescription ?? ""} maxLength={300} className={inputClass} />
-            </Field>
-            <Field label="Descripción extensa">
-              <textarea name="longDescription" rows={6} defaultValue={settings?.longDescription ?? ""} maxLength={4000} className={inputClass} />
-            </Field>
-            <div>
-              <button type="submit" className={buttonClass}>Guardar información general</button>
-            </div>
-          </form>
+          <PageForm
+            locale="es"
+            fields={GENERAL_FIELDS}
+            action={updateGeneralSettings}
+            options={generalOptions}
+            defaultValues={{
+              name: settings?.name ?? "",
+              legalName: settings?.legalName ?? "",
+              taxId: settings?.taxId ?? "",
+              businessType: settings?.businessType ?? "generic",
+              phone: settings?.phone ?? "",
+              whatsapp: settings?.whatsapp ?? "",
+              email: settings?.email ?? "",
+              logoUrl: settings?.logoUrl ?? "",
+              address: settings?.address ?? "",
+              postalCode: settings?.postalCode ?? "",
+              city: settings?.city ?? "",
+              province: settings?.province ?? "",
+              country: settings?.country ?? "ES",
+              timezone: settings?.timezone ?? "Europe/Madrid",
+              locale: settings?.locale ?? "es-ES",
+              currency: settings?.currency ?? "EUR",
+              shortDescription: settings?.shortDescription ?? "",
+              longDescription: settings?.longDescription ?? "",
+            }}
+            submitLabel="Guardar información general"
+          />
         ) : null}
 
         {tab === "labels" ? (

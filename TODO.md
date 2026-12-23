@@ -50,6 +50,7 @@ Base actual: P0 + P1 + P2 implementados (diciembre 2026) · producción https://
 - [x] Sidebar reagrupado: Panel (Dashboard, Calendario), Operaciones (Clientes, Reservas), Negocio (Personal, Servicios, Disponibilidad, Notificaciones, Configuración), ocultando recursos sin permiso.
 - [x] Personal con rol de acceso al panel (incluido Administrador) y propietario como ficha de `Staff`; «Mi cuenta» funcional.
 - [x] Migración `20261223090000_panel_roles_media` con backfill de `panelRole` y fichas de `Staff` para usuarios del panel.
+- [x] Actualizado a Dashild `0.1.0-alpha.20` y adoptadas las APIs nativas: `panel.home` (subtitle false, cards sin modelo), `panel.navigation` (Dashboard en Panel y orden de grupos/recursos/páginas), `ColumnDefinition.labels`/`tone` semánticos en badges, y campos comunes `locale`/`timezone`/`country`/`phone` en Configuración y en teléfonos de Clientes/Personal. Eliminados los overrides `admin-page.tsx` y `panel-shell.tsx`; `Mi cuenta` usa ruta estática con `AdminShell` y los filtros traducidos se aplican decorando `runtime.filterOptions`.
 
 ## P2 — Demo y contenido
 

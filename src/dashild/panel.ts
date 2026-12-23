@@ -26,6 +26,14 @@ export const panel = definePanel({
   locale: "es",
   timezone: "Europe/Madrid",
   theme: { defaultMode: "system", toggle: true },
+  home: {
+    subtitle: false,
+    resources: { title: "Recursos", showModel: false },
+  },
+  navigation: {
+    dashboard: { group: "Panel", order: 0 },
+    groups: ["Panel", "Operaciones", "Negocio"],
+  },
   resources: [
     serviceResource,
     customerResource,

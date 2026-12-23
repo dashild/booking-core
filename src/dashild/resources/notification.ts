@@ -7,6 +7,7 @@ export const notificationResource = defineResource({
     label: "Notificaciones",
     slug: "notifications",
     group: "Negocio",
+    order: 30,
     icon: "mail",
   },
   table: {
@@ -19,8 +20,32 @@ export const notificationResource = defineResource({
     columns: [
       { field: "createdAt", label: "Creada", format: "datetime", sortable: true },
       { field: "booking", label: "Reserva", display: "reference" },
-      { field: "kind", label: "Tipo", cell: "state-badge" },
-      { field: "status", label: "Estado", cell: "state-badge" },
+      {
+        field: "kind",
+        label: "Tipo",
+        format: "badge",
+        labels: {
+          booking_created: "Reserva creada",
+          booking_confirmed: "Reserva confirmada",
+          booking_modified: "Reserva modificada",
+          booking_cancelled: "Reserva cancelada",
+          booking_reminder: "Recordatorio",
+        },
+        tone: {
+          booking_created: "info",
+          booking_confirmed: "success",
+          booking_modified: "warning",
+          booking_cancelled: "danger",
+          booking_reminder: "neutral",
+        },
+      },
+      {
+        field: "status",
+        label: "Estado",
+        format: "badge",
+        labels: { pending: "Pendiente", sent: "Enviado", failed: "Fallido" },
+        tone: { pending: "warning", sent: "success", failed: "danger" },
+      },
       { field: "recipient", label: "Destinatario" },
       { field: "subject", label: "Asunto" },
       { field: "attempts", label: "Intentos", format: "number", sortable: true },

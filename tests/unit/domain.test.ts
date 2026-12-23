@@ -4,7 +4,7 @@ import test from "node:test";
 import { allowedNextStatuses, canTransitionBooking } from "../../src/domain/booking-status";
 import { getCalendarFetchRange } from "../../src/domain/calendar";
 import { normalizeOptionalEmail, normalizePhone } from "../../src/domain/phone";
-import { bookingSettingsError, DEFAULT_LABELS, readLabels } from "../../src/domain/settings";
+import { bookingSettingsError, DEFAULT_LABELS, generalSettingsSchema, readLabels } from "../../src/domain/settings";
 
 test("normaliza teléfonos de forma consistente y rechaza valores inválidos", () => {
   assert.equal(normalizePhone("600 12 34 56"), "600123456");
@@ -62,4 +62,41 @@ test("valida combinaciones de configuración de reservas", () => {
   assert.equal(bookingSettingsError({ ...valid, onlineBooking: false }, false), null);
   assert.deepEqual(readLabels(null), DEFAULT_LABELS);
   assert.equal(readLabels({ booking: "Cita" }).booking, DEFAULT_LABELS.booking);
+});
+
+test("normaliza campos comunes del negocio con los catálogos de Dashild", () => {
+  const base = {
+    name: "Norte Barbería",
+    legalName: "",
+    taxId: "",
+    businessType: "barbershop",
+    shortDescription: "",
+    longDescription: "",
+    logoUrl: "",
+    phone: "600 123 456",
+    whatsapp: "+34 600 123 456",
+    email: "hola@example.test",
+    address: "",
+    postalCode: "",
+    city: "",
+    province: "",
+    country: "es",
+    timezone: "europe/madrid",
+    locale: "es_es",
+    currency: "eur",
+  };
+  const parsed = generalSettingsSchema.safeParse(base);
+  assert.equal(parsed.success, true);
+  if (parsed.success) {
+    assert.equal(parsed.data.phone, "+34600123456");
+    assert.equal(parsed.data.whatsapp, "+34600123456");
+    assert.equal(parsed.data.country, "ES");
+    assert.equal(parsed.data.timezone, "Europe/Madrid");
+    assert.equal(parsed.data.locale, "es-ES");
+    assert.equal(parsed.data.currency, "EUR");
+  }
+  assert.equal(generalSettingsSchema.safeParse({ ...base, country: "XX" }).success, false);
+  assert.equal(generalSettingsSchema.safeParse({ ...base, timezone: "Mars/Olympus" }).success, false);
+  assert.equal(generalSettingsSchema.safeParse({ ...base, locale: "xx-XX" }).success, false);
+  assert.equal(generalSettingsSchema.safeParse({ ...base, phone: "12" }).success, false);
 });
