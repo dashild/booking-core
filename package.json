@@ -11,6 +11,7 @@
     "owner:create": "tsx scripts/create-owner.ts",
     "demo:seed": "tsx scripts/seed-demo.ts",
     "demo:cleanup": "tsx scripts/cleanup-demo.ts",
+    "demo:reset": "tsx scripts/reset-demo.ts",
     "dev": "next dev",
     "build": "next build --webpack",
     "start": "next start",

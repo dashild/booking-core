@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { DEMO_RESET_LABEL, isDemoMode } from "../../lib/demo";
+
 const legalLinks = [
   { href: "/privacidad", label: "Privacidad" },
   { href: "/terminos", label: "Términos" },
@@ -19,6 +21,7 @@ export function PublicFooter({
   email?: string | null;
   phone?: string | null;
 }) {
+  const demoMode = isDemoMode();
   return (
     <footer className="border-t border-white/10 bg-[#0b0b0c]">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-10 text-xs text-[#e7e1d6]/65 sm:px-6">
@@ -52,6 +55,14 @@ export function PublicFooter({
                 </Link>
               ))}
             </nav>
+            {demoMode ? (
+              <Link
+                href="/login"
+                className="inline-flex min-h-8 items-center font-semibold text-[#f59e0b] hover:text-[#fbbf24]"
+              >
+                Probar el panel · demo ({DEMO_RESET_LABEL})
+              </Link>
+            ) : null}
             <a
               href="https://unsplash.com"
               target="_blank"

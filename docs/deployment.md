@@ -37,3 +37,41 @@ Guarda los valores de desarrollo en `.env.development.local` y los de producció
 ## Compatibilidad
 
 Prisma usa `prisma-client-js` y el adaptador `@prisma/adapter-pg` sobre el runtime Node.js de Netlify. Las conexiones se reutilizan por instancia caliente de la función; en Neon configura el pooling si el tráfico concurrente lo requiere. Verifica siempre el despliegue real ejecutando el flujo de login, dashboard y reserva pública.
+
+
+## Demo pública: cuenta compartida y reinicio automático
+
+La demo pública se activa con variables de entorno y una Scheduled Function de Netlify. **No la actives sobre una base con clientes reales**: el reinicio borra todas las tablas de negocio y de autenticación (incluidos usuarios, reservas, imágenes y sesiones).
+
+### Requisitos recomendados
+
+1. Usa una base **Neon dedicada a la demo** (rama o proyecto distinto del entorno real). Así los datos reales no se mezclan y el reinicio no los toca.
+2. Haz una copia/backup antes de convertir una base existente: el primer reinicio elimina también usuarios y datos no demo.
+3. Configura en Netlify (Production):
+   - `DEMO_MODE=true`
+   - `DEMO_ADMIN_EMAIL=demo@nortebarberia.test` (correo público de la cuenta demo; `.test` evita envíos reales)
+   - `DEMO_ADMIN_PASSWORD=<contraseña pública de 12 a 128 caracteres>`
+   - `DATABASE_URL` / `DIRECT_URL` apuntando a la base de demo.
+4. Ejecuta una vez el reinicio inicial contra esa base (con la URL directa de Neon):
+
+```sh
+DEMO_MODE=true DEMO_ADMIN_EMAIL=demo@nortebarberia.test \
+DEMO_ADMIN_PASSWORD='<contraseña>' DATABASE_URL="$DEMO_DATABASE_URL" \
+DIRECT_URL="$DEMO_DATABASE_URL" pnpm demo:reset
+```
+
+5. Despliega. La función programada `demo-reset` (`netlify/functions/demo-reset.mts`) se ejecuta cada 6 horas (`0 */6 * * *`): vacía y repuebla la demo en una transacción, recrea la cuenta `DEMO_ADMIN_*` como propietaria y vuelve a cargar **Norte Barbería** con fechas relativas al momento del reinicio. Si `DEMO_MODE` no es `true`, la función no toca la base.
+
+### Qué hace el modo demo
+
+- `/login` muestra el bloque **Acceso de demostración** con las credenciales públicas y el botón **Entrar en la demo**; el pie público enlaza a `/login`.
+- El logo, tema y tipografía de `Configuración → Panel` se guardan en la demo y vuelven a los valores iniciales en cada reinicio.
+- Se suprimen todos los correos reales (`DEMO_MODE=true`): Resend no se llama y las acciones de invitación/notificación no envían mensajes a terceros.
+- La cuenta administradora de la demo no puede cambiar su correo, rol ni contraseña desde la interfaz ni por los endpoints de Better Auth; cualquier intento se rechaza. El resto de cambios de visitantes se revierte en el siguiente reinicio.
+- Si quieres cambiar la frecuencia a 12 horas, edita el `schedule` de `netlify/functions/demo-reset.mts` a `0 */12 * * *` y `DEMO_RESET_HOURS` en `src/lib/demo.ts` (la etiqueta visible se actualiza con esa constante).
+- El reinicio es atómico (`TRUNCATE ...` + seed dentro de una transacción) y tarda ~1–2 s en local. Si falla, los logs de la función muestran `demo-reset failed` y los datos anteriores permanecen.
+- En Netlify Free la función añade 4 invocaciones/día (o 2 con 12 h); no está expuesta como endpoint HTTP público.
+
+### Antes de activar en producción
+
+Si Booking Core ya está en producción con datos que quieras conservar, expórtalos o crea una rama de respaldo en Neon. El primer `pnpm demo:reset` con `DEMO_MODE=true` reemplaza todo el contenido (incluido el propietario real) por la demo limpia. Para un entorno real de cliente mantén `DEMO_MODE` desactivado y no despliegues estas credenciales.

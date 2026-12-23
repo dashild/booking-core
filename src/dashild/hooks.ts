@@ -16,6 +16,7 @@ import {
   sendTeamInvitationMessage,
   teamInvitationUrl,
 } from "../lib/account-emails";
+import { getDemoAdminCredentials, isDemoMode } from "../lib/demo";
 
 const PHONE_ERROR =
   "Introduce un teléfono válido, con prefijo si procede.";
@@ -117,6 +118,23 @@ export const writeHooks: WriteHooks<CurrentUser> = {
         existing?.email?.trim().toLowerCase() ||
         "";
       const existingUser = existing?.user ?? null;
+
+      if (isDemoMode() && existingUser) {
+        const demoAdmin = getDemoAdminCredentials();
+        if (
+          demoAdmin &&
+          existingUser.email.trim().toLowerCase() === demoAdmin.email &&
+          (desiredRole !== "owner" || staffEmail !== demoAdmin.email)
+        ) {
+          return {
+            fieldErrors: {
+              panelRole: [
+                "La cuenta de administrador de la demo no se puede modificar.",
+              ],
+            },
+          };
+        }
+      }
 
       if (!desiredRole) {
         if (existingUser) {

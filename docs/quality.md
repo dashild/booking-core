@@ -4,7 +4,7 @@
 
 | Suite | Comando | Resultado |
 | --- | --- | --- |
-| Unitarias | `pnpm test:unit` | 22/22 |
+| Unitarias | `pnpm test:unit` | 23/23 |
 | Integración PostgreSQL | `source .env.spike && pnpm test:integration` | 6/6 |
 | E2E Chromium (18 pruebas) | `pnpm test:e2e` | 18/18 |
 | Cross-browser Firefox | `pnpm test:e2e:cross-browser -- --project=firefox` | 1/1 |

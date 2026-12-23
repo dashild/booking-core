@@ -20,6 +20,7 @@ Plantilla de reservas para un negocio único construida con **Next.js 16, Prisma
 - **Correo transaccional**: Resend con plantillas HTML/texto para verificación, recuperación, invitación, confirmación, modificación, cancelación y recordatorio; cola `BookingNotification` con reintentos y alerta al negocio tras 5 fallos.
 - **Auditoría**: `BookingEvent` registra creación, confirmación, reprogramación y cancelación con actor y motivo.
 - **Cron**: función programada de Netlify cada 5 minutos para recordatorios (~30 min antes) y reintentos.
+- **Modo demo** (`DEMO_MODE=true`): cuenta administradora pública en `/login`, `pnpm demo:reset` y función programada `demo-reset` cada 6 horas que reinicia la demo; correos reales suprimidos. No usar sobre una base con datos reales.
 
 ## Desarrollo local
 

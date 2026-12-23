@@ -20,7 +20,7 @@ test("humo público y panel en navegador real", async ({ page }) => {
   page.on("pageerror", (error) => errors.push(error.message.slice(0, 200)));
 
   await page.goto("/", { waitUntil: "networkidle" });
-  await expect(page.getByRole("heading", { name: /Corte clásico/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /Corte clásico/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /Reservar cita/ }).first()).toBeVisible();
 
   for (const width of [320, 390, 430]) {

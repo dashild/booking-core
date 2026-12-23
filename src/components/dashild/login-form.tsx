@@ -17,21 +17,26 @@ import { Spinner } from "@dashild/admin/ui/spinner";
 import { authClient } from "../../lib/auth-client";
 import { safeRedirectPath } from "../../lib/safe-redirect";
 
-export function LoginForm({ next }: { next?: string }) {
+export function LoginForm({
+  next,
+  demo,
+  demoResetLabel = "cada 6 horas",
+}: {
+  next?: string;
+  demo?: { email: string; password: string } | null;
+  demoResetLabel?: string;
+}) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function signIn(email: string, password: string) {
     setError(null);
     setPending(true);
-
-    const data = new FormData(event.currentTarget);
     try {
       const result = await authClient.signIn.email({
-        email: String(data.get("email") ?? "").trim(),
-        password: String(data.get("password") ?? ""),
+        email: email.trim(),
+        password,
       });
 
       if (result.error) {
@@ -48,8 +53,41 @@ export function LoginForm({ next }: { next?: string }) {
     }
   }
 
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    await signIn(String(data.get("email") ?? ""), String(data.get("password") ?? ""));
+  }
+
   return (
-    <form onSubmit={onSubmit} method="post" action="/login" className="flex flex-col gap-6">
+    <>
+      {demo ? (
+        <div className="mb-5 flex flex-col gap-3 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm">
+          <div>
+            <p className="font-medium">Acceso de demostración</p>
+            <p className="text-xs text-muted-foreground">
+              Cuenta compartida de administrador para probar el panel. Los datos
+              y cambios se reinician automáticamente {demoResetLabel}.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            className="min-h-11 w-full"
+            onClick={() => signIn(demo.email, demo.password)}
+          >
+            {pending ? <Spinner data-icon="inline-start" /> : null}
+            Entrar en la demo
+          </Button>
+          <p className="break-all text-xs text-muted-foreground">
+            Usuario: <code>{demo.email}</code>
+            <br />
+            Contraseña: <code>{demo.password}</code>
+          </p>
+        </div>
+      ) : null}
+      <form onSubmit={onSubmit} method="post" action="/login" className="flex flex-col gap-6">
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="email">Email</FieldLabel>
@@ -93,5 +131,6 @@ export function LoginForm({ next }: { next?: string }) {
         </Field>
       </FieldGroup>
     </form>
+    </>
   );
 }

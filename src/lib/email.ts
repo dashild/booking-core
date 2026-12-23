@@ -11,6 +11,11 @@ interface EmailMessage {
  * The local outbox is opt-in and keeps password reset URLs out of logs.
  */
 export async function sendEmail(message: EmailMessage): Promise<void> {
+  if (process.env.DEMO_MODE === "true") {
+    // La demo pública no envía correos reales a direcciones arbitrarias.
+    console.info("[demo] Correo omitido", { subject: message.subject });
+    return;
+  }
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
   if (apiKey && from) {
