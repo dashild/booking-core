@@ -41,6 +41,12 @@ export default async function CreditsPage() {
         </li>
       </ul>
       <p>
+        <strong>Fuentes del panel</strong> — Inter, Roboto, Open Sans, Lato,
+        Montserrat, Poppins, Raleway, Nunito, Oswald y Playfair Display, de
+        Google Fonts, distribuidas bajo{" "}
+        <a href="https://openfontlicense.org" target="_blank" rel="noreferrer">SIL Open Font License 1.1</a>.
+      </p>
+      <p>
         Las fuentes se incluyen como archivos locales <code>WOFF2</code> en{" "}
         <code>public/fonts/</code> para no depender de peticiones a terceros.
       </p>

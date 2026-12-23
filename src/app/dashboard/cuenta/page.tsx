@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 };
 
 export default async function PanelAccountRoute() {
-  const { user, theme, timezone, locale } = await loadPanelRequest(`${panel.path}/cuenta`);
+  const { user, theme, timezone, locale, panelAppearance } = await loadPanelRequest(`${panel.path}/cuenta`);
   const { groups } = await loadPanelNavigation(panel, policies, user, locale);
   const canEditStaff = user.roles?.includes("owner") ?? false;
 
@@ -32,7 +32,7 @@ export default async function PanelAccountRoute() {
           path={panel.path}
           section="Mi cuenta"
           theme={theme}
-          primary={panel.theme?.primary}
+          primary={panelAppearance.primary}
           themeToggle={panel.theme?.toggle ?? false}
           nextPath={`${panel.path}/cuenta`}
           maxContentWidth={panel.maxContentWidth}
@@ -47,7 +47,10 @@ export default async function PanelAccountRoute() {
           locale={locale}
           timezone={timezone}
           accountHref={`${panel.path}/cuenta`}
-          brand={panel.brand}
+          brand={{
+            ...(panel.brand ?? {}),
+            ...(panelAppearance.logoUrl ? { logo: panelAppearance.logoUrl } : {}),
+          }}
         >
           <PanelAccountPage
             user={user}

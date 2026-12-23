@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { DEFAULT_THEME_MODE, type ThemeMode } from "@dashild/admin";
 
+import { readPanelAppearance } from "../domain/panel-appearance";
 import { prisma } from "../lib/prisma";
 import { panel } from "./panel";
 
@@ -17,19 +18,19 @@ export async function loadPanelRequest(nextPath = panel.path) {
   if (!user) redirect(`/login?next=${encodeURIComponent(nextPath)}`);
   if (user.role === "customer") notFound();
 
+  const business = await prisma.businessSettings.findUnique({
+    where: { id: 1 },
+    select: { timezone: true, appearance: true },
+  });
+  const panelAppearance = readPanelAppearance(business?.appearance);
   const store = await cookies();
   const cookieTheme = store.get(PANEL_THEME_COOKIE)?.value;
   const theme: ThemeMode =
     cookieTheme === "light" || cookieTheme === "dark" || cookieTheme === "system"
       ? cookieTheme
-      : panel.theme?.defaultMode ?? DEFAULT_THEME_MODE;
-
-  const business = await prisma.businessSettings.findUnique({
-    where: { id: 1 },
-    select: { timezone: true },
-  });
+      : panelAppearance.mode ?? panel.theme?.defaultMode ?? DEFAULT_THEME_MODE;
   const timezone = business?.timezone?.trim() || panel.timezone || "Europe/Madrid";
   const locale = panel.locale ?? "es";
 
-  return { user, theme, timezone, locale };
+  return { user, theme, timezone, locale, panelAppearance };
 }

@@ -4,6 +4,7 @@ import { ThemeScript } from "@dashild/admin";
 import { siteUrl } from "../lib/site";
 import "calendarkit-pro/styles.css";
 import "./globals.css";
+import "./panel-fonts.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl("/")),

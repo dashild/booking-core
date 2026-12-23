@@ -7,6 +7,11 @@ import { RegistryProvider } from "@dashild/admin";
 import { CustomerAccountStatusCell } from "../components/dashild/customer-account-status-cell";
 import { ImageField } from "../components/dashild/image-field";
 import {
+  PanelFontField,
+  PanelThemeModeField,
+  PanelThemePrimaryField,
+} from "../components/dashild/panel-appearance-fields";
+import {
   StaffAccountField,
   StaffPanelRoleField,
 } from "../components/dashild/staff-role-field";
@@ -19,6 +24,9 @@ const cells = {
 
 const fields = {
   "image-field": ImageField,
+  "panel-font": PanelFontField,
+  "panel-theme-mode": PanelThemeModeField,
+  "panel-theme-primary": PanelThemePrimaryField,
   "staff-panel-role": StaffPanelRoleField,
   "staff-account": StaffAccountField,
 };

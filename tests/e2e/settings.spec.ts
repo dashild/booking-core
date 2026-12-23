@@ -57,3 +57,53 @@ test("Configuración: guarda datos, etiquetas, valida reservas y gestiona franja
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   }
 });
+
+
+test("Panel: tema, logo y tipografía se guardan y se aplican", async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const pixel = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+
+  await page.goto("/dashboard/settings?tab=panel");
+  await expect(page.getByRole("radiogroup", { name: "Modo del tema" })).toBeVisible();
+  await page.getByRole("radio", { name: "Oscuro", exact: true }).check();
+  await page.getByRole("radio", { name: "Esmeralda", exact: true }).check();
+  await page.getByRole("radio", { name: "Inter", exact: true }).check();
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "logo.png",
+    mimeType: "image/png",
+    buffer: pixel,
+  });
+  await expect(page.getByText("Imagen subida a la biblioteca del negocio.")).toBeVisible();
+  await page.getByRole("button", { name: "Guardar apariencia del panel" }).click();
+  await expect(page).toHaveURL(/tab=panel&saved=1/);
+  await expect(page.getByRole("status").filter({ hasText: "Cambios guardados" })).toBeVisible();
+
+  await page.goto("/dashboard", { waitUntil: "networkidle" });
+  await expect(page.locator('[data-slot="sidebar-header"] img')).toHaveAttribute("src", /^\/media\//);
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        dark: document.documentElement.classList.contains("dark"),
+        font: document.documentElement.style.fontFamily,
+        panelFont: document.documentElement.dataset.panelFont,
+        primary: getComputedStyle(document.documentElement).getPropertyValue("--sidebar-primary").trim(),
+      })),
+    )
+    .toMatchObject({ dark: true, panelFont: "inter" });
+  const applied = await page.evaluate(() => ({
+    font: document.documentElement.style.fontFamily,
+    primary: getComputedStyle(document.documentElement).getPropertyValue("--sidebar-primary").trim(),
+  }));
+  expect(applied.font).toContain("Inter");
+  expect(applied.primary.toLowerCase()).toContain("34d399");
+
+  await page.goto("/dashboard/settings?tab=panel", { waitUntil: "networkidle" });
+  await expect(page.getByRole("radio", { name: "Oscuro", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Esmeralda", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Inter", exact: true })).toBeChecked();
+});

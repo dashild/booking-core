@@ -29,6 +29,10 @@ Para vender la plantilla a un negocio real, sustitúyelas por fotos propias del 
 
 Ambas se sirven localmente desde `public/fonts/` y se precargan en la landing.
 
+Para la personalización de tipografía del panel se incluyen también en `public/fonts/panel/` (WOFF2 latino, sin peticiones a Google en tiempo de ejecución), bajo SIL Open Font License 1.1:
+
+- **Inter**, **Roboto**, **Open Sans**, **Lato**, **Montserrat**, **Poppins**, **Raleway**, **Nunito**, **Oswald** y **Playfair Display** (Google Fonts).
+
 ## Dependencias principales
 
 - Next.js, React, Prisma: MIT / Apache 2.0 según el proyecto.

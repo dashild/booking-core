@@ -1,10 +1,19 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import type { Prisma } from "@prisma/client";
+import { z } from "zod";
 
+import {
+  isPanelFontId,
+  isPanelLogoUrl,
+  isPanelPrimary,
+  isPanelThemeMode,
+  mergePanelAppearance,
+} from "../../domain/panel-appearance";
 import {
   bookingSettingsError,
   bookingSettingsSchema,
@@ -15,6 +24,7 @@ import {
 } from "../../domain/settings";
 import { prisma } from "../../lib/prisma";
 import { getCurrentUser } from "../../lib/session";
+import { PANEL_THEME_COOKIE } from "../panel-request";
 
 const SETTINGS_PATH = "/dashboard/settings";
 
@@ -122,4 +132,54 @@ export async function deleteBusinessHour(formData: FormData): Promise<void> {
   await prisma.businessHour.deleteMany({ where: { id } });
   revalidatePath(SETTINGS_PATH);
   back("hours");
+}
+
+const panelAppearanceInputSchema = z.object({
+  themeMode: z.string().trim(),
+  themePrimary: z.string().trim(),
+  panelFont: z.string().trim(),
+  logoUrl: z.string().trim().max(2048),
+});
+
+export async function updatePanelSettings(formData: FormData): Promise<void> {
+  await requireOwner();
+  const parsed = panelAppearanceInputSchema.safeParse({
+    themeMode: formData.get("themeMode") ?? "",
+    themePrimary: formData.get("themePrimary") ?? "",
+    panelFont: formData.get("panelFont") ?? "",
+    logoUrl: formData.get("logoUrl") ?? "",
+  });
+  if (!parsed.success) {
+    back("panel", parsed.error.issues[0]?.message ?? "Revisa la apariencia del panel.");
+  }
+  const { themeMode, themePrimary, panelFont, logoUrl } = parsed.data;
+  if (!isPanelThemeMode(themeMode)) back("panel", "El modo del tema no es válido.");
+  if (!isPanelPrimary(themePrimary)) back("panel", "El color del tema no es válido.");
+  if (!isPanelFontId(panelFont)) back("panel", "La tipografía elegida no es válida.");
+  if (logoUrl !== "" && !isPanelLogoUrl(logoUrl)) {
+    back("panel", "La URL del logo no es válida.");
+  }
+
+  const current = await prisma.businessSettings.findUnique({
+    where: { id: 1 },
+    select: { appearance: true },
+  });
+  const appearance = mergePanelAppearance(current?.appearance, {
+    mode: themeMode,
+    primary: themePrimary,
+    font: panelFont,
+    logoUrl: logoUrl || null,
+  });
+  await saveSettings({ appearance: appearance as Prisma.InputJsonValue });
+
+  const store = await cookies();
+  store.set(PANEL_THEME_COOKIE, themeMode, {
+    httpOnly: false,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 365,
+  });
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/cuenta");
+  back("panel");
 }

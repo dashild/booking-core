@@ -15,7 +15,8 @@ Plantilla de reservas para un negocio único construida con **Next.js 16, Prisma
   - estado de notificaciones y reenvío manual;
   - Personal con acceso al panel (Administrador/Recepción/Profesional) y foto por subida o URL;
   - «Mi cuenta» en el pie del sidebar con la ficha de personal vinculada;
-  - campos comunes nativos de Dashild en Configuración (idioma, zona horaria, país y teléfonos con prefijo) y teléfonos de Clientes/Personal.
+  - campos comunes nativos de Dashild en Configuración (idioma, zona horaria, país y teléfonos con prefijo) y teléfonos de Clientes/Personal;
+  - **Configuración → Panel**: modo de tema (sistema/claro/oscuro), color de acento de Dashild, logo propio que sustituye el icono de Dashild y 10 tipografías populares de Google Fonts servidas en local.
 - **Correo transaccional**: Resend con plantillas HTML/texto para verificación, recuperación, invitación, confirmación, modificación, cancelación y recordatorio; cola `BookingNotification` con reintentos y alerta al negocio tras 5 fallos.
 - **Auditoría**: `BookingEvent` registra creación, confirmación, reprogramación y cancelación con actor y motivo.
 - **Cron**: función programada de Netlify cada 5 minutos para recordatorios (~30 min antes) y reintentos.

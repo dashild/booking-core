@@ -4,6 +4,7 @@ import test from "node:test";
 import { allowedNextStatuses, canTransitionBooking } from "../../src/domain/booking-status";
 import { getCalendarFetchRange } from "../../src/domain/calendar";
 import { normalizeOptionalEmail, normalizePhone } from "../../src/domain/phone";
+import { mergePanelAppearance, readPanelAppearance } from "../../src/domain/panel-appearance";
 import { bookingSettingsError, DEFAULT_LABELS, generalSettingsSchema, readLabels } from "../../src/domain/settings";
 
 test("normaliza teléfonos de forma consistente y rechaza valores inválidos", () => {
@@ -99,4 +100,40 @@ test("normaliza campos comunes del negocio con los catálogos de Dashild", () =>
   assert.equal(generalSettingsSchema.safeParse({ ...base, timezone: "Mars/Olympus" }).success, false);
   assert.equal(generalSettingsSchema.safeParse({ ...base, locale: "xx-XX" }).success, false);
   assert.equal(generalSettingsSchema.safeParse({ ...base, phone: "12" }).success, false);
+});
+
+test("lee y valida la apariencia del panel y conserva otras claves de appearance", () => {
+  assert.deepEqual(readPanelAppearance(null), {
+    mode: "system",
+    primary: "indigo",
+    font: "default",
+    logoUrl: null,
+  });
+  assert.deepEqual(
+    readPanelAppearance({
+      panel: {
+        mode: "dark",
+        primary: "emerald",
+        font: "inter",
+        logoUrl: "/media/abc123",
+      },
+    }),
+    { mode: "dark", primary: "emerald", font: "inter", logoUrl: "/media/abc123" },
+  );
+  assert.deepEqual(
+    readPanelAppearance({
+      panel: { mode: "neon", primary: "nope", font: "comic-sans", logoUrl: "javascript:alert(1)" },
+    }),
+    { mode: "system", primary: "indigo", font: "default", logoUrl: null },
+  );
+  assert.deepEqual(
+    mergePanelAppearance(
+      { palette: "legacy", panel: { old: true } },
+      { mode: "light", primary: "sky", font: "roboto", logoUrl: null },
+    ),
+    {
+      palette: "legacy",
+      panel: { mode: "light", primary: "sky", font: "roboto", logoUrl: null },
+    },
+  );
 });

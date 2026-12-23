@@ -41,7 +41,7 @@ export default async function DashildPage({
   params: Promise<{ dashild?: string[] }>;
   searchParams: Promise<SearchParams>;
 }) {
-  const { user, theme, timezone, locale } = await loadPanelRequest();
+  const { user, theme, timezone, locale, panelAppearance } = await loadPanelRequest();
   const runtime = createRuntime(timezone);
   const { visibleResources } = await loadPanelNavigation(panel, policies, user, locale);
 
@@ -52,6 +52,15 @@ export default async function DashildPage({
           ...panel,
           resources: visibleResources,
           timezone,
+          theme: {
+            ...panel.theme,
+            defaultMode: panelAppearance.mode,
+            primary: panelAppearance.primary,
+          },
+          brand: {
+            ...(panel.brand ?? {}),
+            ...(panelAppearance.logoUrl ? { logo: panelAppearance.logoUrl } : {}),
+          },
           auth: { ...panel.auth, getCurrentUser: async () => user },
         }}
         policies={policies}

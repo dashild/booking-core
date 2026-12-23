@@ -13,12 +13,15 @@ import {
   updateBookingSettings,
   updateGeneralSettings,
   updateLabels,
+  updatePanelSettings,
 } from "../actions/settings";
+import { readPanelAppearance } from "../../domain/panel-appearance";
 import { DAY_NAMES, formatMinute, readLabels } from "../../domain/settings";
 import { prisma } from "../../lib/prisma";
 
 const tabs = [
   { id: "general", label: "Información general" },
+  { id: "panel", label: "Panel" },
   { id: "labels", label: "Terminología" },
   { id: "booking", label: "Reservas" },
   { id: "hours", label: "Horarios" },
@@ -72,6 +75,37 @@ const GENERAL_FIELDS: FieldDefinition[] = [
     type: "textarea",
     label: "Descripción extensa",
     rules: { max: 4000 },
+  },
+];
+
+const PANEL_FIELDS: FieldDefinition[] = [
+  {
+    field: "logoUrl",
+    type: "text",
+    label: "Logo del panel",
+    component: "image-field",
+    rules: {
+      max: 2048,
+      pattern: "^(https://[^\\s]+|/media/[A-Za-z0-9]+)$",
+    },
+  },
+  {
+    field: "themeMode",
+    type: "text",
+    label: "Modo del tema",
+    component: "panel-theme-mode",
+  },
+  {
+    field: "themePrimary",
+    type: "text",
+    label: "Color de acento",
+    component: "panel-theme-primary",
+  },
+  {
+    field: "panelFont",
+    type: "text",
+    label: "Tipografía del panel",
+    component: "panel-font",
   },
 ];
 
@@ -141,6 +175,7 @@ export const settingsPage = definePage({
       }),
     ]);
     const labels = readLabels(settings?.labels);
+    const panelAppearance = readPanelAppearance(settings?.appearance);
     const generalOptions = resolveFormFieldOptions(
       GENERAL_FIELDS,
       "es",
@@ -212,6 +247,28 @@ export const settingsPage = definePage({
             }}
             submitLabel="Guardar información general"
           />
+        ) : null}
+
+        {tab === "panel" ? (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-muted-foreground">
+              Personaliza la cabecera y el aspecto del panel de administración.
+              El logo sustituye al icono de Dashild en la barra lateral; la
+              tipografía se aplica a todo el panel.
+            </p>
+            <PageForm
+              locale="es"
+              fields={PANEL_FIELDS}
+              action={updatePanelSettings}
+              defaultValues={{
+                logoUrl: panelAppearance.logoUrl ?? "",
+                themeMode: panelAppearance.mode,
+                themePrimary: panelAppearance.primary,
+                panelFont: panelAppearance.font,
+              }}
+              submitLabel="Guardar apariencia del panel"
+            />
+          </div>
         ) : null}
 
         {tab === "labels" ? (
