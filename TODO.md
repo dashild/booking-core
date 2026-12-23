@@ -80,7 +80,7 @@ Base actual: P0 + P1 + P2 implementados (diciembre 2026) · producción https://
 - [ ] Documentación de comprador: instalación, Netlify/Neon/Resend/DNS, seed, personalización, backups y actualización.
 - [ ] Demo pública limpia con credenciales de demo y sin datos de pruebas.
   - [x] Código de modo demo: `DEMO_MODE`, cuenta admin compartida en `/login`, `pnpm demo:reset`, Scheduled Function `demo-reset` cada 6 h (configurable a 12 h), supresión de correos reales y protección de la cuenta demo.
-  - [ ] Activar en producción: backup/rama Neon, decidir 6 h o 12 h, configurar `DEMO_MODE`/`DEMO_ADMIN_EMAIL`/`DEMO_ADMIN_PASSWORD` en Netlify y ejecutar el primer reset (borra los 2 datos no demo y el propietario actual).
+  - [x] Activado en producción el 2026-12-23: rama Neon `demo` creada desde `production` (la rama `production` conserva los datos originales como respaldo), Netlify apuntando a la rama `demo`, `DEMO_MODE=true`, cuenta pública `demo@nortebarberia.test` en `/login`, primer reset ejecutado y Scheduled Function `demo-reset` activa cada 6 h (`0 */6 * * *`).
 - [ ] Revisar requisitos y categoría vigentes de Envato.
 - [ ] Revisar licencias de fotos, fuentes, dependencias y ausencia de secretos.
 - [ ] Descripción, capturas, vídeo y política de soporte/versiones.
