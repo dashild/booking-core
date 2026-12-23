@@ -12,6 +12,7 @@ import { dateInTimeZone } from "../../domain/availability";
 import { dayName, formatCalendarDate, formatTime, parseCalendarDate } from "../../domain/calendar";
 import { linkCustomerForVerifiedUser } from "../../domain/customer-accounts";
 import { getPublicAvailability } from "../../domain/public-availability";
+import { safeImageUrl } from "../../lib/media-url";
 import { prisma } from "../../lib/prisma";
 import { getCurrentUser } from "../../lib/session";
 import { PublicHeader } from "../../components/public/public-header";
@@ -130,10 +131,7 @@ export default async function PublicBookingPage({
     time: selectedSlot ? slotTime : undefined,
     slotStaff: selectedSlot ? slotStaff : undefined,
   });
-  const logo =
-    settings?.logoUrl && /^https?:\/\//i.test(settings.logoUrl)
-      ? settings.logoUrl
-      : null;
+  const logo = safeImageUrl(settings?.logoUrl);
 
   return (
     <div className="barber-page flex min-h-svh flex-col bg-[#0b0b0c] text-[#f4efe6]">

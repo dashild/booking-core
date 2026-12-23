@@ -1,6 +1,6 @@
 # Plan y criterios de salida
 
-**Estado:** Booking Core está en Dashild `0.1.0-alpha.20`, con P0, P1 y P2 implementados sobre Next.js 16, Prisma 7, Better Auth, PostgreSQL y despliegue Netlify/Neon.
+**Estado:** Booking Core está en Dashild `0.1.0-alpha.21`, con P0, P1 y P2 implementados sobre Next.js 16, Prisma 7, Better Auth, PostgreSQL y despliegue Netlify/Neon.
 
 **Completado:**
 

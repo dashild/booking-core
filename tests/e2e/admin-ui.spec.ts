@@ -82,6 +82,7 @@ test("Personal: foto subida y rol de administrador para un miembro del equipo", 
   await page.getByLabel("Nombre", { exact: true }).fill(firstName);
   await page.getByLabel("Apellidos", { exact: true }).fill("Staff");
   await page.getByLabel("Correo electrónico", { exact: true }).fill(email);
+  await page.getByLabel("Color del calendario", { exact: true }).fill("#abc");
   await page.getByLabel("Acceso al panel", { exact: true }).selectOption("staff");
   await page.locator('input[type="file"]').setInputFiles({
     name: "foto.png",
@@ -98,7 +99,7 @@ test("Personal: foto subida y rol de administrador para un miembro del equipo", 
   let photoUrl = "";
   try {
     const row = await db.query(
-      `SELECT s.id, s."photoUrl", s."panelRole"::text AS "panelRole", u.role::text AS "userRole"
+      `SELECT s.id, s."photoUrl", s."panelRole"::text AS "panelRole", s.color, u.role::text AS "userRole"
          FROM "Staff" s JOIN "User" u ON u.id = s."userId"
         WHERE s.email = $1`,
       [email],
@@ -108,6 +109,7 @@ test("Personal: foto subida y rol de administrador para un miembro del equipo", 
     photoUrl = row.rows[0].photoUrl as string;
     expect(row.rows[0].panelRole).toBe("staff");
     expect(row.rows[0].userRole).toBe("staff");
+    expect(row.rows[0].color).toBe("#AABBCC");
     expect(photoUrl).toMatch(/^\/media\//);
     const media = await request.get(photoUrl);
     expect(media.status()).toBe(200);

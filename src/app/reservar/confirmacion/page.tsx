@@ -5,6 +5,7 @@ import { PublicFooter } from "../../../components/public/public-footer";
 import { ScrollToTop } from "../../../components/public/scroll-to-top";
 import { formatCalendarDate, formatTime } from "../../../domain/calendar";
 import { dateInTimeZone } from "../../../domain/availability";
+import { safeImageUrl } from "../../../lib/media-url";
 import { prisma } from "../../../lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -59,10 +60,7 @@ export default async function ConfirmationPage({
   ]);
 
   const onlineBooking = settings?.onlineBooking ?? false;
-  const logo =
-    settings?.logoUrl && /^https?:\/\//i.test(settings.logoUrl)
-      ? settings.logoUrl
-      : null;
+  const logo = safeImageUrl(settings?.logoUrl);
   const businessName = settings?.name ?? "Booking Core";
 
   if (!booking) {

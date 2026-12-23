@@ -4,9 +4,9 @@ allowBuilds:
   esbuild: true
   sharp: true
 minimumReleaseAgeExclude:
-  - "@dashild/admin@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20"
-  - "@dashild/cli@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20"
-  - "@dashild/core@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20"
-  - "@dashild/prisma@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20"
+  - "@dashild/admin@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20 || 0.1.0-alpha.21"
+  - "@dashild/cli@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20 || 0.1.0-alpha.21"
+  - "@dashild/core@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20 || 0.1.0-alpha.21"
+  - "@dashild/prisma@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20 || 0.1.0-alpha.21"
 overrides:
   mysql2: ">=3.27.0"

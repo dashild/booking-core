@@ -1,4 +1,8 @@
-import { normalizeCommonField } from "@dashild/core";
+import {
+  normalizeCommonField,
+  normalizeUrl,
+  type CommonFieldType,
+} from "@dashild/core";
 import { z } from "zod";
 
 export const DAY_NAMES = [
@@ -25,7 +29,7 @@ const textEmail = z
   .refine((value) => value === "" || z.string().email().safeParse(value).success, "El correo electrónico no es válido.");
 
 function commonText(
-  type: "locale" | "timezone" | "country" | "phone",
+  type: CommonFieldType,
   options: { required?: boolean; defaultCountry?: string } = {},
 ) {
   return z.string().transform((raw, ctx) => {
@@ -54,6 +58,26 @@ function commonText(
   });
 }
 
+function nullableUrl(max: number) {
+  return z.string().transform((raw, ctx) => {
+    const value = raw.trim();
+    if (value === "") return null;
+    if (value.length > max) {
+      ctx.addIssue({ code: "custom", message: `Máximo ${max} caracteres.` });
+      return z.NEVER;
+    }
+    const result = normalizeUrl(value, { allowRelative: true }, "es");
+    if (!result.ok) {
+      ctx.addIssue({
+        code: "custom",
+        message: result.message ?? "La URL no es válida.",
+      });
+      return z.NEVER;
+    }
+    return result.value ?? null;
+  });
+}
+
 export const generalSettingsSchema = z.object({
   name: z.string().trim().min(1, "El nombre comercial es obligatorio.").max(120),
   legalName: nullableText(160),
@@ -61,7 +85,7 @@ export const generalSettingsSchema = z.object({
   businessType: z.string().trim().min(1).max(60),
   shortDescription: z.string().trim().max(300),
   longDescription: z.string().trim().max(4000),
-  logoUrl: nullableText(2048),
+  logoUrl: nullableUrl(2048),
   phone: commonText("phone", { defaultCountry: "ES" }),
   whatsapp: commonText("phone", { defaultCountry: "ES" }),
   email: textEmail,
@@ -72,7 +96,7 @@ export const generalSettingsSchema = z.object({
   country: commonText("country", { required: true }),
   timezone: commonText("timezone", { required: true }),
   locale: commonText("locale", { required: true }),
-  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Usa un código ISO de tres letras."),
+  currency: commonText("currency", { required: true }),
 });
 
 export type GeneralSettingsInput = z.infer<typeof generalSettingsSchema>;

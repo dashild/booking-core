@@ -47,9 +47,10 @@ const GENERAL_FIELDS: FieldDefinition[] = [
   { field: "email", type: "email", label: "Correo electrónico", rules: { max: 254 } },
   {
     field: "logoUrl",
-    type: "text",
+    type: "url",
     label: "Sitio web / logotipo (URL)",
-    rules: { max: 2048 },
+    component: "image-field",
+    allowRelative: true,
   },
   { field: "address", type: "text", label: "Dirección", rules: { max: 240 } },
   { field: "postalCode", type: "text", label: "Código postal", rules: { max: 20 } },
@@ -60,9 +61,9 @@ const GENERAL_FIELDS: FieldDefinition[] = [
   { field: "locale", type: "locale", label: "Idioma", rules: { required: true } },
   {
     field: "currency",
-    type: "text",
+    type: "currency",
     label: "Moneda (ISO)",
-    rules: { required: true, pattern: "^[A-Za-z]{3}$" },
+    rules: { required: true },
   },
   {
     field: "shortDescription",
@@ -81,13 +82,10 @@ const GENERAL_FIELDS: FieldDefinition[] = [
 const PANEL_FIELDS: FieldDefinition[] = [
   {
     field: "logoUrl",
-    type: "text",
+    type: "url",
     label: "Logo del panel",
     component: "image-field",
-    rules: {
-      max: 2048,
-      pattern: "^(https://[^\\s]+|/media/[A-Za-z0-9]+)$",
-    },
+    allowRelative: true,
   },
   {
     field: "themeMode",

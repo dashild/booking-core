@@ -1,4 +1,4 @@
-import type { PanelColor } from "@dashild/core";
+import { normalizeUrl, type PanelColor } from "@dashild/core";
 
 export type PanelThemeMode = "system" | "light" | "dark";
 
@@ -107,8 +107,6 @@ export const DEFAULT_PANEL_APPEARANCE: PanelAppearance = {
   logoUrl: null,
 };
 
-export const PANEL_LOGO_PATTERN = /^(https:\/\/[^\s]+|\/media\/[A-Za-z0-9]+)$/;
-
 export function isPanelThemeMode(value: unknown): value is PanelThemeMode {
   return PANEL_MODE_OPTIONS.some((option) => option.value === value);
 }
@@ -122,7 +120,8 @@ export function isPanelFontId(value: unknown): value is PanelFontId {
 }
 
 export function isPanelLogoUrl(value: string): boolean {
-  return PANEL_LOGO_PATTERN.test(value);
+  const result = normalizeUrl(value, { allowRelative: true }, "es");
+  return result.ok && Boolean(result.value);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -5,6 +5,7 @@ import { preload } from "react-dom";
 import { PublicHeader } from "../components/public/public-header";
 import { PublicFooter } from "../components/public/public-footer";
 import { DAY_NAMES, formatMinute } from "../domain/settings";
+import { safeImageUrl } from "../lib/media-url";
 import { prisma } from "../lib/prisma";
 import { siteUrl } from "../lib/site";
 
@@ -141,7 +142,7 @@ export default async function Home() {
     list.push(hour);
     rangesByDay.set(hour.dayOfWeek, list);
   }
-  const logo = safeExternalUrl(settings?.logoUrl);
+  const logo = safeImageUrl(settings?.logoUrl);
   const shortDescription =
     settings?.shortDescription ||
     "Cortes de precisión, afeitado clásico y cuidado real. Sin prisas. Con carácter.";
@@ -459,7 +460,7 @@ export default async function Home() {
               </h2>
               <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {staff.map((member) => {
-                  const photo = safeExternalUrl(member.photoUrl);
+                  const photo = safeImageUrl(member.photoUrl);
                   const initials = `${member.firstName.charAt(0)}${member.lastName.charAt(0)}`.toUpperCase();
                   return (
                     <li

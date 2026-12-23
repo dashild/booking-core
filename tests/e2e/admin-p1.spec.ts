@@ -268,7 +268,7 @@ test("Panel: reprogramar reserva y reenviar notificación fallida", async ({ pag
     await page.goto(`/dashboard/bookings?q=${encodeURIComponent(reference!)}`);
     await openRowAction(page, reference!, "Reprogramar");
     await page.getByLabel("Nueva fecha", { exact: true }).fill(day);
-    await page.getByLabel("Nueva hora (HH:MM)", { exact: true }).fill("03:30");
+    await page.getByLabel("Nueva hora", { exact: true }).fill("03:30");
     await confirmDialog(page);
     await expect
       .poll(

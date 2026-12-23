@@ -100,6 +100,9 @@ test("normaliza campos comunes del negocio con los catálogos de Dashild", () =>
   assert.equal(generalSettingsSchema.safeParse({ ...base, timezone: "Mars/Olympus" }).success, false);
   assert.equal(generalSettingsSchema.safeParse({ ...base, locale: "xx-XX" }).success, false);
   assert.equal(generalSettingsSchema.safeParse({ ...base, phone: "12" }).success, false);
+  assert.equal(generalSettingsSchema.safeParse({ ...base, currency: "ZZZ" }).success, false);
+  assert.equal(generalSettingsSchema.safeParse({ ...base, logoUrl: "/media/abc123" }).success, true);
+  assert.equal(generalSettingsSchema.safeParse({ ...base, logoUrl: "javascript:alert(1)" }).success, false);
 });
 
 test("lee y valida la apariencia del panel y conserva otras claves de appearance", () => {

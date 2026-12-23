@@ -165,12 +165,9 @@ export const bookingResource = defineResource({
           },
           {
             field: "time",
-            type: "text",
-            label: "Nueva hora (HH:MM)",
-            rules: {
-              required: true,
-              pattern: "^([01]\\d|2[0-3]):[0-5]\\d$",
-            },
+            type: "time",
+            label: "Nueva hora",
+            rules: { required: true },
           },
         ],
       },

@@ -1,6 +1,6 @@
 # Booking Core — Norte Barbería
 
-Plantilla de reservas para un negocio único construida con **Next.js 16, Prisma 7, Better Auth, Dashild `0.1.0-alpha.20` y PostgreSQL**. Incluye una web pública de barbería urbana, reserva online para invitados o clientes, área privada de cliente y panel de administración.
+Plantilla de reservas para un negocio único construida con **Next.js 16, Prisma 7, Better Auth, Dashild `0.1.0-alpha.21` y PostgreSQL**. Incluye una web pública de barbería urbana, reserva online para invitados o clientes, área privada de cliente y panel de administración.
 
 ## Funcionalidades
 
@@ -15,7 +15,8 @@ Plantilla de reservas para un negocio único construida con **Next.js 16, Prisma
   - estado de notificaciones y reenvío manual;
   - Personal con acceso al panel (Administrador/Recepción/Profesional) y foto por subida o URL;
   - «Mi cuenta» en el pie del sidebar con la ficha de personal vinculada;
-  - campos comunes nativos de Dashild en Configuración (idioma, zona horaria, país y teléfonos con prefijo) y teléfonos de Clientes/Personal;
+  - campos comunes nativos de Dashild en Configuración (idioma, zona horaria, país, moneda y teléfonos con prefijo) y teléfonos de Clientes/Personal;
+  - campos nativos `color` (selector de color del calendario en Personal/Servicios con paleta), `url` (logo, fotos e imágenes con subida local o URL) y `time` (reprogramación de reservas);
   - **Configuración → Panel**: modo de tema (sistema/claro/oscuro), color de acento de Dashild, logo propio que sustituye el icono de Dashild y 10 tipografías populares de Google Fonts servidas en local.
 - **Correo transaccional**: Resend con plantillas HTML/texto para verificación, recuperación, invitación, confirmación, modificación, cancelación y recordatorio; cola `BookingNotification` con reintentos y alerta al negocio tras 5 fallos.
 - **Auditoría**: `BookingEvent` registra creación, confirmación, reprogramación y cancelación con actor y motivo.
