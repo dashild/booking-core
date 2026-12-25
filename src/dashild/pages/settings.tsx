@@ -328,6 +328,7 @@ export const settingsPage = definePage({
               <Toggle name="allowGuests" label="Permitir reservas como invitado" defaultChecked={settings?.allowGuests ?? true} />
               <Toggle name="publicRegistration" label="Permitir registro público de clientes" defaultChecked={settings?.publicRegistration ?? false} />
               <Toggle name="autoConfirm" label="Confirmar reservas automáticamente" defaultChecked={settings?.autoConfirm ?? false} />
+              <Toggle name="requireGuestVerification" label="Requerir verificación de correo a invitados" defaultChecked={settings?.requireGuestVerification ?? false} />
               <Toggle name="allowStaffSelection" label="Permitir elegir profesional" defaultChecked={settings?.allowStaffSelection ?? true} />
               <Toggle name="allowStaffAssignment" label="Permitir asignación automática de profesional" defaultChecked={settings?.allowStaffAssignment ?? true} />
               <Toggle name="allowCancellation" label="Permitir cancelaciones online" defaultChecked={settings?.allowCancellation ?? false} />
@@ -355,6 +356,12 @@ export const settingsPage = definePage({
               </Field>
               <Field label="Antelación para reprogramar (minutos)">
                 <input name="reschedulingMinutes" type="number" inputMode="numeric" min={0} max={525600} required defaultValue={String(settings?.reschedulingMinutes ?? 1440)} className={inputClass} />
+              </Field>
+              <Field label="Verificación de reservas de invitados">
+                <select name="guestVerificationMethod" defaultValue={settings?.guestVerificationMethod ?? "link"} className={inputClass}>
+                  <option value="link">Enlace por correo</option>
+                  <option value="otp">Código OTP por correo</option>
+                </select>
               </Field>
             </div>
             <Field label="Mensaje de confirmación">

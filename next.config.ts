@@ -52,6 +52,18 @@ const nextConfig: NextConfig = {
             : []),
         ],
       },
+      {
+        source: "/reserva/:path*",
+        headers: [{ key: "Cache-Control", value: "no-store, max-age=0" }],
+      },
+      {
+        source: "/reservar/verificar",
+        headers: [{ key: "Cache-Control", value: "no-store, max-age=0" }],
+      },
+      {
+        source: "/reservar/confirmacion",
+        headers: [{ key: "Cache-Control", value: "no-store, max-age=0" }],
+      },
     ];
   },
 };

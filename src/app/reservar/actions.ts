@@ -5,9 +5,14 @@ import { z } from "zod";
 
 import { localTimeToInstant } from "../../domain/availability";
 import { BookingError, createBooking } from "../../domain/bookings";
+import { createGuestBookingArtifacts } from "../../domain/guest-access";
 import { linkCustomerForVerifiedUser } from "../../domain/customer-accounts";
 import { normalizeOptionalEmail, normalizePhone } from "../../domain/phone";
 import { parseTimeInput } from "../../domain/settings";
+import {
+  sendGuestAccessMessage,
+  sendGuestVerificationMessage,
+} from "../../lib/guest-emails";
 import { prisma } from "../../lib/prisma";
 import { isRateLimited } from "../../lib/rate-limit";
 import { getCurrentUser } from "../../lib/session";
@@ -64,7 +69,13 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
 
   const settings = await prisma.businessSettings.findUnique({
     where: { id: 1 },
-    select: { onlineBooking: true, allowGuests: true, timezone: true },
+    select: {
+      onlineBooking: true,
+      allowGuests: true,
+      timezone: true,
+      requireGuestVerification: true,
+      guestVerificationMethod: true,
+    },
   });
   if (!settings?.onlineBooking) {
     back(selection, "Las reservas online no están disponibles en este momento.");
@@ -72,6 +83,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
   const timezone = settings.timezone;
   const user = await getCurrentUser();
   let customerId: string;
+  let guestName = "";
 
   try {
     if (!user) {
@@ -86,6 +98,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
       }
       const phone = normalizePhone(input.phone);
       if (!phone) back(selection, "Introduce un teléfono válido.");
+      guestName = `${input.firstName} ${input.lastName}`.trim();
       const existing = await prisma.customer.findUnique({ where: { phone }, select: { id: true, active: true } });
       if (existing) {
         if (!existing.active) back(selection, "El cliente no está activo.");
@@ -144,6 +157,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
   if (minute === null) back(selection, "La hora seleccionada no es válida.");
 
   try {
+    const guestVerificationRequired = !user && Boolean(settings.requireGuestVerification);
     const booking = await createBooking({
       customerId: customerId!,
       serviceId: input.serviceId,
@@ -151,12 +165,61 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
       startsAt: localTimeToInstant(input.date, minute, timezone),
       source: "online",
       customerNotes: input.customerNotes || null,
+      guestVerificationRequired,
       actor: { type: "customer", userId: user?.id },
     });
     if (user) {
       redirect(`/cuenta/citas/${booking.id}?creada=1`);
     }
-    redirect(`/reservar/confirmacion?ref=${encodeURIComponent(booking.reference)}`);
+
+    let accessToken: string | null = null;
+    try {
+      const artifacts = await createGuestBookingArtifacts(booking.id, {
+        requireVerification: guestVerificationRequired,
+        method: settings.guestVerificationMethod,
+      });
+      accessToken = artifacts.accessToken;
+      try {
+        if (artifacts.verification) {
+          await sendGuestVerificationMessage({
+            email: input.email,
+            name: guestName,
+            reference: booking.reference,
+            method: artifacts.verification.method,
+            verificationToken:
+              artifacts.verification.method === "link"
+                ? artifacts.verification.token
+                : undefined,
+            code:
+              artifacts.verification.method === "otp"
+                ? artifacts.verification.code
+                : undefined,
+            accessToken: artifacts.accessToken,
+          });
+        } else {
+          await sendGuestAccessMessage({
+            email: input.email,
+            name: guestName,
+            reference: booking.reference,
+            accessToken: artifacts.accessToken,
+          });
+        }
+      } catch (error) {
+        console.error("No se pudo enviar el enlace de gestión de invitado", {
+          bookingId: booking.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    } catch (error) {
+      console.error("No se pudo crear el token de acceso de invitado", {
+        bookingId: booking.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    const confirmation = new URLSearchParams({ ref: booking.reference });
+    if (accessToken) confirmation.set("token", accessToken);
+    redirect(`/reservar/confirmacion?${confirmation.toString()}`);
   } catch (error) {
     if (error instanceof BookingError) back(selection, error.message);
     throw error;

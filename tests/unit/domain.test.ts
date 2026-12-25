@@ -44,6 +44,8 @@ test("valida combinaciones de configuración de reservas", () => {
     allowGuests: true,
     publicRegistration: false,
     autoConfirm: false,
+    requireGuestVerification: false,
+    guestVerificationMethod: "link" as const,
     allowStaffSelection: true,
     allowStaffAssignment: true,
     allowCancellation: false,

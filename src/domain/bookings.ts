@@ -37,6 +37,7 @@ const createBookingSchema = z.object({
   source: z.enum(["online", "manual", "phone", "whatsapp", "walk_in"]).default("manual"),
   customerNotes: z.string().trim().max(2000).nullable().optional().transform((value) => value || null),
   internalNotes: z.string().trim().max(2000).nullable().optional().transform((value) => value || null),
+  guestVerificationRequired: z.boolean().optional(),
   actor: bookingActorSchema.optional(),
 });
 
@@ -227,7 +228,12 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
           durationMinutes: service.durationMinutes,
           priceCents: service.priceCents,
           bufferMinutes: service.bufferMinutes + availabilitySettings.gapMinutes,
-          status: settings?.autoConfirm ? "confirmed" : "pending",
+          status: input.guestVerificationRequired
+            ? "pending"
+            : settings?.autoConfirm
+              ? "confirmed"
+              : "pending",
+          guestVerificationRequired: input.guestVerificationRequired ?? false,
           source: input.source as BookingSource,
           customerNotes: input.customerNotes,
           internalNotes: input.internalNotes,

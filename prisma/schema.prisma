@@ -126,6 +126,8 @@ model BusinessSettings {
   allowGuests          Boolean  @default(true)
   publicRegistration   Boolean  @default(false)
   autoConfirm          Boolean  @default(false)
+  requireGuestVerification Boolean @default(false)
+  guestVerificationMethod GuestVerificationMethod @default(link)
   allowStaffSelection  Boolean  @default(true)
   allowStaffAssignment Boolean  @default(true)
   allowCancellation    Boolean  @default(false)
@@ -241,10 +243,15 @@ model Booking {
   internalNotes      String?
   cancellationReason String?
   cancelledAt        DateTime?     @db.Timestamptz(3)
+  guestVerificationRequired Boolean @default(false)
+  guestEmailVerifiedAt DateTime?   @db.Timestamptz(3)
+  guestVerificationExpiresAt DateTime? @db.Timestamptz(3)
   createdAt          DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
   notifications      BookingNotification[]
   events             BookingEvent[]
+  accessTokens       BookingAccessToken[]
+  guestVerifications GuestVerification[]
 
   @@index([staffId, startsAt])
   @@index([customerId, startsAt])
@@ -280,6 +287,42 @@ model BookingEvent {
   createdAt    DateTime          @default(now()) @db.Timestamptz(3)
 
   @@index([bookingId, createdAt])
+}
+
+enum GuestVerificationMethod {
+  link
+  otp
+}
+
+model BookingAccessToken {
+  id         String    @id @default(cuid())
+  bookingId  String
+  booking    Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime  @db.Timestamptz(3)
+  revokedAt  DateTime? @db.Timestamptz(3)
+  lastUsedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([bookingId])
+  @@index([expiresAt])
+}
+
+model GuestVerification {
+  id          String                  @id @default(cuid())
+  bookingId   String
+  booking     Booking                 @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  method      GuestVerificationMethod
+  tokenHash   String?                 @unique
+  codeHash    String?
+  expiresAt   DateTime                @db.Timestamptz(3)
+  attempts    Int                     @default(0)
+  maxAttempts Int                     @default(5)
+  consumedAt  DateTime?               @db.Timestamptz(3)
+  createdAt   DateTime                @default(now()) @db.Timestamptz(3)
+
+  @@index([bookingId, method])
+  @@index([expiresAt])
 }
 
 enum BookingNotificationKind {

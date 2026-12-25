@@ -5,6 +5,7 @@ import { PublicFooter } from "../../../components/public/public-footer";
 import { ScrollToTop } from "../../../components/public/scroll-to-top";
 import { formatCalendarDate, formatTime } from "../../../domain/calendar";
 import { dateInTimeZone } from "../../../domain/availability";
+import { getBookingForGuestToken } from "../../../domain/guest-access";
 import { safeImageUrl } from "../../../lib/media-url";
 import { prisma } from "../../../lib/prisma";
 
@@ -29,34 +30,11 @@ export default async function ConfirmationPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const reference = first(params.ref)?.trim();
-  if (!reference) {
-    return (
-      <div className="barber-page min-h-svh bg-[#0b0b0c] text-[#f4efe6]">
-        <PublicHeader name="Booking Core" onlineBooking={false} homePrefix="/" />
-        <main id="contenido" className="mx-auto flex min-h-[70svh] max-w-xl flex-col justify-center gap-4 px-4 py-12">
-          <h1 className="barber-display text-5xl leading-none">Confirmación de reserva</h1>
-          <p role="alert" className="text-sm text-red-300">
-            Falta la referencia de la reserva.
-          </p>
-          <Link href="/" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b]">
-            ← Volver al inicio
-          </Link>
-        </main>
-      </div>
-    );
-  }
+  const token = first(params.token)?.trim();
 
   const [settings, booking] = await Promise.all([
     prisma.businessSettings.findUnique({ where: { id: 1 } }),
-    prisma.booking.findUnique({
-      where: { reference },
-      include: {
-        customer: { select: { firstName: true, lastName: true } },
-        service: { select: { name: true, durationMinutes: true } },
-        staff: { select: { firstName: true, lastName: true } },
-      },
-    }),
+    token ? getBookingForGuestToken(token) : Promise.resolve(null),
   ]);
 
   const onlineBooking = settings?.onlineBooking ?? false;
@@ -74,9 +52,10 @@ export default async function ConfirmationPage({
           homePrefix="/"
         />
         <main id="contenido" className="mx-auto flex min-h-[70svh] max-w-xl flex-col justify-center gap-4 px-4 py-12">
-          <h1 className="barber-display text-5xl leading-none">Confirmación de reserva</h1>
-          <p role="alert" className="text-sm text-red-300">
-            No encontramos ninguna reserva con esa referencia.
+          <h1 className="barber-display text-5xl leading-none">Consulta tu reserva</h1>
+          <p role="alert" className="text-sm text-[#e7e1d6]/70">
+            El enlace no es válido o ha caducado. Si acabas de reservar, revisa el correo
+            que te hemos enviado para gestionar tu cita o contacta con el negocio.
           </p>
           <Link href="/" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b]">
             ← Volver al inicio
@@ -170,9 +149,13 @@ export default async function ConfirmationPage({
         ) : null}
 
         <p className="text-sm text-[#e7e1d6]/65">
-          {booking.status === "pending"
-            ? "El negocio revisará la reserva y la confirmará."
-            : "Guarda tu referencia para identificarte al llegar."}
+          {booking.status === "pending" &&
+          booking.guestVerificationRequired &&
+          !booking.guestEmailVerifiedAt
+            ? "Revisa tu correo y verifica tu solicitud para continuar."
+            : booking.status === "pending"
+              ? "El negocio revisará la reserva y la confirmará."
+              : "Guarda tu referencia para identificarte al llegar."}
         </p>
 
         <div className="flex flex-wrap gap-3">

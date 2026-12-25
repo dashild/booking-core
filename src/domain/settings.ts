@@ -129,6 +129,8 @@ export const bookingSettingsSchema = z.object({
   allowGuests: z.boolean(),
   publicRegistration: z.boolean(),
   autoConfirm: z.boolean(),
+  requireGuestVerification: z.boolean(),
+  guestVerificationMethod: z.enum(["link", "otp"]),
   allowStaffSelection: z.boolean(),
   allowStaffAssignment: z.boolean(),
   allowCancellation: z.boolean(),
