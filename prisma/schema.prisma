@@ -25,6 +25,8 @@ model User {
   accounts      Account[]
   customer      Customer?
   staff         Staff?
+  customerAccountLinks          CustomerAccountLink[]
+  customerIdentityVerifications CustomerIdentityVerification[]
 }
 
 enum UserRole {
@@ -72,11 +74,26 @@ model Customer {
   bookings      Booking[]
   contacts      CustomerContact[]
   blockEvents   CustomerBlockEvent[]
+  identityStatus CustomerIdentityStatus @default(legacy_unverified)
+  mergedIntoId  String?
+  mergedInto    Customer? @relation("CustomerMergeTombstone", fields: [mergedIntoId], references: [id], onDelete: Restrict)
+  mergedFrom    Customer[] @relation("CustomerMergeTombstone")
+  mergedAt      DateTime? @db.Timestamptz(3)
+  accountLinks  CustomerAccountLink[]
+  identityVerifications CustomerIdentityVerification[]
+  mergeSources  CustomerMerge[] @relation("CustomerMergeSource")
+  mergeTargets  CustomerMerge[] @relation("CustomerMergeTarget")
   createdAt     DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
 
   @@index([phone])
   @@index([email])
+  @@index([mergedIntoId])
+}
+
+enum CustomerIdentityStatus {
+  legacy_unverified
+  verified
 }
 
 enum CustomerContactType {
@@ -116,6 +133,109 @@ model CustomerBlockEvent {
   createdAt   DateTime            @default(now()) @db.Timestamptz(3)
 
   @@index([customerId, createdAt])
+}
+
+enum CustomerAccountLinkStatus {
+  pending
+  verified
+  revoked
+}
+
+enum CustomerAccountLinkMethod {
+  legacy_migration
+  registration
+  invitation
+  manual_verified
+  claim_contact
+  claim_booking
+  claim_review
+  merge
+}
+
+model CustomerAccountLink {
+  id              String                    @id @default(cuid())
+  customerId      String
+  customer        Customer                  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status          CustomerAccountLinkStatus @default(pending)
+  method          CustomerAccountLinkMethod
+  evidence        String?
+  createdAt       DateTime                  @default(now()) @db.Timestamptz(3)
+  verifiedAt      DateTime?                 @db.Timestamptz(3)
+  revokedAt       DateTime?                 @db.Timestamptz(3)
+  revokedByUserId String?
+  updatedAt       DateTime                  @updatedAt @db.Timestamptz(3)
+
+  @@index([customerId, status])
+  @@index([userId, status])
+}
+
+enum CustomerIdentityVerificationPurpose {
+  claim_customer
+  claim_booking
+  merge_accounts
+}
+
+enum CustomerIdentityVerificationChannel {
+  email_otp
+  verified_booking
+  manual_review
+}
+
+enum CustomerIdentityVerificationStatus {
+  pending
+  awaiting_review
+  verified
+  rejected
+  expired
+  cancelled
+}
+
+model CustomerIdentityVerification {
+  id               String                              @id @default(cuid())
+  customerId       String
+  customer         Customer                            @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  userId           String?
+  user             User?                               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookingId        String?
+  booking          Booking?                            @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  purpose          CustomerIdentityVerificationPurpose
+  channel          CustomerIdentityVerificationChannel
+  status           CustomerIdentityVerificationStatus  @default(pending)
+  codeHash         String?
+  tokenHash        String?                             @unique
+  expiresAt        DateTime                            @db.Timestamptz(3)
+  attempts         Int                                 @default(0)
+  maxAttempts      Int                                 @default(5)
+  consumedAt       DateTime?                           @db.Timestamptz(3)
+  requiresReview   Boolean                             @default(false)
+  evidence         String?
+  reviewedByUserId String?
+  reviewedAt       DateTime?                           @db.Timestamptz(3)
+  reviewNote       String?
+  createdAt        DateTime                            @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                            @updatedAt @db.Timestamptz(3)
+
+  @@index([customerId, status])
+  @@index([userId, status])
+  @@index([expiresAt])
+}
+
+model CustomerMerge {
+  id               String   @id @default(cuid())
+  sourceCustomerId String   @unique
+  sourceCustomer   Customer @relation("CustomerMergeSource", fields: [sourceCustomerId], references: [id], onDelete: Restrict)
+  targetCustomerId String
+  targetCustomer   Customer @relation("CustomerMergeTarget", fields: [targetCustomerId], references: [id], onDelete: Restrict)
+  actorUserId      String?
+  reason           String
+  absorbedUserId   String?
+  idempotencyKey   String?  @unique
+  summary          Json     @default("{}")
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([targetCustomerId])
 }
 
 model Staff {
@@ -301,6 +421,7 @@ model Booking {
   events             BookingEvent[]
   accessTokens       BookingAccessToken[]
   guestVerifications GuestVerification[]
+  identityVerifications CustomerIdentityVerification[]
 
   @@index([staffId, startsAt])
   @@index([customerId, startsAt])

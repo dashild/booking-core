@@ -219,24 +219,35 @@ export async function detectCustomerDuplicates(input: {
 
   if (phone) {
     const contacts = await prisma.customerContact.findMany({
-      where: { type: "phone", value: phone },
+      where: {
+        type: "phone",
+        value: phone,
+        customer: { mergedIntoId: null },
+      },
       select: { customerId: true },
     });
     for (const row of contacts) add(row.customerId, "phone");
     const legacy = await prisma.customer.findMany({
-      where: { phone },
+      where: { phone, mergedIntoId: null },
       select: { id: true },
     });
     for (const row of legacy) add(row.id, "phone");
   }
   if (email) {
     const contacts = await prisma.customerContact.findMany({
-      where: { type: "email", value: email },
+      where: {
+        type: "email",
+        value: email,
+        customer: { mergedIntoId: null },
+      },
       select: { customerId: true },
     });
     for (const row of contacts) add(row.customerId, "email");
     const legacy = await prisma.customer.findMany({
-      where: { email: { equals: email, mode: "insensitive" } },
+      where: {
+        email: { equals: email, mode: "insensitive" },
+        mergedIntoId: null,
+      },
       select: { id: true },
     });
     for (const row of legacy) add(row.id, "email");

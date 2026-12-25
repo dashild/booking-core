@@ -20,6 +20,13 @@ import {
   acceptCustomerInvitation,
 } from "../../domain/customer-invitations";
 import { syncPrimaryContacts } from "../../domain/customer-contacts";
+import {
+  CustomerIdentityError,
+  claimCustomerFromVerifiedBooking,
+  confirmAccountMerge,
+  createOrUpdatePendingAccountLink,
+  verifyCustomerAccountLink,
+} from "../../domain/customer-identity";
 import { normalizePhone } from "../../domain/phone";
 import type { AccountActionState } from "../../lib/account-action-types";
 import { sendCustomerVerificationEmail } from "../../lib/account-emails";
@@ -29,8 +36,8 @@ import { isRateLimited } from "../../lib/rate-limit";
 import { getCurrentUser } from "../../lib/session";
 
 class RegistrationConflict extends Error {
-  constructor(readonly reason: "existing" | "ambiguous") {
-    super(reason);
+  constructor() {
+    super("existing");
   }
 }
 
@@ -133,21 +140,13 @@ export async function registerCustomerAction(
         where: { email },
         select: { id: true },
       });
-      if (existing) throw new RegistrationConflict("existing");
+      if (existing) throw new RegistrationConflict();
 
-      const matchingCustomers = await tx.customer.findMany({
-        where: { email: { equals: email, mode: "insensitive" } },
-        select: { id: true, userId: true, active: true },
-        take: 2,
-      });
-      if (matchingCustomers.length > 1) throw new RegistrationConflict("ambiguous");
-      const guestMatch = matchingCustomers[0];
-      if (guestMatch && (guestMatch.userId || !guestMatch.active)) {
-        throw new RegistrationConflict("ambiguous");
-      }
-
+      // BC-SEC-03: una cuenta nueva siempre recibe su propia ficha. No se
+      // reutiliza ni se vincula ninguna ficha legacy por coincidencia de correo
+      // (un correo histórico sin verificar no acredita titularidad).
       const userId = randomUUID();
-      const user = await tx.user.create({
+      await tx.user.create({
         data: {
           id: userId,
           name: fullName,
@@ -166,35 +165,33 @@ export async function registerCustomerAction(
         },
       });
 
-      if (!guestMatch) {
-        // Un teléfono puede compartirse entre varias personas: no es una clave
-        // única ni prueba de identidad.
-        const customer = await tx.customer.create({
-          data: {
-            firstName: input.firstName,
-            lastName: input.lastName,
-            phone,
-            email,
-            userId,
-          },
-          select: { id: true },
-        });
-        await syncPrimaryContacts(tx, customer.id, { phone, email });
-      }
-      return { userId: user.id, name: user.name, email: user.email };
+      // Un teléfono puede compartirse entre varias personas: no es una clave
+      // única ni prueba de identidad.
+      const customer = await tx.customer.create({
+        data: {
+          firstName: input.firstName,
+          lastName: input.lastName,
+          phone,
+          email,
+          userId,
+        },
+        select: { id: true },
+      });
+      await syncPrimaryContacts(tx, customer.id, { phone, email });
+      await createOrUpdatePendingAccountLink(tx, {
+        customerId: customer.id,
+        userId,
+        method: "registration",
+        evidence: "registration_pending",
+      });
+      return { userId, name: fullName, email };
     });
   } catch (error) {
     if (error instanceof RegistrationConflict) {
-      if (error.reason === "existing") {
-        return {
-          status: "success",
-          message:
-            "Si ese correo se puede registrar, recibirás un enlace de verificación en unos minutos. Revisa también la carpeta de spam.",
-        };
-      }
       return {
-        status: "error",
-        message: "No pudimos crear la cuenta con esos datos. Contacta con el negocio.",
+        status: "success",
+        message:
+          "Si ese correo se puede registrar, recibirás un enlace de verificación en unos minutos. Revisa también la carpeta de spam.",
       };
     }
     const code = (error as { code?: string }).code;
@@ -342,10 +339,17 @@ export async function updateCustomerProfileAction(
             phone,
             email,
             userId: user.id,
+            identityStatus: "verified",
           },
           select: { id: true },
         });
         customerId = customer.id;
+        await verifyCustomerAccountLink(tx, {
+          customerId: customer.id,
+          userId: user.id,
+          method: "registration",
+          evidence: "verified_profile_creation",
+        });
       }
       await syncPrimaryContacts(tx, customerId, { phone, email });
       await tx.user.update({
@@ -465,6 +469,119 @@ export async function rescheduleCustomerBookingAction(
   revalidatePath("/cuenta/citas");
   revalidatePath(`/cuenta/citas/${parsed.data.bookingId}`);
   redirect(`/cuenta/citas/${parsed.data.bookingId}?reprogramada=1`);
+}
+
+const claimHistorySchema = z.object({
+  reference: z
+    .string()
+    .trim()
+    .min(4, "Indica la referencia de la reserva.")
+    .max(64, "La referencia no es válida."),
+});
+
+export async function claimCustomerHistoryAction(
+  _previous: AccountActionState,
+  formData: FormData,
+): Promise<AccountActionState> {
+  const user = await getCurrentUser();
+  if (!user || user.role !== "customer" || !user.emailVerified) {
+    return { status: "error", message: "Tu sesión ha caducado. Vuelve a iniciar sesión." };
+  }
+  const parsed = claimHistorySchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return {
+      status: "error",
+      message: parsed.error.issues[0]?.message ?? "Revisa la referencia.",
+    };
+  }
+  if (await isRateLimited("customer-claim", 10, 30 * 60_000)) {
+    return {
+      status: "error",
+      message: "Demasiados intentos. Espera unos minutos antes de volver a intentarlo.",
+    };
+  }
+  try {
+    const result = await claimCustomerFromVerifiedBooking({
+      userId: user.id,
+      reference: parsed.data.reference,
+    });
+    revalidatePath("/cuenta");
+    revalidatePath("/cuenta/citas");
+    if (result.status === "verified") {
+      return {
+        status: "success",
+        message: result.alreadyLinked
+          ? "Esta reserva ya está vinculada a tu cuenta."
+          : "Historial vinculado correctamente a tu cuenta.",
+      };
+    }
+    return {
+      status: "success",
+      message:
+        "Solicitud registrada. El negocio revisará la reclamación antes de vincular el historial.",
+    };
+  } catch (error) {
+    if (error instanceof CustomerIdentityError) {
+      return { status: "error", message: error.message };
+    }
+    console.error("No se pudo reclamar el historial de la reserva", {
+      userId: user.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return {
+      status: "error",
+      message: "No se pudo verificar la reserva. Inténtalo de nuevo.",
+    };
+  }
+}
+
+const mergeConfirmationSchema = z.object({
+  verificationId: z.string().trim().min(1, "El enlace no es válido.").max(64),
+  code: z.string().trim().regex(/^\d{6}$/, "El código debe tener 6 dígitos."),
+});
+
+export async function confirmAccountMergeAction(
+  _previous: AccountActionState,
+  formData: FormData,
+): Promise<AccountActionState> {
+  const user = await getCurrentUser();
+  if (!user || user.role !== "customer" || !user.emailVerified) {
+    return { status: "error", message: "Tu sesión ha caducado. Vuelve a iniciar sesión." };
+  }
+  const parsed = mergeConfirmationSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return {
+      status: "error",
+      message: parsed.error.issues[0]?.message ?? "Revisa el código.",
+    };
+  }
+  if (await isRateLimited("customer-merge-confirm", 10, 15 * 60_000)) {
+    return {
+      status: "error",
+      message: "Demasiados intentos. Espera unos minutos antes de volver a intentarlo.",
+    };
+  }
+  try {
+    await confirmAccountMerge({
+      userId: user.id,
+      verificationId: parsed.data.verificationId,
+      code: parsed.data.code,
+    });
+    return {
+      status: "success",
+      message:
+        "Confirmación registrada. El negocio podrá completar la fusión cuando el otro titular también confirme.",
+    };
+  } catch (error) {
+    if (error instanceof CustomerIdentityError) {
+      return { status: "error", message: error.message };
+    }
+    console.error("No se pudo confirmar la fusión de cuentas", {
+      userId: user.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { status: "error", message: "No se pudo confirmar. Inténtalo de nuevo." };
+  }
 }
 
 export async function signOutCustomerAction(): Promise<void> {

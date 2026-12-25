@@ -7,7 +7,7 @@
 - El registro público de clientes está controlado por `BusinessSettings.publicRegistration` y se activa o desactiva en **Dashboard → Configuración → Reservas**.
 - El endpoint HTTP de sign-up de Better Auth permanece desactivado: el registro de clientes es una Server Action que valida, limita intentos y crea `User`, `Account` y `Customer` en una transacción.
 - Las cuentas invitadas por el panel usan un token aleatorio hasheado en la tabla `Verification`, con caducidad de 48 h. Al activar la cuenta se crea la contraseña y se verifica el email.
-- La vinculación automática de un `Customer` invitado solo ocurre con email verificado y coincidencia única; nunca se vincula por teléfono. La vinculación por email existente es una acción explícita del panel.
+- La vinculación automática de un `Customer` a una cuenta nunca usa solo la coincidencia de correo: una cuenta nueva crea su propia ficha y las fichas legacy (`legacy_unverified`) quedan sin vincular hasta una reclamación verificada (OTP al contacto o reserva con correo verificado) y, si hay ambigüedad, revisión manual del propietario/recepción. La vinculación manual desde el panel exige cuenta verificada y contacto de correo verificado; la fusión de dos cuentas requiere identidad comprobada y confirmación OTP de ambos titulares, dejando auditoría (`CustomerMerge`) y tombstone (`mergedIntoId`). Nunca se vincula por teléfono.
 - Las contraseñas tienen un mínimo de 12 caracteres. La recuperación y la verificación usan enlaces de un solo uso enviados por Resend.
 - Los enlaces con token de verificación, recuperación o invitación no se registran completos en los logs de la aplicación.
 

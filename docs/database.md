@@ -6,6 +6,8 @@ En local, `lerd db:create booking_core --service postgres` crea `booking_core` y
 
 En producción, usa una URL directa para migrar y la URL pooled de Neon para ejecución, con TLS. Reserva una rama de pruebas para validar migraciones, autenticación e integridad antes de aplicarlas a producción.
 
+Migraciones de H1: `20261225120000_guest_access_security` (tokens de acceso y verificación de invitado), `20261225130000_customer_contacts_online_block` (contactos normalizados sin unicidad global, bloqueo online auditado) y `20261225190000_customer_identity_claim_merge` (`Customer.identityStatus`, `mergedIntoId`, `CustomerAccountLink`, `CustomerIdentityVerification` y `CustomerMerge`, con backfill de vínculos existentes y estado verificado solo para cuentas con correo verificado). Las fichas legacy quedan `legacy_unverified` y no se vinculan automáticamente por correo.
+
 **Copias:** en local usa los snapshots de Lerd para la base del proyecto; en producción configura la ventana de restauración apropiada de Neon y verifica periódicamente una restauración en una rama aislada. Conserva control de acceso y una política de retención también para exportaciones que contengan información personal.
 
 ---

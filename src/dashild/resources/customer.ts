@@ -129,6 +129,96 @@ export const customerResource = defineResource({
         confirm:
           "Se desvinculará la cuenta web de este cliente y se cerrarán sus sesiones. ¿Continuar?",
       },
+      {
+        name: "mergeCustomers",
+        label: "Fusionar en otra ficha",
+        placement: "row",
+        requires: "mergeCustomers",
+        icon: "merge",
+        variant: "destructive",
+        confirm:
+          "La ficha actual quedará como registro fusionado y sus reservas, contactos y notas pasarán a la ficha destino. Si ambas tienen cuenta, primero deben confirmar ambos titulares. ¿Continuar?",
+        form: [
+          {
+            field: "targetCustomerId",
+            type: "text",
+            label: "ID de la ficha destino",
+            rules: { required: true, max: 64 },
+          },
+          {
+            field: "reason",
+            type: "textarea",
+            label: "Motivo de la fusión",
+            rules: { required: true, max: 500 },
+          },
+        ],
+      },
+      {
+        name: "requestMergeConfirmations",
+        label: "Solicitar códigos de fusión",
+        placement: "row",
+        requires: "mergeCustomers",
+        icon: "send",
+        variant: "outline",
+        form: [
+          {
+            field: "targetCustomerId",
+            type: "text",
+            label: "ID de la ficha destino",
+            rules: { required: true, max: 64 },
+          },
+          {
+            field: "reason",
+            type: "textarea",
+            label: "Motivo de la fusión",
+            rules: { required: true, max: 500 },
+          },
+        ],
+      },
+      {
+        name: "reviewCustomerClaim",
+        label: "Aprobar reclamación",
+        placement: "row",
+        requires: "reviewCustomerClaims",
+        icon: "check",
+        variant: "outline",
+        form: [
+          {
+            field: "verificationId",
+            type: "text",
+            label: "ID de verificación",
+            rules: { required: true, max: 64 },
+          },
+          {
+            field: "note",
+            type: "textarea",
+            label: "Nota de revisión (opcional)",
+            rules: { required: false, max: 500 },
+          },
+        ],
+      },
+      {
+        name: "rejectCustomerClaim",
+        label: "Rechazar reclamación",
+        placement: "row",
+        requires: "reviewCustomerClaims",
+        icon: "x",
+        variant: "outline",
+        form: [
+          {
+            field: "verificationId",
+            type: "text",
+            label: "ID de verificación",
+            rules: { required: true, max: 64 },
+          },
+          {
+            field: "note",
+            type: "textarea",
+            label: "Nota de revisión (opcional)",
+            rules: { required: false, max: 500 },
+          },
+        ],
+      },
     ],
   },
   form: {

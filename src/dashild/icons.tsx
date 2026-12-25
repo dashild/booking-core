@@ -7,6 +7,7 @@ import {
   CalendarClock,
   Check,
   CheckCheck,
+  GitMerge,
   Link2,
   Lock,
   LockOpen,
@@ -41,6 +42,7 @@ export const icons: Record<string, ElementType> = {
   lock: Lock,
   unlock: LockOpen,
   send: Send,
+  merge: GitMerge,
 };
 
 export function AppIconProvider({ children }: { children: React.ReactNode }) {

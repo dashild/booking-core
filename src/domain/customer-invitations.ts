@@ -2,6 +2,13 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
+import {
+  createOrUpdatePendingAccountLink,
+  linkCustomerManually,
+  revokeCustomerAccountLinks,
+  verifyCustomerIdentityInTransaction,
+  cancelPendingIdentityVerifications,
+} from "./customer-identity";
 
 const INVITATION_PREFIX = "customer-invite:";
 const INVITATION_TTL_MS = 48 * 60 * 60_000;
@@ -108,6 +115,12 @@ export async function inviteCustomerAccount(
     if (linked.count !== 1) {
       throw new CustomerAccountError("El cliente ya tiene una cuenta web vinculada.");
     }
+    await createOrUpdatePendingAccountLink(tx, {
+      customerId: customer.id,
+      userId,
+      method: "invitation",
+      evidence: "invitation_sent",
+    });
     const token = await createInvitationRecord(tx, userId);
     return { userId, email, name, token };
   });
@@ -161,54 +174,23 @@ export async function resendCustomerInvitation(
 }
 
 export async function linkCustomerAccount(
-  client: PrismaClient,
+  _client: PrismaClient,
   customerId: string,
   rawEmail: string,
+  actorUserId?: string | null,
 ): Promise<{ userId: string; email: string; verified: boolean }> {
-  const email = rawEmail.trim().toLowerCase();
-  if (!email) throw new CustomerAccountError("Indica el correo de la cuenta.");
-  return client.$transaction(async (tx) => {
-    const customer = await tx.customer.findUnique({
-      where: { id: customerId },
-      select: { id: true, userId: true },
-    });
-    if (!customer) throw new CustomerAccountError("Cliente no encontrado.");
-    if (customer.userId) {
-      throw new CustomerAccountError("Este cliente ya tiene una cuenta web vinculada.");
-    }
-    const user = await tx.user.findUnique({
-      where: { email },
-      select: {
-        id: true,
-        email: true,
-        emailVerified: true,
-        role: true,
-        customer: { select: { id: true } },
-      },
-    });
-    if (!user) {
-      throw new CustomerAccountError("No existe una cuenta de cliente con ese correo.");
-    }
-    if (user.role !== "customer") {
-      throw new CustomerAccountError("Ese correo pertenece a una cuenta del equipo.");
-    }
-    if (user.customer) {
-      throw new CustomerAccountError("Esa cuenta ya está vinculada a otro cliente.");
-    }
-    const linked = await tx.customer.updateMany({
-      where: { id: customer.id, userId: null },
-      data: { userId: user.id },
-    });
-    if (linked.count !== 1) {
-      throw new CustomerAccountError("Este cliente ya tiene una cuenta web vinculada.");
-    }
-    return { userId: user.id, email: user.email, verified: user.emailVerified };
+  const result = await linkCustomerManually({
+    customerId,
+    rawEmail,
+    actorUserId,
   });
+  return { userId: result.userId, email: result.email, verified: true };
 }
 
 export async function unlinkCustomerAccount(
   client: PrismaClient,
   customerId: string,
+  actorUserId?: string | null,
 ): Promise<{ removedPendingUser: boolean; email: string | null }> {
   return client.$transaction(async (tx) => {
     const customer = await tx.customer.findUnique({
@@ -233,6 +215,11 @@ export async function unlinkCustomerAccount(
       where: { id: customer.id },
       data: { userId: null },
     });
+    await revokeCustomerAccountLinks(tx, {
+      customerId: customer.id,
+      actorUserId: actorUserId ?? null,
+    });
+    await cancelPendingIdentityVerifications(tx, { customerId: customer.id });
     await tx.verification.deleteMany({
       where: {
         value: customer.userId,
@@ -315,6 +302,11 @@ export async function acceptCustomerInvitation(input: {
     await tx.user.update({
       where: { id: user.id },
       data: { emailVerified: true },
+    });
+    await verifyCustomerIdentityInTransaction(tx, {
+      userId: user.id,
+      method: "invitation",
+      evidence: "invitation_accepted",
     });
     await tx.verification.deleteMany({
       where: {

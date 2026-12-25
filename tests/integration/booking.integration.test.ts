@@ -423,70 +423,115 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
   }
 });
 
-test("la vinculación automática solo usa un email verificado con una única coincidencia", async () => {
+test("BC-SEC-03: la verificación de correo no vincula fichas legacy ajenas por coincidencia de email", async () => {
   const suffix = randomUUID().slice(0, 8);
   const userId = `user-customer-${suffix}`;
-  const ambiguousUserId = `user-ambiguous-${suffix}`;
-  let customerId = "";
-  const ambiguousCustomerIds: string[] = [];
+  const linkedUserId = `user-linked-${suffix}`;
+  const actorId = `user-owner-${suffix}`;
+  const customerIds: string[] = [];
   try {
+    await prisma.user.create({
+      data: {
+        id: actorId,
+        name: "Owner",
+        email: `owner-${suffix}@example.test`,
+        emailVerified: true,
+        role: "owner",
+      },
+    });
     const email = `link-${suffix}@example.test`;
     await prisma.user.create({
       data: {
         id: userId,
-        name: "Cliente Vinculado",
+        name: "Cuenta Nueva",
         email,
         emailVerified: true,
         role: "customer",
       },
     });
-    const customer = await prisma.customer.create({
+    const legacy = await prisma.customer.create({
       data: {
-        firstName: "Cliente",
+        firstName: "Legacy",
         lastName: suffix,
         phone: `+3463${Math.floor(1000000 + Math.random() * 8999999)}`,
         email: `LINK-${suffix.toUpperCase()}@EXAMPLE.TEST`,
       },
     });
-    customerId = customer.id;
-    const linked = await linkCustomerForVerifiedUser(userId);
-    assert.deepEqual(linked, { id: customer.id });
-    const saved = await prisma.customer.findUniqueOrThrow({ where: { id: customer.id } });
-    assert.equal(saved.userId, userId);
+    customerIds.push(legacy.id);
+    // Antes habría auto-vinculado la ficha legacy por coincidencia de email.
+    assert.equal(await linkCustomerForVerifiedUser(userId), null);
+    const untouched = await prisma.customer.findUniqueOrThrow({
+      where: { id: legacy.id },
+    });
+    assert.equal(untouched.userId, null);
+    assert.equal(untouched.identityStatus, "legacy_unverified");
+    assert.equal(
+      await prisma.customerAccountLink.count({ where: { userId } }),
+      0,
+    );
 
-    const ambiguousEmail = `ambiguous-${suffix}@example.test`;
+    // Un usuario con su propia ficha creada en flujo de registro sí la verifica,
+    // pero nunca absorbe otras fichas legacy con el mismo correo.
     await prisma.user.create({
       data: {
-        id: ambiguousUserId,
-        name: "Cliente Ambiguo",
-        email: ambiguousEmail,
+        id: linkedUserId,
+        name: "Cuenta Propia",
+        email: `propia-${suffix}@example.test`,
         emailVerified: true,
         role: "customer",
       },
     });
-    for (const index of [1, 2]) {
-      const duplicate = await prisma.customer.create({
-        data: {
-          firstName: "Duplicado",
-          lastName: `${suffix}-${index}`,
-          phone: `+3464${index}${Math.floor(100000 + Math.random() * 899999)}`,
-          email: ambiguousEmail,
+    const own = await prisma.customer.create({
+      data: {
+        firstName: "Propia",
+        lastName: suffix,
+        phone: `+3464${Math.floor(1000000 + Math.random() * 8999999)}`,
+        email: `propia-${suffix}@example.test`,
+        userId: linkedUserId,
+      },
+    });
+    customerIds.push(own.id);
+    const verified = await linkCustomerForVerifiedUser(linkedUserId);
+    assert.deepEqual(verified, { id: own.id });
+    const verifiedRow = await prisma.customer.findUniqueOrThrow({
+      where: { id: own.id },
+    });
+    assert.equal(verifiedRow.identityStatus, "verified");
+    const ownLink = await prisma.customerAccountLink.findFirstOrThrow({
+      where: { customerId: own.id, userId: linkedUserId },
+    });
+    assert.equal(ownLink.status, "verified");
+    assert.equal(ownLink.method, "registration");
+    // La ficha legacy con el mismo email original sigue sin vincular.
+    assert.equal(
+      (await prisma.customer.findUniqueOrThrow({ where: { id: legacy.id } })).userId,
+      null,
+    );
+    const emailContact = await prisma.customerContact.findFirst({
+      where: { customerId: own.id, type: "email" },
+    });
+    assert.ok(emailContact?.verifiedAt);
+  } finally {
+    if (customerIds.length > 0) {
+      await prisma.customerAccountLink.deleteMany({
+        where: { customerId: { in: customerIds } },
+      });
+      await prisma.customerIdentityVerification.deleteMany({
+        where: { customerId: { in: customerIds } },
+      });
+      await prisma.customerMerge.deleteMany({
+        where: {
+          OR: [
+            { sourceCustomerId: { in: customerIds } },
+            { targetCustomerId: { in: customerIds } },
+          ],
         },
       });
-      ambiguousCustomerIds.push(duplicate.id);
+      await prisma.customer.deleteMany({ where: { id: { in: customerIds } } });
     }
-    assert.equal(await linkCustomerForVerifiedUser(ambiguousUserId), null);
-    const candidates = await prisma.customer.findMany({
-      where: { id: { in: ambiguousCustomerIds } },
-      select: { userId: true },
+    await prisma.user.deleteMany({
+      where: { id: { in: [userId, linkedUserId, actorId] } },
     });
-    assert.ok(candidates.every((entry) => entry.userId === null));
-  } finally {
-    if (customerId) await prisma.customer.deleteMany({ where: { id: customerId } });
-    if (ambiguousCustomerIds.length > 0) {
-      await prisma.customer.deleteMany({ where: { id: { in: ambiguousCustomerIds } } });
-    }
-    await prisma.user.deleteMany({ where: { id: { in: [userId, ambiguousUserId] } } });
   }
 });
 
@@ -651,7 +696,18 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
   const suffix = randomUUID().slice(0, 8);
   const customerIds: string[] = [];
   const userIds: string[] = [];
+  const actorId = `owner-invite-${suffix}`;
   try {
+    await prisma.user.create({
+      data: {
+        id: actorId,
+        name: "Owner Invitaciones",
+        email: `owner-invite-${suffix}@example.test`,
+        emailVerified: true,
+        role: "owner",
+      },
+    });
+
     const customer = await prisma.customer.create({
       data: {
         firstName: "Invitado",
@@ -701,6 +757,19 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
     assert.equal(activated.accounts.length, 1);
     assert.equal(activated.accounts[0].providerId, "credential");
     assert.equal(activated.accounts[0].password, "hash-de-prueba");
+    const invitedCustomer = await prisma.customer.findUniqueOrThrow({
+      where: { id: customer.id },
+    });
+    assert.equal(invitedCustomer.identityStatus, "verified");
+    const acceptedLink = await prisma.customerAccountLink.findFirstOrThrow({
+      where: { customerId: customer.id, userId: invited.userId },
+    });
+    assert.equal(acceptedLink.status, "verified");
+    assert.equal(acceptedLink.method, "invitation");
+    const verifiedContact = await prisma.customerContact.findFirst({
+      where: { customerId: customer.id, type: "email", value: customer.email! },
+    });
+    assert.ok(verifiedContact?.verifiedAt);
     assert.equal(await getPendingInvitation(token), null);
     await assert.rejects(
       acceptCustomerInvitation({ rawToken: token, passwordHash: "otro" }),
@@ -708,28 +777,56 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
         error instanceof InvitationError && /no es válido o ha caducado/.test(error.message),
     );
 
-    const unlinked = await unlinkCustomerAccount(prisma, customer.id);
+    const unlinked = await unlinkCustomerAccount(prisma, customer.id, actorId);
     assert.equal(unlinked.removedPendingUser, false);
     const afterUnlink = await prisma.customer.findUniqueOrThrow({
       where: { id: customer.id },
     });
     assert.equal(afterUnlink.userId, null);
     assert.ok(await prisma.user.findUnique({ where: { id: invited.userId } }));
+    const revokedLink = await prisma.customerAccountLink.findUniqueOrThrow({
+      where: { id: acceptedLink.id },
+    });
+    assert.equal(revokedLink.status, "revoked");
+    assert.equal(revokedLink.revokedByUserId, actorId);
 
     const second = await prisma.customer.create({
       data: {
         firstName: "Segundo",
         lastName: suffix,
         phone: `+3469${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: `segundo-${suffix}@example.test`,
+        email: customer.email!,
       },
     });
     customerIds.push(second.id);
-    const linked = await linkCustomerAccount(prisma, second.id, customer.email!.toUpperCase());
+    // Un contacto legacy sin verificar no acredita titularidad para el vínculo manual.
+    await assert.rejects(
+      linkCustomerAccount(
+        prisma,
+        second.id,
+        customer.email!.toUpperCase(),
+        actorId,
+      ),
+      /no está verificado/,
+    );
+    await prisma.customerContact.updateMany({
+      where: {
+        customerId: second.id,
+        type: "email",
+        value: customer.email!,
+      },
+      data: { verifiedAt: new Date(), verificationSource: "test" },
+    });
+    const linked = await linkCustomerAccount(
+      prisma,
+      second.id,
+      customer.email!.toUpperCase(),
+      actorId,
+    );
     assert.equal(linked.userId, invited.userId);
     assert.equal(linked.verified, true);
     await assert.rejects(
-      linkCustomerAccount(prisma, customer.id, customer.email!),
+      linkCustomerAccount(prisma, customer.id, customer.email!, actorId),
       /ya está vinculada a otro cliente/,
     );
 
@@ -745,7 +842,11 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
     customerIds.push(pendingCustomer.id);
     const pendingInvite = await inviteCustomerAccount(prisma, pendingCustomer.id);
     userIds.push(pendingInvite.userId);
-    const removed = await unlinkCustomerAccount(prisma, pendingCustomer.id);
+    const removed = await unlinkCustomerAccount(
+      prisma,
+      pendingCustomer.id,
+      actorId,
+    );
     assert.equal(removed.removedPendingUser, true);
     assert.equal(
       await prisma.user.findUnique({ where: { id: pendingInvite.userId } }),
@@ -759,10 +860,25 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
       await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
     }
     if (customerIds.length > 0) {
+      await prisma.customerAccountLink.deleteMany({
+        where: { customerId: { in: customerIds } },
+      });
+      await prisma.customerIdentityVerification.deleteMany({
+        where: { customerId: { in: customerIds } },
+      });
+      await prisma.customerMerge.deleteMany({
+        where: {
+          OR: [
+            { sourceCustomerId: { in: customerIds } },
+            { targetCustomerId: { in: customerIds } },
+          ],
+        },
+      });
       await prisma.customer.deleteMany({ where: { id: { in: customerIds } } });
     }
     if (userIds.length > 0) {
       await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     }
+    await prisma.user.deleteMany({ where: { id: actorId } });
   }
 });

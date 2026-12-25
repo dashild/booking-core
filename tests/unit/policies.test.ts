@@ -86,6 +86,8 @@ test("matriz de alcance y permisos CRUD por rol", async () => {
 test("matriz de acciones personalizadas por rol y permiso requerido", async () => {
   const invite = actionFor(customerResource, "inviteCustomer");
   const link = actionFor(customerResource, "linkCustomerAccount");
+  const merge = actionFor(customerResource, "mergeCustomers");
+  const reviewClaim = actionFor(customerResource, "reviewCustomerClaim");
   const reschedule = actionFor(bookingResource, "rescheduleBooking");
   const cancel = actionFor(bookingResource, "cancelBooking");
   const newBooking = actionFor(bookingResource, "newBooking");
@@ -96,6 +98,8 @@ test("matriz de acciones personalizadas por rol y permiso requerido", async () =
     assert.ok(customer.ok);
     assert.equal(await canRunAction(customer.policy, invite), true);
     assert.equal(await canRunAction(customer.policy, link), true);
+    assert.equal(await canRunAction(customer.policy, merge), true);
+    assert.equal(await canRunAction(customer.policy, reviewClaim), true);
     const booking = await check(role, "Booking");
     assert.ok(booking.ok);
     assert.equal(await canRunAction(booking.policy, reschedule), true);

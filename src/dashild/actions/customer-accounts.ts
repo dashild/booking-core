@@ -5,12 +5,20 @@ import { z } from "zod";
 import {
   CustomerAccountError,
   inviteCustomerAccount,
-  linkCustomerAccount,
   resendCustomerInvitation,
   unlinkCustomerAccount,
 } from "../../domain/customer-invitations";
 import {
+  ACCOUNT_MERGE_CONFIRMATION_TTL_MS,
+  CustomerIdentityError,
+  linkCustomerManually,
+  mergeCustomers,
+  requestAccountMergeConfirmations,
+  reviewCustomerClaim,
+} from "../../domain/customer-identity";
+import {
   customerInvitationUrl,
+  sendAccountMergeConfirmationEmail,
   sendCustomerInvitationMessage,
   sendCustomerVerificationEmail,
 } from "../../lib/account-emails";
@@ -32,6 +40,7 @@ function clientFrom(db: unknown): PrismaClient {
 
 function errorMessage(error: unknown): string {
   if (error instanceof CustomerAccountError) return error.message;
+  if (error instanceof CustomerIdentityError) return error.message;
   console.error("Error en acción de cuenta de cliente", {
     error: error instanceof Error ? error.message : String(error),
   });
@@ -40,6 +49,24 @@ function errorMessage(error: unknown): string {
 
 const linkSchema = z.object({
   email: z.string().trim().toLowerCase().email("Introduce un correo válido.").max(254),
+});
+
+const mergeSchema = z.object({
+  targetCustomerId: z
+    .string()
+    .trim()
+    .min(1, "Indica el identificador de la ficha destino.")
+    .max(64, "El identificador de la ficha destino no es válido."),
+  reason: z
+    .string()
+    .trim()
+    .min(1, "Indica un motivo para la fusión.")
+    .max(500, "El motivo no puede superar los 500 caracteres."),
+});
+
+const reviewClaimSchema = z.object({
+  verificationId: z.string().trim().min(1, "Indica la verificación a revisar.").max(64),
+  note: z.string().trim().max(500).optional().default(""),
 });
 
 const blockSchema = z.object({
@@ -130,7 +157,7 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
     }
   },
 
-  linkCustomerAccount: async ({ db, id, values }) => {
+  linkCustomerAccount: async ({ id, values, user }) => {
     if (!id) return { ok: false, message: "Cliente no válido." };
     const parsed = linkSchema.safeParse(values ?? {});
     if (!parsed.success) {
@@ -140,28 +167,141 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
       };
     }
     try {
-      const result = await linkCustomerAccount(clientFrom(db), id, parsed.data.email);
+      const result = await linkCustomerManually({
+        customerId: id,
+        rawEmail: parsed.data.email,
+        actorUserId: user.id,
+      });
       return {
         ok: true,
-        message: result.verified
-          ? `Cuenta verificada vinculada: ${result.email}.`
-          : `Cuenta vinculada: ${result.email}. Aún debe verificar su correo.`,
+        message: `Cuenta verificada vinculada: ${result.email}.`,
       };
     } catch (error) {
       return { ok: false, message: errorMessage(error) };
     }
   },
 
-  unlinkCustomerAccount: async ({ db, id }) => {
+  unlinkCustomerAccount: async ({ db, id, user }) => {
     if (!id) return { ok: false, message: "Cliente no válido." };
     try {
-      const result = await unlinkCustomerAccount(clientFrom(db), id);
+      const result = await unlinkCustomerAccount(clientFrom(db), id, user.id);
       return {
         ok: true,
         message: result.removedPendingUser
           ? "Invitación pendiente eliminada y cuenta desvinculada."
           : `Cuenta${result.email ? ` ${result.email}` : ""} desvinculada del cliente.`,
       };
+    } catch (error) {
+      return { ok: false, message: errorMessage(error) };
+    }
+  },
+
+  mergeCustomers: async ({ id, values, user }) => {
+    if (!id) return { ok: false, message: "Cliente no válido." };
+    const parsed = mergeSchema.safeParse(values ?? {});
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: parsed.error.issues[0]?.message ?? "Revisa los datos de la fusión.",
+      };
+    }
+    try {
+      const summary = await mergeCustomers({
+        sourceCustomerId: id,
+        targetCustomerId: parsed.data.targetCustomerId,
+        actorUserId: user.id,
+        reason: parsed.data.reason,
+      });
+      return {
+        ok: true,
+        message: `Fichas fusionadas: ${summary.movedBookings} reservas y ${summary.movedContacts} contactos movidos a la ficha destino.`,
+      };
+    } catch (error) {
+      return { ok: false, message: errorMessage(error) };
+    }
+  },
+
+  requestMergeConfirmations: async ({ id, values, user }) => {
+    if (!id) return { ok: false, message: "Cliente no válido." };
+    const parsed = mergeSchema.safeParse(values ?? {});
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: parsed.error.issues[0]?.message ?? "Revisa los datos de la fusión.",
+      };
+    }
+    try {
+      const confirmations = await requestAccountMergeConfirmations({
+        sourceCustomerId: id,
+        targetCustomerId: parsed.data.targetCustomerId,
+        actorUserId: user.id,
+      });
+      const expiresMinutes = Math.round(
+        ACCOUNT_MERGE_CONFIRMATION_TTL_MS / 60_000,
+      );
+      await Promise.all(
+        confirmations.map((confirmation) =>
+          sendAccountMergeConfirmationEmail({
+            email: confirmation.email,
+            code: confirmation.code,
+            verificationId: confirmation.verificationId,
+            expiresMinutes,
+          }),
+        ),
+      );
+      return {
+        ok: true,
+        message:
+          "Se han enviado códigos de confirmación a ambos titulares. La fusión podrá ejecutarse cuando ambos los validen.",
+      };
+    } catch (error) {
+      return { ok: false, message: errorMessage(error) };
+    }
+  },
+
+  reviewCustomerClaim: async ({ values, user }) => {
+    const parsed = reviewClaimSchema.safeParse(values ?? {});
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: parsed.error.issues[0]?.message ?? "Revisa la solicitud.",
+      };
+    }
+    try {
+      const result = await reviewCustomerClaim({
+        verificationId: parsed.data.verificationId,
+        reviewerUserId: user.id,
+        approve: true,
+        note: parsed.data.note || null,
+      });
+      return {
+        ok: true,
+        message:
+          result.status === "verified"
+            ? "Reclamación aprobada y ficha vinculada."
+            : "Reclamación rechazada.",
+      };
+    } catch (error) {
+      return { ok: false, message: errorMessage(error) };
+    }
+  },
+
+  rejectCustomerClaim: async ({ values, user }) => {
+    const parsed = reviewClaimSchema.safeParse(values ?? {});
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: parsed.error.issues[0]?.message ?? "Revisa la solicitud.",
+      };
+    }
+    try {
+      await reviewCustomerClaim({
+        verificationId: parsed.data.verificationId,
+        reviewerUserId: user.id,
+        approve: false,
+        note: parsed.data.note || null,
+      });
+      return { ok: true, message: "Reclamación rechazada." };
     } catch (error) {
       return { ok: false, message: errorMessage(error) };
     }

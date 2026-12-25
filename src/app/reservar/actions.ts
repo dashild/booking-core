@@ -11,6 +11,7 @@ import {
   isCustomerOnlineBlocked,
 } from "../../domain/customer-contacts";
 import { linkCustomerForVerifiedUser } from "../../domain/customer-accounts";
+import { verifyCustomerIdentityInTransaction } from "../../domain/customer-identity";
 import { normalizeOptionalEmail, normalizePhone } from "../../domain/phone";
 import { parseTimeInput } from "../../domain/settings";
 import {
@@ -145,15 +146,21 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
         const lastName = input.lastName || rest.join(" ") || ".";
         const email = input.email || user.email?.toLowerCase() || null;
         try {
-          const created = await prisma.$transaction((tx) =>
-            createCustomerWithContacts(tx, {
+          const created = await prisma.$transaction(async (tx) => {
+            const customer = await createCustomerWithContacts(tx, {
               firstName,
               lastName,
               phone,
               email,
               userId: user.id,
-            }),
-          );
+            });
+            await verifyCustomerIdentityInTransaction(tx, {
+              userId: user.id,
+              method: "registration",
+              evidence: "verified_booking_profile",
+            });
+            return customer;
+          });
           customerId = created.id;
         } catch {
           back(selection, "No se pudo crear el perfil de cliente. Contacta con el negocio.");

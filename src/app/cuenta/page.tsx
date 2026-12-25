@@ -138,6 +138,12 @@ export default async function CustomerHomePage({
             >
               Actualizar perfil
             </Link>
+            <Link
+              href="/cuenta/reclamar"
+              className="ml-4 mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b] underline underline-offset-4 hover:text-[#fbbf24]"
+            >
+              Reclamar una reserva anterior
+            </Link>
           </div>
           <div className="rounded-2xl border border-white/10 bg-[#171717] p-5">
             <h2 className="barber-display text-3xl leading-none text-[#f8f3ea]">¿Necesitas ayuda?</h2>

@@ -211,6 +211,81 @@ export async function sendPasswordResetMessage(
  * reusing the same token format and callback as the auth handler. The caller
  * decides whether to expose the outcome to the browser.
  */
+export async function sendCustomerIdentityCodeEmail(input: {
+  email: string;
+  name?: string | null;
+  code: string;
+  actionUrl: string;
+  kind: "claim" | "merge";
+  expiresMinutes: number;
+}): Promise<void> {
+  const business = await businessIdentity();
+  const greeting = input.name?.trim() ? `Hola ${input.name.trim()}:` : "Hola:";
+  const purpose =
+    input.kind === "claim"
+      ? "Reclamar el historial de una ficha anterior"
+      : "Confirmar la fusión de dos cuentas de cliente";
+  const subject =
+    input.kind === "claim"
+      ? `Código para reclamar tu historial · ${business.name}`
+      : `Confirma la fusión de cuentas · ${business.name}`;
+  const text = [
+    greeting,
+    "",
+    `Has recibido este código para: ${purpose}.`,
+    "",
+    `Código: ${input.code}`,
+    "",
+    `Caduca en ${input.expiresMinutes} minutos y solo puede usarse una vez.`,
+    `Continúa en: ${input.actionUrl}`,
+    "",
+    "Si no lo has solicitado tú, ignora este mensaje y avisa al negocio.",
+  ].join("\n");
+  const html = wrapEmailHtml({
+    businessName: business.name,
+    title: input.kind === "claim" ? "Reclama tu historial" : "Confirma la fusión",
+    body: `${greeting} ${purpose}. Código: ${input.code}. Caduca en ${input.expiresMinutes} minutos y solo puede usarse una vez.`,
+    buttonLabel: "Continuar",
+    buttonUrl: input.actionUrl,
+    footer:
+      "Si no lo has solicitado tú, ignora este mensaje y avisa al negocio.",
+  });
+  await sendEmail({ to: input.email, subject, text, html });
+}
+
+export async function sendCustomerClaimCodeEmail(input: {
+  email: string;
+  name?: string | null;
+  code: string;
+  expiresMinutes: number;
+}): Promise<void> {
+  await sendCustomerIdentityCodeEmail({
+    email: input.email,
+    name: input.name,
+    code: input.code,
+    actionUrl: `${authBaseUrl()}/cuenta/reclamar`,
+    kind: "claim",
+    expiresMinutes: input.expiresMinutes,
+  });
+}
+
+export async function sendAccountMergeConfirmationEmail(input: {
+  email: string;
+  name?: string | null;
+  code: string;
+  verificationId: string;
+  expiresMinutes: number;
+}): Promise<void> {
+  await sendCustomerIdentityCodeEmail({
+    email: input.email,
+    name: input.name,
+    code: input.code,
+    actionUrl: `${authBaseUrl()}/cuenta/confirmar-fusion?verificationId=${encodeURIComponent(input.verificationId)}`,
+    kind: "merge",
+    expiresMinutes: input.expiresMinutes,
+  });
+}
+
 export async function sendCustomerVerificationEmail(input: {
   email: string;
   userId: string;
