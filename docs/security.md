@@ -29,7 +29,15 @@
 
 El acceso a `/dashboard` devuelve 404 para `customer`. Las acciones del panel se resuelven en servidor con el cliente Prisma aplicado al ámbito de la política; el navegador no envía `where` ni el ámbito. Las reservas propias del cliente se comprueban siempre contra el `customerId` vinculado al usuario de la sesión.
 
-La matriz está cubierta por `tests/unit/policies.test.ts`, las pruebas de integración de propiedad/acciones y los E2E de cliente y panel.
+La matriz está cubierta por `tests/unit/policies.test.ts`, `tests/integration/rbac.integration.test.ts`, las pruebas de integración de propiedad/acciones y los E2E de cliente y panel.
+
+### RBAC canónico (BC-RBAC-01)
+
+- `User.role` (clave de `Role`) es la única fuente de autorización; `Staff.panelRole` solo es un espejo de presentación.
+- `Role`/`RolePermission`/`UserPermission` guardan roles integrados (seed) y personalizados, catálogo de permisos y excepciones individuales `allow`/`deny`. Precedencia: **deny > allow > permisos del rol > flag de negocio**; un permiso desconocido se ignora y se deniega por defecto.
+- El evaluador puro `src/domain/rbac.ts` y `loadAuthorization`/`requireUserPermission` se usan en `getCurrentUser` (permisos de sesión), en los casos de uso de dominio y en el adaptador `policies.ts` de Dashild; no existe un segundo RBAC. Los permisos de campo/contacto/notas/merge/bloqueo se aplican en hooks/casos de uso y el adaptador oculta columnas/campos no permitidos.
+- `BusinessSettings.allowStaffOtherAgendas` concede a `staff` `booking.view_others` y `calendar.view_others` (ver/agendas y citas de otros) salvo excepción `deny`.
+- La gestión de roles/excepciones está disponible en el dominio (`createCustomRole`, `updateCustomRolePermissions`, `deleteCustomRole`, `assignUserRole`, `setUserPermissionException`, `removeUserPermissionException`); su UI se integrará con la pantalla de seguridad de `BC-AUTH-01`.
 
 ## Límites de intentos
 

@@ -13,6 +13,7 @@ import {
 } from "../../domain/calendar-data";
 import type { CalendarEventDto } from "../../domain/calendar-events";
 import { normalizeOptionalEmail, normalizePhone } from "../../domain/phone";
+import { currentUserCan } from "../../domain/rbac";
 import { parseTimeInput } from "../../domain/settings";
 import { assertDemoDatabaseIsolation, isDemoMode } from "../../lib/demo";
 import { kickNotificationOutbox } from "../../lib/outbox-kick";
@@ -82,7 +83,7 @@ function back(date: string, error?: string): never {
 export async function createAdminBooking(formData: FormData): Promise<void> {
   const user = await getCurrentUser();
   if (!user) throw new Error("No autenticado.");
-  if (!user.roles.some((role) => role === "owner" || role === "receptionist")) {
+  if (!currentUserCan(user, "booking.create")) {
     throw new Error("Sin permiso para crear reservas.");
   }
 
@@ -161,7 +162,7 @@ export async function createCustomerQuick(
 ): Promise<QuickCustomerResult> {
   const user = await getCurrentUser();
   if (!user) return { ok: false, message: "No autenticado." };
-  if (!user.roles.some((role) => role === "owner" || role === "receptionist")) {
+  if (!currentUserCan(user, "customer.create")) {
     return { ok: false, message: "Sin permiso para crear clientes." };
   }
   if (isDemoMode()) {

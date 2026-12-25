@@ -18,7 +18,8 @@ model User {
   email         String    @unique
   emailVerified Boolean   @default(false)
   image         String?
-  role          UserRole  @default(customer)
+  role          String    @default("customer")
+  roleDefinition Role     @relation(fields: [role], references: [key], onDelete: Restrict, onUpdate: Cascade)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   sessions      Session[]
@@ -27,13 +28,46 @@ model User {
   staff         Staff?
   customerAccountLinks          CustomerAccountLink[]
   customerIdentityVerifications CustomerIdentityVerification[]
+  permissionExceptions          UserPermission[]
 }
 
-enum UserRole {
-  owner
-  receptionist
-  staff
-  customer
+model Role {
+  key         String           @id
+  name        String
+  description String?
+  builtIn     Boolean          @default(false)
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @db.Timestamptz(3)
+  permissions RolePermission[]
+  users       User[]
+}
+
+model RolePermission {
+  roleKey     String
+  role        Role     @relation(fields: [roleKey], references: [key], onDelete: Cascade, onUpdate: Cascade)
+  permission  String
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([roleKey, permission])
+  @@index([permission])
+}
+
+enum PermissionEffect {
+  allow
+  deny
+}
+
+model UserPermission {
+  userId     String
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission String
+  effect     PermissionEffect
+  reason     String?
+  createdAt  DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@id([userId, permission])
+  @@index([permission])
 }
 
 model Service {
@@ -251,7 +285,7 @@ model Staff {
   active           Boolean        @default(true)
   publiclyBookable Boolean        @default(true)
   displayOrder     Int            @default(0)
-  panelRole        UserRole?
+  panelRole        String?
   userId           String?        @unique
   user             User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
   services         Service[]
@@ -299,6 +333,7 @@ model BusinessSettings {
   guestVerificationMethod GuestVerificationMethod @default(link)
   allowStaffSelection  Boolean  @default(true)
   allowStaffAssignment Boolean  @default(true)
+  allowStaffOtherAgendas Boolean @default(false)
   allowCancellation    Boolean  @default(false)
   allowRescheduling    Boolean  @default(false)
   cancellationMinutes  Int      @default(1440)

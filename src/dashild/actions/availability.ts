@@ -6,6 +6,7 @@ import { z } from "zod";
 import { Temporal } from "@js-temporal/polyfill";
 
 import { localTimeToInstant } from "../../domain/availability";
+import { currentUserCan } from "../../domain/rbac";
 import { parseTimeInput } from "../../domain/settings";
 import { prisma } from "../../lib/prisma";
 import { getCurrentUser } from "../../lib/session";
@@ -15,10 +16,10 @@ const PATH = "/dashboard/availability";
 async function context() {
   const user = await getCurrentUser();
   if (!user) throw new Error("No autenticado.");
-  const isManager = user.roles.some((role) => role === "owner" || role === "receptionist");
-  const isStaff = user.roles.includes("staff");
-  if (!isManager && !isStaff) throw new Error("Sin permiso.");
-  const ownStaff = !isManager && isStaff
+  const isManager = currentUserCan(user, "availability.manage");
+  const canView = isManager || currentUserCan(user, "availability.view");
+  if (!canView) throw new Error("Sin permiso.");
+  const ownStaff = !isManager
     ? await prisma.staff.findFirst({ where: { userId: user.id }, select: { id: true } })
     : null;
   if (!isManager && !ownStaff) throw new Error("Sin perfil de personal.");

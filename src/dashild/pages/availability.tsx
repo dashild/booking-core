@@ -13,6 +13,7 @@ import {
   deleteStaffHour,
 } from "../actions/availability";
 import { dateInTimeZone } from "../../domain/availability";
+import { currentUserCan } from "../../domain/rbac";
 import { DAY_NAMES, formatMinute } from "../../domain/settings";
 import { prisma } from "../../lib/prisma";
 
@@ -62,11 +63,10 @@ export const availabilityPage = definePage({
   icon: "calendar",
   group: "Negocio",
   order: 40,
-  canView: ({ user }) =>
-    user.roles?.some((role) => role === "owner" || role === "receptionist" || role === "staff") ?? false,
+  canView: ({ user }) => currentUserCan(user, "availability.view"),
 
   async render({ user, path, searchParams }) {
-    const isManager = user.roles?.some((role) => role === "owner" || role === "receptionist") ?? false;
+    const isManager = currentUserCan(user, "availability.manage");
     const settings = await prisma.businessSettings.findUnique({
       where: { id: 1 },
       select: { timezone: true, locale: true },

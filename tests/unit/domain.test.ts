@@ -56,6 +56,7 @@ test("valida combinaciones de configuración de reservas", () => {
     minLeadMinutes: 60,
     maxLeadDays: 30,
     gapMinutes: 0,
+    allowStaffOtherAgendas: false,
     confirmationMessage: "",
   };
   assert.equal(bookingSettingsError(valid, true), null);

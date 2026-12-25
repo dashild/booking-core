@@ -9,6 +9,7 @@ import { panel } from "../../../dashild/panel";
 import { loadPanelRequest } from "../../../dashild/panel-request";
 import { policies } from "../../../dashild/policies";
 import { AppRegistryProvider } from "../../../dashild/registry";
+import { resourcesForUser } from "../../../dashild/resource-access";
 import { createRuntime } from "../../../dashild/runtime";
 import {
   deleteResource,
@@ -45,13 +46,14 @@ export default async function DashildPage({
     await loadPanelRequest();
   const runtime = createRuntime(timezone, locale, formatLocale);
   const { visibleResources } = await loadPanelNavigation(panel, policies, user, locale);
+  const scopedResources = resourcesForUser(visibleResources, user);
 
   return (
     <AppRegistryProvider>
       <AdminPage
         panel={{
           ...panel,
-          resources: visibleResources,
+          resources: scopedResources,
           timezone,
           theme: {
             ...panel.theme,

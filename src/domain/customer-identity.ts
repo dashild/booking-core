@@ -13,6 +13,7 @@ import type {
 
 import { prisma } from "../lib/prisma";
 import { isCustomerOnlineBlocked } from "./customer-contacts";
+import { PermissionDeniedError, requireUserPermission } from "./rbac";
 
 type DbClient = Prisma.TransactionClient | PrismaClient;
 
@@ -69,17 +70,6 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 /**
- * Roles autorizados para operaciones sensibles de identidad mientras el RBAC
- * configurable (BC-RBAC-01) no esté disponible. La fuente de verdad es
- * `User.role` en PostgreSQL, nunca un valor enviado por el cliente.
- */
-export function canManageCustomerIdentity(
-  role: string | null | undefined,
-): boolean {
-  return role === "owner" || role === "receptionist";
-}
-
-/**
  * Un vínculo manual exige correo de la cuenta verificado Y contacto de correo
  * del cliente verificado. Un correo legacy sin verificar no acredita titularidad.
  */
@@ -116,9 +106,10 @@ async function lockCustomers(
   }
 }
 
-async function requireIdentityManager(
+async function requireIdentityPermission(
   db: DbClient,
   actorUserId: string | null | undefined,
+  permission: string,
 ): Promise<{ id: string; role: string }> {
   if (!actorUserId) {
     throw new CustomerIdentityError(
@@ -126,17 +117,22 @@ async function requireIdentityManager(
       "forbidden",
     );
   }
-  const actor = await db.user.findUnique({
-    where: { id: actorUserId },
-    select: { id: true, role: true },
-  });
-  if (!actor || !canManageCustomerIdentity(actor.role)) {
-    throw new CustomerIdentityError(
-      "No tienes permiso para gestionar la identidad de clientes.",
-      "forbidden",
+  try {
+    const authorization = await requireUserPermission(
+      db,
+      actorUserId,
+      permission,
     );
+    return { id: authorization.userId, role: authorization.role };
+  } catch (error) {
+    if (error instanceof PermissionDeniedError) {
+      throw new CustomerIdentityError(
+        "No tienes permiso para gestionar la identidad de clientes.",
+        "forbidden",
+      );
+    }
+    throw error;
   }
-  return actor;
 }
 
 export async function createOrUpdatePendingAccountLink(
@@ -421,7 +417,7 @@ export async function linkCustomerManually(input: {
   }
   try {
     return await prisma.$transaction(async (tx) => {
-      await requireIdentityManager(tx, input.actorUserId);
+      await requireIdentityPermission(tx, input.actorUserId, "customer.manage_accounts");
       const user = await tx.user.findUnique({
         where: { email },
         select: {
@@ -1437,7 +1433,7 @@ export async function reviewCustomerClaim(input: {
   const now = input.now ?? new Date();
   const note = input.note?.trim().slice(0, 500) || null;
   return prisma.$transaction(async (tx) => {
-    const reviewer = await requireIdentityManager(tx, input.reviewerUserId);
+    const reviewer = await requireIdentityPermission(tx, input.reviewerUserId, "customer.review_claim");
     const verification = await lockVerification(tx, input.verificationId);
     if (
       !verification ||
@@ -1713,7 +1709,7 @@ export async function mergeCustomers(input: {
   }
   try {
     return await prisma.$transaction(async (tx) => {
-      await requireIdentityManager(tx, input.actorUserId);
+      await requireIdentityPermission(tx, input.actorUserId, "customer.merge");
       if (input.idempotencyKey) {
         const existing = await tx.customerMerge.findUnique({
           where: { idempotencyKey: input.idempotencyKey },
@@ -1812,7 +1808,7 @@ export async function requestAccountMergeConfirmations(input: {
 }): Promise<RequestedMergeConfirmation[]> {
   const now = input.now ?? new Date();
   return prisma.$transaction(async (tx) => {
-    await requireIdentityManager(tx, input.actorUserId);
+    await requireIdentityPermission(tx, input.actorUserId, "customer.merge");
     if (input.sourceCustomerId === input.targetCustomerId) {
       throw new CustomerIdentityError(
         "No se puede fusionar un cliente consigo mismo.",

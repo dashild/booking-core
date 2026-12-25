@@ -26,9 +26,9 @@ import {
 import {
   CustomerBlockError,
   blockCustomerOnline,
-  canBlockCustomerOnline,
   unblockCustomerOnline,
 } from "../../domain/customer-contacts";
+import { currentUserCan, PermissionDeniedError } from "../../domain/rbac";
 import { localTimeToInstant } from "../../domain/availability";
 import { nextLocalDate } from "../../domain/bookings";
 import { Temporal } from "@js-temporal/polyfill";
@@ -41,6 +41,7 @@ function clientFrom(db: unknown): PrismaClient {
 function errorMessage(error: unknown): string {
   if (error instanceof CustomerAccountError) return error.message;
   if (error instanceof CustomerIdentityError) return error.message;
+  if (error instanceof PermissionDeniedError) return error.message;
   console.error("Error en acción de cuenta de cliente", {
     error: error instanceof Error ? error.message : String(error),
   });
@@ -95,10 +96,10 @@ function blockErrorMessage(error: unknown): string {
 }
 
 export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> = {
-  inviteCustomer: async ({ db, id }) => {
+  inviteCustomer: async ({ db, id, user }) => {
     if (!id) return { ok: false, message: "Cliente no válido." };
     try {
-      const result = await inviteCustomerAccount(clientFrom(db), id);
+      const result = await inviteCustomerAccount(clientFrom(db), id, user.id);
       try {
         await sendCustomerInvitationMessage(
           { email: result.email, name: result.name },
@@ -121,10 +122,10 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
     }
   },
 
-  resendCustomerInvite: async ({ db, id }) => {
+  resendCustomerInvite: async ({ db, id, user }) => {
     if (!id) return { ok: false, message: "Cliente no válido." };
     try {
-      const result = await resendCustomerInvitation(clientFrom(db), id);
+      const result = await resendCustomerInvitation(clientFrom(db), id, user.id);
       try {
         if (result.mode === "invitation") {
           await sendCustomerInvitationMessage(
@@ -307,8 +308,8 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
     }
   },
 
-  blockCustomerOnline: async ({ id, values, user, roles }) => {
-    if (!canBlockCustomerOnline(roles ?? user.roles)) {
+  blockCustomerOnline: async ({ id, values, user }) => {
+    if (!currentUserCan(user, "customer.block_online")) {
       return { ok: false, message: "No tienes permiso para bloquear reservas online." };
     }
     if (!id) return { ok: false, message: "Cliente no válido." };
@@ -355,8 +356,8 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
     }
   },
 
-  unblockCustomerOnline: async ({ id, values, user, roles }) => {
-    if (!canBlockCustomerOnline(roles ?? user.roles)) {
+  unblockCustomerOnline: async ({ id, values, user }) => {
+    if (!currentUserCan(user, "customer.block_online")) {
       return { ok: false, message: "No tienes permiso para desbloquear reservas online." };
     }
     if (!id) return { ok: false, message: "Cliente no válido." };

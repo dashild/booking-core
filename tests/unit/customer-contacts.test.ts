@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  canBlockCustomerOnline,
-  isCustomerOnlineBlocked,
-} from "../../src/domain/customer-contacts";
+import { isCustomerOnlineBlocked } from "../../src/domain/customer-contacts";
 
 test("bloqueo online respeta vigencia permanente, futura y caducada", () => {
   const now = new Date("2026-12-25T12:00:00.000Z");
@@ -37,13 +34,4 @@ test("bloqueo online respeta vigencia permanente, futura y caducada", () => {
     ),
     false,
   );
-});
-
-test("solo propietarios y recepción pueden gestionar el bloqueo online", () => {
-  assert.equal(canBlockCustomerOnline(["owner"]), true);
-  assert.equal(canBlockCustomerOnline(["receptionist"]), true);
-  assert.equal(canBlockCustomerOnline(["staff"]), false);
-  assert.equal(canBlockCustomerOnline(["customer"]), false);
-  assert.equal(canBlockCustomerOnline([]), false);
-  assert.equal(canBlockCustomerOnline(undefined), false);
 });

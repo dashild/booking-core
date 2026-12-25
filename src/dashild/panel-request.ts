@@ -8,6 +8,7 @@ import {
 import { matchLocale, normalizeLocale, resolveFormatLocale } from "@dashild/core";
 
 import { readPanelAppearance } from "../domain/panel-appearance";
+import { currentUserCan } from "../domain/rbac";
 import { prisma } from "../lib/prisma";
 import { panel } from "./panel";
 
@@ -20,7 +21,7 @@ export const PANEL_THEME_COOKIE = "dashild_theme";
 export async function loadPanelRequest(nextPath = panel.path) {
   const user = await panel.auth.getCurrentUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(nextPath)}`);
-  if (user.role === "customer") notFound();
+  if (!currentUserCan(user, "panel.access")) notFound();
 
   const business = await prisma.businessSettings.findUnique({
     where: { id: 1 },

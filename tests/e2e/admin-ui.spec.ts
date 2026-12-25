@@ -21,7 +21,7 @@ test("Panel: dashboard limpio, grupos del sidebar, Mi cuenta y reservas", async 
 
   await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible();
   await expect(page.getByText("Los widgets y recursos que declares en panel.ts")).toHaveCount(0);
-  await expect(page.getByText(/Modelo\s+(Service|Booking|Customer|Staff|BookingNotification)/)).toHaveCount(0);
+  await expect(page.getByText(/Modelo\s+(Service|Booking|Customer|Staff|NotificationMessage)/)).toHaveCount(0);
 
   const sidebar = (await page.locator('[data-slot="sidebar-content"]').innerText()).replace(/\s+/g, " ");
   const ordered = [

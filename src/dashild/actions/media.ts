@@ -6,6 +6,7 @@ import {
   DEMO_UPLOAD_BUDGET,
   isDemoRateLimited,
 } from "../../lib/rate-limit";
+import { currentUserCan } from "../../domain/rbac";
 import { getCurrentUser } from "../../lib/session";
 
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -49,7 +50,7 @@ export async function uploadMediaAsset(formData: FormData): Promise<UploadMediaR
   }
   const user = await getCurrentUser();
   if (!user) return { ok: false, message: "No autenticado." };
-  if (user.role !== "owner") {
+  if (!currentUserCan(user, "media.manage")) {
     return { ok: false, message: "Sin permiso para subir imágenes." };
   }
   if (

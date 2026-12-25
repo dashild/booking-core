@@ -3,6 +3,7 @@ import test from "node:test";
 import { canPerform, canRunAction, resolvePolicy } from "@dashild/core/server";
 import type { ActionDefinition } from "@dashild/core";
 
+import { BUILT_IN_ROLE_PERMISSIONS, type BuiltInRole } from "../../src/domain/rbac";
 import { policies } from "../../src/dashild/policies";
 import { bookingResource } from "../../src/dashild/resources/booking";
 import { customerResource } from "../../src/dashild/resources/customer";
@@ -25,9 +26,11 @@ function actionFor(resource: typeof bookingResource, name: string): ActionDefini
 }
 
 async function check(role: "owner" | "receptionist" | "staff" | "customer", resourceName: keyof typeof resources) {
+  const builtIn = role as BuiltInRole;
   return resolvePolicy(resources[resourceName], policies, {
     id: `${role}-user`,
     roles: [role],
+    permissions: [...BUILT_IN_ROLE_PERMISSIONS[builtIn]],
   });
 }
 

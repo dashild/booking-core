@@ -133,6 +133,7 @@ export const bookingSettingsSchema = z.object({
   guestVerificationMethod: z.enum(["link", "otp"]),
   allowStaffSelection: z.boolean(),
   allowStaffAssignment: z.boolean(),
+  allowStaffOtherAgendas: z.boolean(),
   allowCancellation: z.boolean(),
   allowRescheduling: z.boolean(),
   cancellationMinutes: z.coerce.number().int().min(0).max(525_600),

@@ -18,7 +18,6 @@ const resendStaffInvite: ActionHandler<CurrentUser> = async ({ db, id }) => {
     select: {
       id: true,
       email: true,
-      panelRole: true,
       user: {
         select: {
           id: true,
@@ -31,7 +30,7 @@ const resendStaffInvite: ActionHandler<CurrentUser> = async ({ db, id }) => {
     },
   });
   if (!staff) return { ok: false, message: "Miembro del personal no encontrado." };
-  if (!staff.user || !staff.panelRole) {
+  if (!staff.user) {
     return {
       ok: false,
       message: "Asigna primero un rol de acceso al panel a este miembro del personal.",
@@ -52,7 +51,7 @@ const resendStaffInvite: ActionHandler<CurrentUser> = async ({ db, id }) => {
     await sendTeamInvitationMessage(
       { email, name: staff.user.name },
       teamInvitationUrl(token),
-      staff.panelRole,
+      staff.user.role,
     );
     return { ok: true, message: `Invitación enviada a ${email}.` };
   } catch (error) {

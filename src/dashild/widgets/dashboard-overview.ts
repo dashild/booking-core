@@ -2,6 +2,7 @@ import { defineWidget } from "@dashild/core";
 import type { PrismaClient } from "@prisma/client";
 
 import { dateInTimeZone, localTimeToInstant } from "../../domain/availability";
+import { currentUserCan } from "../../domain/rbac";
 import { Temporal } from "@js-temporal/polyfill";
 
 export const dashboardOverviewWidget = defineWidget({
@@ -10,6 +11,7 @@ export const dashboardOverviewWidget = defineWidget({
   description: "Reservas e ingresos estimados a partir de las citas registradas.",
   width: "full",
   sort: 0,
+  canView: ({ user }) => currentUserCan(user, "booking.view"),
 
   async data({ db, now }) {
     const client = db as PrismaClient;
@@ -75,6 +77,7 @@ export const upcomingBookingsWidget = defineWidget({
   description: "Orden cronológico de las reservas pendientes o confirmadas.",
   width: "full",
   sort: 20,
+  canView: ({ user }) => currentUserCan(user, "booking.view"),
   empty: "No hay próximas reservas.",
   mobileCards: {
     primary: "reference",

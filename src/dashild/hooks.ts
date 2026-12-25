@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { CurrentUser } from "@dashild/core";
 import type { WriteHooks } from "@dashild/core/server";
-import type { PrismaClient, UserRole } from "@prisma/client";
+import type { PrismaClient } from "@prisma/client";
 
 import {
   createInvitationRecord,
@@ -12,6 +12,7 @@ import {
   normalizeOptionalEmail,
   normalizePhone,
 } from "../domain/phone";
+import { currentUserCan } from "../domain/rbac";
 import {
   sendTeamInvitationMessage,
   teamInvitationUrl,
@@ -20,8 +21,6 @@ import { demoStaffChangeError, isDemoAdminEmail } from "../lib/demo";
 
 const PHONE_ERROR =
   "Introduce un teléfono válido, con prefijo si procede.";
-
-type ManagedRole = Extract<UserRole, "owner" | "receptionist" | "staff">;
 
 function normalizeContact(
   values: Record<string, unknown>,
@@ -48,16 +47,23 @@ function normalizeContact(
   return { values: next };
 }
 
-function parsePanelRole(
+async function resolvePanelRole(
+  client: PrismaClient,
   value: unknown,
-): { ok: true; role: ManagedRole | null } | { ok: false } {
+): Promise<{ ok: true; role: string | null } | { ok: false }> {
   if (value === null || value === undefined || value === "" || value === "none") {
     return { ok: true, role: null };
   }
-  if (value === "owner" || value === "receptionist" || value === "staff") {
-    return { ok: true, role: value };
-  }
-  return { ok: false };
+  if (typeof value !== "string") return { ok: false };
+  const key = value.trim().toLowerCase();
+  if (!key) return { ok: true, role: null };
+  if (key === "none") return { ok: true, role: null };
+  const role = await client.role.findUnique({
+    where: { key },
+    select: { key: true },
+  });
+  if (!role) return { ok: false };
+  return { ok: true, role: role.key };
 }
 
 function fullName(firstName: unknown, lastName: unknown): string {
@@ -74,7 +80,22 @@ async function emailOwnerCount(client: PrismaClient): Promise<number> {
  */
 export const writeHooks: WriteHooks<CurrentUser> = {
   Customer: {
-    beforeSave: async ({ values, mode }) => {
+    beforeSave: async ({ values, mode, user }) => {
+      const permissions = user as unknown as { permissions?: readonly string[] };
+      const fieldErrors: Record<string, string[]> = {};
+      if ("email" in values && !currentUserCan(permissions, "customer.edit_contact")) {
+        fieldErrors.email = ["No tienes permiso para editar el contacto del cliente."];
+      }
+      if ("phone" in values && !currentUserCan(permissions, "customer.edit_contact")) {
+        fieldErrors.phone = ["No tienes permiso para editar el contacto del cliente."];
+      }
+      if (
+        "internalNotes" in values &&
+        !currentUserCan(permissions, "customer.edit_notes")
+      ) {
+        fieldErrors.internalNotes = ["No tienes permiso para editar las notas internas."];
+      }
+      if (Object.keys(fieldErrors).length > 0) return { fieldErrors };
       // DSH-A: en edición el payload es un patch; el teléfono solo se exige al
       // crear o cuando se envía explícitamente.
       return normalizeContact(values, { requirePhone: mode === "create" });
@@ -82,6 +103,14 @@ export const writeHooks: WriteHooks<CurrentUser> = {
   },
   Staff: {
     beforeSave: async ({ db, values, mode, id, user }) => {
+      if (
+        !currentUserCan(
+          user as unknown as { permissions?: readonly string[] },
+          "staff.manage",
+        )
+      ) {
+        return { ok: false, message: "No tienes permiso para gestionar el personal." };
+      }
       const contact = normalizeContact(values, { requirePhone: false });
       if ("fieldErrors" in contact) return contact;
       const next = contact.values;
@@ -106,7 +135,7 @@ export const writeHooks: WriteHooks<CurrentUser> = {
           })
         : null;
 
-      const parsedRole = parsePanelRole(next.panelRole);
+      const parsedRole = await resolvePanelRole(client, next.panelRole);
       if (!parsedRole.ok) {
         return { fieldErrors: { panelRole: ["Rol de acceso no válido."] } };
       }

@@ -3,10 +3,25 @@ import { cache } from "react";
 import { headers } from "next/headers";
 
 import { getAuth } from "./auth";
+import { loadAuthorization } from "../domain/rbac";
 import { prisma } from "./prisma";
 
-/** The signed-in app user, or null. */
-export const getCurrentUser = cache(async function getCurrentUser() {
+export interface AppCurrentUser {
+  id: string;
+  name: string;
+  email: string;
+  emailVerified: boolean;
+  role: string;
+  roles: string[];
+  permissions: string[];
+}
+
+/**
+ * The signed-in app user with canonical RBAC permissions resolved by
+ * `loadAuthorization` (same evaluator used by domain use cases and Dashild
+ * policy adapters). `User.role` is the single authorization source.
+ */
+export const getCurrentUser = cache(async function getCurrentUser(): Promise<AppCurrentUser | null> {
   const session = await getAuth().api.getSession({
     headers: await headers(),
   });
@@ -17,5 +32,11 @@ export const getCurrentUser = cache(async function getCurrentUser() {
     where: { id: session.user.id },
     select: { id: true, name: true, email: true, emailVerified: true, role: true },
   });
-  return user ? { ...user, roles: [user.role] } : null;
+  if (!user) return null;
+  const authorization = await loadAuthorization(prisma, user.id);
+  return {
+    ...user,
+    roles: [user.role],
+    permissions: authorization.permissions,
+  };
 });

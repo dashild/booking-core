@@ -12,6 +12,7 @@ import {
   parseCalendarView,
 } from "../../domain/calendar";
 import { BOOKING_CALENDARS } from "../../domain/calendar-events";
+import { currentUserCan } from "../../domain/rbac";
 import { readLabels } from "../../domain/settings";
 import { isDemoMode } from "../../lib/demo";
 import { prisma } from "../../lib/prisma";
@@ -22,11 +23,7 @@ export const calendarPage = definePage({
   icon: "calendar",
   group: "Panel",
   order: 10,
-  canView: ({ user }) =>
-    user.roles?.some(
-      (role) =>
-        role === "owner" || role === "receptionist" || role === "staff",
-    ) ?? false,
+  canView: ({ user }) => currentUserCan(user, "calendar.view"),
 
   async render({ user, searchParams }) {
     const canManage = canManageCalendar(user);
@@ -42,7 +39,8 @@ export const calendarPage = definePage({
 
     const requestedStaffId =
       typeof searchParams.staffId === "string" ? searchParams.staffId : "";
-    const selectedStaffId = access.canManage
+    const canFilterStaff = access.canManage || access.canViewOthers;
+    const selectedStaffId = canFilterStaff
       ? access.staff.some((member) => member.id === requestedStaffId)
         ? requestedStaffId
         : ""
@@ -126,8 +124,8 @@ export const calendarPage = definePage({
           initialDate={date}
           initialEvents={events}
           initialStaffId={selectedStaffId}
-          staffOptions={access.canManage ? access.staff : []}
-          canFilterStaff={access.canManage}
+          staffOptions={canFilterStaff ? access.staff : []}
+          canFilterStaff={canFilterStaff}
           timezone={timezone}
           staffLabel={labels.staffSingular}
         />

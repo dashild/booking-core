@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
+import { PermissionDeniedError, requireUserPermission } from "./rbac";
 import {
   createOrUpdatePendingAccountLink,
   linkCustomerManually,
@@ -74,11 +75,30 @@ function customerEmail(value: string | null): string {
   return email;
 }
 
+async function requireAccountManager(
+  tx: Prisma.TransactionClient,
+  actorUserId: string | null | undefined,
+): Promise<void> {
+  if (!actorUserId) {
+    throw new CustomerAccountError("No tienes permiso para gestionar cuentas de cliente.");
+  }
+  try {
+    await requireUserPermission(tx, actorUserId, "customer.manage_accounts");
+  } catch (error) {
+    if (error instanceof PermissionDeniedError) {
+      throw new CustomerAccountError("No tienes permiso para gestionar cuentas de cliente.");
+    }
+    throw error;
+  }
+}
+
 export async function inviteCustomerAccount(
   client: PrismaClient,
   customerId: string,
+  actorUserId: string,
 ): Promise<{ userId: string; email: string; name: string; token: string }> {
   return client.$transaction(async (tx) => {
+    await requireAccountManager(tx, actorUserId);
     const customer = await tx.customer.findUnique({
       where: { id: customerId },
       select: { id: true, firstName: true, lastName: true, email: true, userId: true },
@@ -129,10 +149,24 @@ export async function inviteCustomerAccount(
 export async function resendCustomerInvitation(
   client: PrismaClient,
   customerId: string,
+  actorUserId: string,
 ): Promise<
   | { mode: "invitation"; token: string; user: { id: string; email: string; name: string } }
   | { mode: "verification"; user: { id: string; email: string; name: string } }
 > {
+  const actor = await client.user.findUnique({
+    where: { id: actorUserId },
+    select: { id: true },
+  });
+  if (!actor) throw new CustomerAccountError("No tienes permiso para gestionar cuentas de cliente.");
+  try {
+    await requireUserPermission(client, actorUserId, "customer.manage_accounts");
+  } catch (error) {
+    if (error instanceof PermissionDeniedError) {
+      throw new CustomerAccountError("No tienes permiso para gestionar cuentas de cliente.");
+    }
+    throw error;
+  }
   const customer = await client.customer.findUnique({
     where: { id: customerId },
     select: {
@@ -190,9 +224,10 @@ export async function linkCustomerAccount(
 export async function unlinkCustomerAccount(
   client: PrismaClient,
   customerId: string,
-  actorUserId?: string | null,
+  actorUserId: string,
 ): Promise<{ removedPendingUser: boolean; email: string | null }> {
   return client.$transaction(async (tx) => {
+    await requireAccountManager(tx, actorUserId);
     const customer = await tx.customer.findUnique({
       where: { id: customerId },
       select: { id: true, userId: true },

@@ -22,6 +22,7 @@ import {
   labelsSchema,
   parseTimeInput,
 } from "../../domain/settings";
+import { currentUserCan } from "../../domain/rbac";
 import { assertDemoDatabaseIsolation, isDemoMode } from "../../lib/demo";
 import { prisma } from "../../lib/prisma";
 import {
@@ -36,7 +37,7 @@ const SETTINGS_PATH = "/dashboard/settings";
 async function requireOwner() {
   const user = await getCurrentUser();
   if (!user) throw new Error("No autenticado.");
-  if (!user.roles.includes("owner")) throw new Error("Sin permiso.");
+  if (!currentUserCan(user, "settings.manage")) throw new Error("Sin permiso.");
   return user;
 }
 
@@ -108,6 +109,7 @@ export async function updateBookingSettings(formData: FormData): Promise<void> {
     guestVerificationMethod: formData.get("guestVerificationMethod") ?? "link",
     allowStaffSelection: checkboxValue(formData, "allowStaffSelection"),
     allowStaffAssignment: checkboxValue(formData, "allowStaffAssignment"),
+    allowStaffOtherAgendas: checkboxValue(formData, "allowStaffOtherAgendas"),
     allowCancellation: checkboxValue(formData, "allowCancellation"),
     allowRescheduling: checkboxValue(formData, "allowRescheduling"),
     cancellationMinutes: formData.get("cancellationMinutes"),

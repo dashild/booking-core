@@ -12,12 +12,6 @@ export class CustomerBlockError extends Error {
   }
 }
 
-export function canBlockCustomerOnline(
-  roles: readonly string[] | null | undefined,
-): boolean {
-  return Boolean(roles?.some((role) => role === "owner" || role === "receptionist"));
-}
-
 export async function createCustomerWithContacts(
   db: DbClient,
   input: {

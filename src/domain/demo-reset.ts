@@ -63,6 +63,7 @@ export async function resetDemoData(): Promise<DemoResetResult> {
   await prisma.$transaction(
     async (tx) => {
       await tx.$executeRawUnsafe(TRUNCATE_DEMO_SQL);
+      await tx.role.deleteMany({ where: { builtIn: false } });
 
       const userId = randomUUID();
       await tx.user.create({

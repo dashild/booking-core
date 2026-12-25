@@ -4,6 +4,7 @@ import type { BookingStatus } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { BOOKING_STATUS_LABELS } from "./booking-status";
 import { getCalendarFetchRange } from "./calendar";
+import { currentUserCan } from "./rbac";
 import type {
   CalendarEventDto,
   CalendarStaffOption,
@@ -14,41 +15,45 @@ export type { CalendarStaffOption } from "./calendar-events";
 export interface CalendarActor {
   id: string;
   roles?: string[];
+  permissions?: readonly string[];
 }
 
 export interface CalendarAccess {
   canManage: boolean;
+  canViewOthers: boolean;
   staff: CalendarStaffOption[];
   ownStaffId: string | null;
 }
 
-export const CALENDAR_ROLES = ["owner", "receptionist", "staff"] as const;
-
-export function canViewCalendar(actor: Pick<CurrentUser, "roles">): boolean {
-  return (
-    actor.roles?.some((role) =>
-      (CALENDAR_ROLES as readonly string[]).includes(role),
-    ) ?? false
-  );
+export function canViewCalendar(
+  actor: Pick<CurrentUser, "roles"> & { permissions?: readonly string[] },
+): boolean {
+  return currentUserCan(actor, "calendar.view");
 }
 
-export function canManageCalendar(actor: Pick<CurrentUser, "roles">): boolean {
-  return (
-    actor.roles?.some((role) => role === "owner" || role === "receptionist") ??
-    false
-  );
+export function canManageCalendar(
+  actor: Pick<CurrentUser, "roles"> & { permissions?: readonly string[] },
+): boolean {
+  return currentUserCan(actor, "calendar.manage");
+}
+
+export function canViewOthersCalendar(
+  actor: Pick<CurrentUser, "roles"> & { permissions?: readonly string[] },
+): boolean {
+  return currentUserCan(actor, "calendar.view_others");
 }
 
 export async function getCalendarAccess(
   actor: CalendarActor,
 ): Promise<CalendarAccess> {
   const canManage = canManageCalendar(actor);
+  const canViewOthers = canViewOthersCalendar(actor);
   if (!canViewCalendar(actor)) {
-    return { canManage: false, staff: [], ownStaffId: null };
+    return { canManage: false, canViewOthers: false, staff: [], ownStaffId: null };
   }
 
   const staff = await prisma.staff.findMany({
-    where: canManage
+    where: canManage || canViewOthers
       ? { active: true }
       : { active: true, userId: actor.id },
     orderBy: [{ displayOrder: "asc" }, { firstName: "asc" }],
@@ -63,13 +68,14 @@ export async function getCalendarAccess(
 
   return {
     canManage,
+    canViewOthers,
     staff: staff.map(({ id, firstName, lastName, color }) => ({
       id,
       firstName,
       lastName,
       color,
     })),
-    ownStaffId: canManage ? null : (staff[0]?.id ?? null),
+    ownStaffId: canManage || canViewOthers ? null : (staff[0]?.id ?? null),
   };
 }
 
@@ -115,7 +121,7 @@ export async function getCalendarEvents(
   if (!canViewCalendar(actor)) return [];
 
   let staffFilter: string | string[] | undefined;
-  if (access.canManage) {
+  if (access.canManage || access.canViewOthers) {
     const valid =
       options.staffId &&
       access.staff.some((member) => member.id === options.staffId);

@@ -16,6 +16,7 @@ import {
   updatePanelSettings,
 } from "../actions/settings";
 import { readPanelAppearance } from "../../domain/panel-appearance";
+import { currentUserCan } from "../../domain/rbac";
 import { DAY_NAMES, formatMinute, readLabels } from "../../domain/settings";
 import { prisma } from "../../lib/prisma";
 
@@ -159,7 +160,7 @@ export const settingsPage = definePage({
   icon: "settings",
   group: "Negocio",
   order: 50,
-  canView: ({ user }) => user.roles?.includes("owner") ?? false,
+  canView: ({ user }) => currentUserCan(user, "settings.manage"),
   async render({ path, searchParams, timezone }) {
     const requestedTab = Array.isArray(searchParams.tab) ? searchParams.tab[0] : searchParams.tab;
     const tab = tabs.some((item) => item.id === requestedTab) ? requestedTab! : "general";
@@ -331,6 +332,7 @@ export const settingsPage = definePage({
               <Toggle name="requireGuestVerification" label="Requerir verificación de correo a invitados" defaultChecked={settings?.requireGuestVerification ?? false} />
               <Toggle name="allowStaffSelection" label="Permitir elegir profesional" defaultChecked={settings?.allowStaffSelection ?? true} />
               <Toggle name="allowStaffAssignment" label="Permitir asignación automática de profesional" defaultChecked={settings?.allowStaffAssignment ?? true} />
+              <Toggle name="allowStaffOtherAgendas" label="El personal puede ver y gestionar agendas y citas de otros profesionales" defaultChecked={settings?.allowStaffOtherAgendas ?? false} />
               <Toggle name="allowCancellation" label="Permitir cancelaciones online" defaultChecked={settings?.allowCancellation ?? false} />
               <Toggle name="allowRescheduling" label="Permitir reprogramaciones online" defaultChecked={settings?.allowRescheduling ?? false} />
             </div>

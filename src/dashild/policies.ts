@@ -1,78 +1,87 @@
-import { definePolicies, hasRole, type CurrentUser } from "@dashild/core";
+import { definePolicies, type CurrentUser, type PolicyContext } from "@dashild/core";
 
-export const policies = definePolicies<CurrentUser>({
+import { currentUserCan } from "../domain/rbac";
+
+type AppUser = CurrentUser & { permissions?: readonly string[] };
+
+const allow = (ctx: Pick<PolicyContext<AppUser>, "user">, permission: string) =>
+  currentUserCan(ctx.user, permission);
+
+const canManageAuthUsers = (ctx: Pick<PolicyContext<AppUser>, "user">) =>
+  allow(ctx, "customer.manage_accounts") || allow(ctx, "staff.manage");
+
+export const policies = definePolicies<AppUser>({
   resources: {
     Service: {
-      scope: (ctx) =>
-        hasRole(ctx, "owner", "receptionist", "staff") ? {} : null,
+      scope: (ctx) => (allow(ctx, "service.view") ? {} : null),
       can: {
-        create: (ctx) => hasRole(ctx, "owner"),
-        update: (ctx) => hasRole(ctx, "owner"),
+        create: (ctx) => allow(ctx, "service.manage"),
+        update: (ctx) => allow(ctx, "service.manage"),
         delete: () => false,
       },
     },
     Customer: {
-      scope: (ctx) =>
-        hasRole(ctx, "owner", "receptionist") ? {} : null,
+      scope: (ctx) => (allow(ctx, "customer.view") ? {} : null),
       can: {
-        create: (ctx) => hasRole(ctx, "owner", "receptionist"),
-        update: (ctx) => hasRole(ctx, "owner", "receptionist"),
+        create: (ctx) => allow(ctx, "customer.create"),
+        update: (ctx) => allow(ctx, "customer.edit"),
         delete: () => false,
-        manageCustomerAccounts: (ctx) => hasRole(ctx, "owner", "receptionist"),
-        blockCustomerOnline: (ctx) => hasRole(ctx, "owner", "receptionist"),
-        mergeCustomers: (ctx) => hasRole(ctx, "owner", "receptionist"),
-        reviewCustomerClaims: (ctx) => hasRole(ctx, "owner", "receptionist"),
+        manageCustomerAccounts: (ctx) => allow(ctx, "customer.manage_accounts"),
+        blockCustomerOnline: (ctx) => allow(ctx, "customer.block_online"),
+        mergeCustomers: (ctx) => allow(ctx, "customer.merge"),
+        reviewCustomerClaims: (ctx) => allow(ctx, "customer.review_claim"),
       },
     },
     User: {
-      scope: (ctx) => (hasRole(ctx, "owner", "receptionist") ? {} : null),
+      scope: (ctx) => (canManageAuthUsers(ctx) ? {} : null),
       can: {
         // Recurso interno (no incluido en panel.resources ni guardable desde
         // el panel): permite que hooks/acciones de dominio autorizadas lean y
         // gestionen cuentas Better Auth usando el cliente scopeado.
-        view: (ctx) => hasRole(ctx, "owner", "receptionist"),
-        create: (ctx) => hasRole(ctx, "owner", "receptionist"),
-        update: (ctx) => hasRole(ctx, "owner", "receptionist"),
-        delete: (ctx) => hasRole(ctx, "owner", "receptionist"),
+        view: (ctx) => canManageAuthUsers(ctx),
+        create: (ctx) => canManageAuthUsers(ctx),
+        update: (ctx) => canManageAuthUsers(ctx),
+        delete: (ctx) => canManageAuthUsers(ctx),
       },
     },
     Staff: {
       scope: (ctx) => {
-        if (hasRole(ctx, "owner", "receptionist")) return {};
-        if (hasRole(ctx, "staff")) return { userId: ctx.user.id };
+        if (allow(ctx, "staff.view_others")) return {};
+        if (allow(ctx, "staff.view")) return { userId: ctx.user.id };
         return null;
       },
       can: {
-        create: (ctx) => hasRole(ctx, "owner"),
-        update: (ctx) => hasRole(ctx, "owner"),
+        create: (ctx) => allow(ctx, "staff.manage"),
+        update: (ctx) => allow(ctx, "staff.manage"),
         delete: () => false,
       },
     },
     Booking: {
       scope: (ctx) => {
-        if (hasRole(ctx, "owner", "receptionist")) return {};
-        if (hasRole(ctx, "staff")) return { staff: { userId: ctx.user.id } };
+        if (allow(ctx, "booking.view_all") || allow(ctx, "booking.view_others")) {
+          return {};
+        }
+        if (allow(ctx, "booking.view")) {
+          return { staff: { userId: ctx.user.id } };
+        }
         return null;
       },
       can: {
         create: () => false,
         update: () => false,
         delete: () => false,
-        manageBookings: (ctx) => hasRole(ctx, "owner", "receptionist"),
-        updateBookingStatus: (ctx) =>
-          hasRole(ctx, "owner", "receptionist", "staff"),
-        rescheduleBookings: (ctx) =>
-          hasRole(ctx, "owner", "receptionist", "staff"),
+        manageBookings: (ctx) => allow(ctx, "booking.manage"),
+        updateBookingStatus: (ctx) => allow(ctx, "booking.change_status"),
+        rescheduleBookings: (ctx) => allow(ctx, "booking.reschedule"),
       },
     },
     NotificationMessage: {
-      scope: (ctx) =>
-        hasRole(ctx, "owner", "receptionist") ? {} : null,
+      scope: (ctx) => (allow(ctx, "notification.view") ? {} : null),
       can: {
         create: () => false,
         update: () => false,
         delete: () => false,
-        resendNotification: (ctx) => hasRole(ctx, "owner", "receptionist"),
+        resendNotification: (ctx) => allow(ctx, "notification.resend"),
       },
     },
   },

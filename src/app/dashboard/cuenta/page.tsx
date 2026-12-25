@@ -6,6 +6,7 @@ import { resolveLocalized, translate } from "@dashild/core";
 import { PanelAccountPage } from "../../../components/dashild/account-page";
 import { AppIconProvider } from "../../../dashild/icons";
 import { loadPanelNavigation } from "../../../dashild/navigation";
+import { currentUserCan } from "../../../domain/rbac";
 import { panel } from "../../../dashild/panel";
 import { loadPanelRequest } from "../../../dashild/panel-request";
 import { policies } from "../../../dashild/policies";
@@ -23,7 +24,7 @@ export default async function PanelAccountRoute() {
   const { user, theme, timezone, locale, formatLocale, panelAppearance } =
     await loadPanelRequest(`${panel.path}/cuenta`);
   const { groups } = await loadPanelNavigation(panel, policies, user, locale);
-  const canEditStaff = user.roles?.includes("owner") ?? false;
+  const canEditStaff = currentUserCan(user, "staff.manage");
 
   return (
     <AppRegistryProvider>

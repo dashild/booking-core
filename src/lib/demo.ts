@@ -107,7 +107,7 @@ export function isDemoAdminEmail(email: string | null | undefined): boolean {
  */
 export function demoStaffChangeError(input: {
   isDemoAdminTarget: boolean;
-  desiredRole: "owner" | "receptionist" | "staff" | null;
+  desiredRole: string | null;
   staffEmail: string;
   active?: unknown;
   publiclyBookable?: unknown;
@@ -118,6 +118,13 @@ export function demoStaffChangeError(input: {
 
   if (!input.isDemoAdminTarget && input.desiredRole === "owner") {
     return "En la demo pública no se pueden crear ni ascender administradores.";
+  }
+  if (
+    !input.isDemoAdminTarget &&
+    input.desiredRole &&
+    !["owner", "receptionist", "staff"].includes(input.desiredRole)
+  ) {
+    return "En la demo pública no se pueden asignar roles personalizados.";
   }
   if (input.isDemoAdminTarget) {
     if (input.desiredRole !== "owner") {

@@ -25,8 +25,8 @@
     "test:e2e:demo": "E2E_DEMO_MODE=true playwright test tests/e2e/demo-mode.spec.ts"
   },
   "dependencies": {
-    "@dashild/admin": "0.1.0-alpha.25",
-    "@dashild/core": "0.1.0-alpha.25",
+    "@dashild/admin": "0.1.0-alpha.26",
+    "@dashild/core": "0.1.0-alpha.26",
     "@js-temporal/polyfill": "0.5.1",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
@@ -45,8 +45,8 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@dashild/cli": "0.1.0-alpha.25",
-    "@dashild/prisma": "0.1.0-alpha.25",
+    "@dashild/cli": "0.1.0-alpha.26",
+    "@dashild/prisma": "0.1.0-alpha.26",
     "@playwright/test": "1.66.0",
     "@tailwindcss/postcss": "4.3.3",
     "@types/node": "^22",

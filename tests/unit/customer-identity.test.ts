@@ -6,17 +6,9 @@ import {
   hashIdentityVerificationCode,
   hashIdentityVerificationToken,
   isVerifiedIdentityLink,
-  canManageCustomerIdentity,
   mergeRequiresDualConfirmation,
 } from "../../src/domain/customer-identity";
 
-test("permisos de identidad: solo propietario y recepción", () => {
-  assert.equal(canManageCustomerIdentity("owner"), true);
-  assert.equal(canManageCustomerIdentity("receptionist"), true);
-  assert.equal(canManageCustomerIdentity("staff"), false);
-  assert.equal(canManageCustomerIdentity("customer"), false);
-  assert.equal(canManageCustomerIdentity(null), false);
-});
 
 test("evidencia de vínculo manual: cuenta verificada y contacto verificado", () => {
   assert.equal(

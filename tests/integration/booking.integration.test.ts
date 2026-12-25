@@ -730,7 +730,7 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
     });
     customerIds.push(customer.id);
 
-    const invited = await inviteCustomerAccount(prisma, customer.id);
+    const invited = await inviteCustomerAccount(prisma, customer.id, actorId);
     userIds.push(invited.userId);
     const linkedCustomer = await prisma.customer.findUniqueOrThrow({
       where: { id: customer.id },
@@ -741,11 +741,11 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
     assert.equal(pending?.user.emailVerified, false);
 
     await assert.rejects(
-      inviteCustomerAccount(prisma, customer.id),
+      inviteCustomerAccount(prisma, customer.id, actorId),
       /ya tiene una cuenta web/,
     );
 
-    const resent = await resendCustomerInvitation(prisma, customer.id);
+    const resent = await resendCustomerInvitation(prisma, customer.id, actorId);
     assert.equal(resent.mode, "invitation");
 
     await assert.rejects(
@@ -852,7 +852,7 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
       },
     });
     customerIds.push(pendingCustomer.id);
-    const pendingInvite = await inviteCustomerAccount(prisma, pendingCustomer.id);
+    const pendingInvite = await inviteCustomerAccount(prisma, pendingCustomer.id, actorId);
     userIds.push(pendingInvite.userId);
     const removed = await unlinkCustomerAccount(
       prisma,

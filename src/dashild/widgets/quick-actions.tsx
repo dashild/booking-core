@@ -2,6 +2,8 @@ import Link from "next/link";
 
 import { defineWidget } from "@dashild/core";
 
+import { currentUserCan } from "../../domain/rbac";
+
 const linkClass =
   "inline-flex min-h-11 items-center rounded-md border border-input bg-background px-3 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -15,35 +17,28 @@ export const quickActionsWidget = defineWidget({
   description: "Atajos para las tareas más frecuentes del negocio.",
   width: "full",
   sort: 10,
-  canView: ({ user }) =>
-    user.roles?.some(
-      (role) =>
-        role === "owner" || role === "receptionist" || role === "staff",
-    ) ?? false,
+  canView: ({ user }) => currentUserCan(user, "panel.access"),
   render({ user }) {
-    const roles = new Set(user.roles ?? []);
-    const canManageBookings =
-      roles.has("owner") || roles.has("receptionist");
-    const isOwner = roles.has("owner");
-
     const actions: Array<{ href: string; label: string }> = [];
-    if (canManageBookings) {
-      actions.push(
-        { href: "/dashboard/calendar?new=1", label: "Nueva reserva" },
-        { href: "/dashboard/customers/create", label: "Nuevo cliente" },
-      );
+    if (currentUserCan(user, "booking.create")) {
+      actions.push({ href: "/dashboard/calendar?new=1", label: "Nueva reserva" });
     }
-    if (isOwner) {
-      actions.push(
-        { href: "/dashboard/services/create", label: "Nuevo servicio" },
-        { href: "/dashboard/staff/create", label: "Nuevo profesional" },
-      );
+    if (currentUserCan(user, "customer.create")) {
+      actions.push({ href: "/dashboard/customers/create", label: "Nuevo cliente" });
     }
-    actions.push(
-      { href: "/dashboard/calendar", label: "Ver calendario" },
-      { href: "/dashboard/availability", label: "Disponibilidad" },
-    );
-    if (isOwner) {
+    if (currentUserCan(user, "service.manage")) {
+      actions.push({ href: "/dashboard/services/create", label: "Nuevo servicio" });
+    }
+    if (currentUserCan(user, "staff.manage")) {
+      actions.push({ href: "/dashboard/staff/create", label: "Nuevo profesional" });
+    }
+    if (currentUserCan(user, "calendar.view")) {
+      actions.push({ href: "/dashboard/calendar", label: "Ver calendario" });
+    }
+    if (currentUserCan(user, "availability.view")) {
+      actions.push({ href: "/dashboard/availability", label: "Disponibilidad" });
+    }
+    if (currentUserCan(user, "settings.manage")) {
       actions.push({ href: "/dashboard/settings", label: "Configuración" });
     }
 

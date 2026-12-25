@@ -73,7 +73,7 @@ export const staffResource = defineResource({
       { field: "email", type: "email", label: "Correo electrónico" },
       {
         field: "panelRole",
-        type: "select",
+        type: "text",
         label: "Acceso al panel",
         component: "staff-panel-role",
         default: "",
