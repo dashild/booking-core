@@ -13,8 +13,20 @@ import { writeHooks } from "./hooks";
 import { panel } from "./panel";
 import { policies } from "./policies";
 import { userResource } from "./resources/user";
+import {
+  genericDeleteDenied,
+  genericExportDenied,
+  genericImportDenied,
+  guardGenericSave,
+  guardRelationWrite,
+} from "./write-guards";
 
 const metadata = metadataJson as unknown as DashildMetadata;
+
+const ALL_RESOURCES = [...panel.resources, userResource];
+const MODEL_BY_SLUG = new Map(
+  ALL_RESOURCES.map((resource) => [resource.navigation.slug, resource.model]),
+);
 
 const FILTER_LABELS: Record<string, Record<string, string>> = {
   status: {
@@ -46,33 +58,14 @@ const FILTER_LABELS: Record<string, Record<string, string>> = {
 };
 
 /**
- * App runtime.
- *
- * The generic query and write logic lives in @dashild/core/server. This file
- * only wires the app's Prisma client, metadata, policies and action handlers.
+ * Envuelve el runtime de Dashild con las guardas de BC-SEC-06: el CRUD, CSV y
+ * las relaciones genéricas no pueden saltarse los casos de uso de dominio ni
+ * escribir campos fuera de la allowlist. Incluye `withLocale` para que el
+ * runtime por petición mantenga las mismas guardas.
  */
-export function createRuntime(
-  timezone: string = panel.timezone ?? "Europe/Madrid",
-  locale = panel.locale,
-  formatLocale = panel.formatLocale,
+function guardRuntime(
+  base: DashboardRuntime<CurrentUser>,
 ): DashboardRuntime<CurrentUser> {
-  const base = createDashildRuntime<CurrentUser>({
-    prisma,
-    metadata,
-    resources: [...panel.resources, userResource],
-    policies,
-    locale,
-    formatLocale,
-    timezone,
-    actions: resourceActions,
-    hooks: writeHooks,
-    // BookingCore gestiona Better Auth, sesiones, verificaciones y rate limit
-    // con casos de uso propios (no son recursos del panel). Los recursos
-    // declarados siguen aplicando su política; el acceso a modelos sin recurso
-    // queda restringido a hooks/acciones de dominio autorizadas.
-    allowUnmanagedModels: true,
-  });
-
   return {
     ...base,
     async filterOptions(resource, user) {
@@ -88,7 +81,82 @@ export function createRuntime(
       }
       return translated;
     },
+    async save(input, user) {
+      const model = MODEL_BY_SLUG.get(input.slug);
+      if (model) {
+        const guard = guardGenericSave({
+          model,
+          values: input.values ?? {},
+          user,
+        });
+        if (!guard.ok) return guard;
+      }
+      return base.save(input, user);
+    },
+    async remove() {
+      return genericDeleteDenied();
+    },
+    async importCsv() {
+      return genericImportDenied();
+    },
+    async exportCsv() {
+      return genericExportDenied();
+    },
+    async relationAction(input, user) {
+      const model = MODEL_BY_SLUG.get(input.parentSlug) ?? "unknown";
+      const guard = guardRelationWrite({
+        model,
+        relation: input.relation,
+        user,
+      });
+      if (!guard.ok) return guard;
+      return base.relationAction(input, user);
+    },
+    async relationMutation() {
+      return {
+        ok: false,
+        message:
+          "La mutación del editor de relaciones no está habilitada sin un caso de uso de dominio.",
+      };
+    },
+    async relationImportCsv() {
+      return genericImportDenied();
+    },
+    withLocale(nextLocale, nextFormatLocale) {
+      return guardRuntime(base.withLocale(nextLocale, nextFormatLocale));
+    },
   };
+}
+
+/**
+ * App runtime.
+ *
+ * The generic query and write logic lives in @dashild/core/server. This file
+ * only wires the app's Prisma client, metadata, policies and action handlers.
+ */
+export function createRuntime(
+  timezone: string = panel.timezone ?? "Europe/Madrid",
+  locale = panel.locale,
+  formatLocale = panel.formatLocale,
+): DashboardRuntime<CurrentUser> {
+  const base = createDashildRuntime<CurrentUser>({
+    prisma,
+    metadata,
+    resources: ALL_RESOURCES,
+    policies,
+    locale,
+    formatLocale,
+    timezone,
+    actions: resourceActions,
+    hooks: writeHooks,
+    // BookingCore gestiona Better Auth, sesiones, verificaciones y rate limit
+    // con casos de uso propios (no son recursos del panel). Los recursos
+    // declarados siguen aplicando su política; el acceso a modelos sin recurso
+    // queda restringido a hooks/acciones de dominio autorizadas.
+    allowUnmanagedModels: true,
+  });
+
+  return guardRuntime(base);
 }
 
 export const runtime = createRuntime();
