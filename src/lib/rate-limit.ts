@@ -1,45 +1,34 @@
-import { createHash } from "node:crypto";
 import { headers } from "next/headers";
 
+import { extractClientIp } from "./client-ip";
 import { isDemoMode } from "./demo";
-import { prisma } from "./prisma";
+import { consumeRateLimit, rateLimitKey } from "./rate-limit-store";
+
+export { rateLimitKey };
 
 export async function clientIp(): Promise<string> {
   const store = await headers();
-  return (
-    store.get("x-nf-client-connection-ip") ??
-    store.get("cf-connecting-ip") ??
-    store.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    "local"
-  );
+  return extractClientIp(store);
 }
 
-export function rateLimitKey(ip: string, scope: string): string {
-  const secret = process.env.BETTER_AUTH_SECRET ?? "development-only";
-  return createHash("sha256")
-    .update(`${ip}:${secret}:${scope}`)
-    .digest("hex");
-}
-
-/**
- * Fixed-window rate limit backed by the existing RateLimitEvent table.
- * Returns true when the caller has exhausted the budget.
- */
 export async function isRateLimitedForIp(
   ip: string,
   scope: string,
   limit: number,
   windowMs: number,
+  now = Date.now(),
 ): Promise<boolean> {
-  const key = rateLimitKey(ip, scope);
-  const since = new Date(Date.now() - windowMs);
-  await prisma.rateLimitEvent.deleteMany({ where: { createdAt: { lt: since } } });
-  const count = await prisma.rateLimitEvent.count({
-    where: { key, createdAt: { gte: since } },
-  });
-  if (count >= limit) return true;
-  await prisma.rateLimitEvent.create({ data: { key } });
-  return false;
+  return !(await consumeRateLimit(ip, scope, limit, windowMs, now)).allowed;
+}
+
+export async function isRateLimitedForIdentifier(
+  identifier: string,
+  scope: string,
+  limit: number,
+  windowMs: number,
+  now = Date.now(),
+): Promise<boolean> {
+  return !(await consumeRateLimit(identifier, scope, limit, windowMs, now)).allowed;
 }
 
 export async function isRateLimited(

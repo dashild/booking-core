@@ -27,3 +27,18 @@ test("rate limiting por IP es de ventana fija y aislado por alcance", async () =
     });
   }
 });
+
+test("rate limiting por IP es atómico bajo peticiones concurrentes", async () => {
+  const ip = `198.51.100.${Math.floor(Math.random() * 200) + 1}`;
+  const scope = `integration-concurrent-${randomUUID()}`;
+  const key = rateLimitKey(ip, scope);
+  try {
+    const attempts = await Promise.all(
+      Array.from({ length: 6 }, () => isRateLimitedForIp(ip, scope, 2, 60_000)),
+    );
+    assert.equal(attempts.filter((limited) => limited === false).length, 2);
+    assert.equal(attempts.filter((limited) => limited === true).length, 4);
+  } finally {
+    await prisma.rateLimitEvent.deleteMany({ where: { key } });
+  }
+});
