@@ -74,11 +74,15 @@ La suite incluye recursos, configuración, calendario, panel, área de cliente, 
 
 ## Documentación
 
+- [Alcance BookingCore 1.0 (congelado)](docs/scope-1.0.md)
+- [Roadmap consolidado / TODO](TODO.md) y [Roadmap](docs/roadmap.md)
+- [ADRs de auditoría](docs/adr/README.md)
 - [Arquitectura](docs/architecture.md)
+- [Visión](docs/vision.md)
 - [Seguridad y matriz de roles](docs/security.md)
 - [Operaciones: backups, monitorización y créditos](docs/operations.md)
-- [Calidad verificada: tests, accesibilidad, Lighthouse y producción](docs/quality.md)
-- [Despliegue en Netlify y Neon](docs/deployment.md)
+- [Calidad y pruebas](docs/quality.md)
+- [Despliegue en Netlify/Neon y portabilidad Docker](docs/deployment.md)
 - [Créditos y licencias de la demo](docs/demo-assets.md)
-- [Plan de trabajo](docs/plan-trabajo.md)
+- [Plan de trabajo (histórico, sustituido)](docs/plan-trabajo.md)
 - [Hallazgos de Dashild y Porto](docs/upstream-feedback.md)

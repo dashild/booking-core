@@ -38,3 +38,40 @@ Netlify ejecuta el servidor de Next.js en una función Node.js por despliegue. N
 - La apariencia del panel (modo de tema, color primario, logo y tipografía) se guarda en `BusinessSettings.appearance.panel` desde **Configuración → Panel** y se aplica en `src/app/dashboard/layout.tsx` y en las rutas del panel (`panel.theme` y `panel.brand`); las fuentes se sirven como WOFF2 locales desde `public/fonts/panel/` con `@font-face` en `panel-fonts.css`.
 - La normalización de contactos de Clientes y Personal vive en `hooks.beforeSave` del runtime (`src/dashild/hooks.ts`), por lo que cubre formularios y CSV; los teléfonos usan el campo común nativo `phone` de Dashild. La cancelación de reservas usa el formulario nativo de acciones de Dashild y guarda el motivo indicado. La tabla de reservas usa filtros de rango de fecha y presets relativos, con etiquetas de opciones traducidas decorando `runtime.filterOptions`; el dashboard usa `panel.home` para ocultar el subtítulo y el modelo de las cards, e incluye un widget personalizado de acciones rápidas y tarjetas móviles para próximas citas. La pestaña de terminología y la información general usan `PageForm` (con selects nativos de idioma, zona horaria, país y prefijo telefónico).
 - El cliente Prisma se reutiliza por instancia caliente de Node.js; en Neon se recomienda la URL pooled para ejecución y la directa para migraciones.
+
+---
+
+## Arquitectura objetivo BookingCore 1.0 (auditoría cerrada 2026-12-25)
+
+> Lo anterior describe la implementación base verificada (`BASE-*`). Lo siguiente es la arquitectura objetivo **aprobada**; su implementación está pendiente y se rige por [TODO.md](../TODO.md) y los [ADR](adr/README.md). No se ha modificado código por la consolidación documental.
+
+### Capas y fronteras
+
+- **Core/aplicación:** `src/domain` + casos de uso, esquema Prisma/migraciones, eventos/outbox, reglas de disponibilidad/ocupación/capacidad/precios; sin UI/Next/Dashild/plantilla.
+- **Panel:** Dashild (`src/dashild`, framework administrativo genérico de Darío) + páginas/componentes propios de BookingCore; no contiene dominio de reservas; toda mutación crítica pasa por casos de uso del dominio.
+- **Infraestructura/operaciones:** adaptadores email Resend/SMTP, scheduler Netlify/externo, storage serverless, scripts bootstrap/doctor/upgrade/backup, Netlify/VPS/Docker.
+- **Plantillas:** `src/templates/<slug>` con presentación, tema, assets, copy ES/EN, SEO y seed; nunca duplican reserva/auth/panel/dominio. Plantillas iniciales: Norte Barbería y Centro de estética.
+
+### Modelo funcional objetivo (resumen; ver ADR-001/002/003/004)
+
+- `Booking` + `BookingItem` (snapshots inmutables, fulfilment, orden) + `Allocation` diferenciada (`StaffAllocation`, `ResourceExclusiveAllocation`, `ResourceSharedUsage`, `SessionAllocation`) + `Hold` expirable + `BookingEnvelope`/gap; estados comercial/fulfillment/ocupación separados; máquina de estados central con inicio anticipado, `interrupted`, liberación temprana, corrección auditada, expiración de pendientes.
+- Catálogo: `Service`, `ServiceCategory`, `ServiceVariant`, `StaffService`, `StaffServiceVariant` (herencia null/0, precedencia por campo), `Pack`/`PackItem` sum/fixed/prorrateo, requisitos de recursos (`ServiceResourceRequirement`), `Resource` exclusivo/compartido capacidad, `ResourceGroup`.
+- Horarios: `ScheduleRule`/`ScheduleSeason`/`ScheduleException`/`Block`/`StaffAbsence` por ámbito, precedencia determinista, DST con Temporal, márgenes `Bpre/D/Bpost/G` nunca recortados, impacto de cambios de agenda.
+- `GroupSession` (evita colisión con `Session` de Better Auth) + `GroupSessionEnrollment`/`Seat` con capacidad max/min, plazas, asistencia, precio por plaza/fijo; `Series` con ocurrencias materializadas/límites 60/1 año/recurrencia; `WaitlistEntry`/`Offer` FIFO sin autoasignación.
+- Seguridad/identidad: `CustomerContact` compartido, claim legacy con evidencia, fusión manual/doble cuenta confirmada, RBAC canónico en dominio + adapter Dashild, MFA opcional/step-up, sesiones revocables, `CustomerIdentityVerification`, tokens invitado hash/TTL/revocados, OTP anti-fuerza bruta, outbox transaccional con claim/lease y tokens fuera del cuerpo almacenado.
+- Auditoría append-only redactable; privacidad/export/anonimización/retención; backup/restore con reaplicación de redacciones.
+- i18n ES/EN completa; panel por usuario independiente de formato regional/zona/moneda.
+- **Fuera de 1.0:** pagos (solo documentación, sin tablas/adaptadores/stubs), WhatsApp/SMS, API pública/webhooks, sincronización externa de calendarios (solo descarga ICS en 1.0), widget incrustable, marketing/fidelización, multitenancy/multisede, turnos nocturnos, analítica avanzada, servidor licencias/DRM.
+
+### Concurrencia y PostgreSQL
+
+- Locks ordenados: ámbitos (`Staff`/`Resource`/`ResourceGroup`/`GroupSession`) ordenados por tipo/id → `Booking`/`BookingItem`/`Enrollment`/`Hold`/`Allocation` ordenados por id; transacciones cortas sin HTTP; reintento acotado de deadlocks; versión optimista e idempotencia.
+- GiST para staff y recurso exclusivo; **capacidad compartida por máximo de ocupación simultánea mediante barrido de eventos bajo lock de recurso** (no suma de intersecciones); capacidad de sesiones por lock/contador atómico con `CHECK`; snapshots históricos honestos y migración expand/backfill/contract.
+
+### Integraciones y dependencias
+
+- Dashild A–D (Darío): A P0 seguridad/integridad; B/C/D P1 i18n/locale-nullable/editor relaciones con delegación, rollback y locks; requisitos de integración/cierre 1.0, no bloquean el inicio del dominio.
+- CalendarKit Pro 2.0.0 (MIT) como presentación; nunca fuente de verdad ni mutación directa.
+- Email Resend/SMTP, scheduler Netlify/externo, PostgreSQL estándar, Docker/VPS; ICS solo descarga; PDF/CSV como informes.
+
+Ver también: [scope-1.0.md](scope-1.0.md), [ADRs](adr/README.md), [security.md](security.md), [operations.md](operations.md), [quality.md](quality.md).

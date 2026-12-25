@@ -65,3 +65,17 @@ El esquema del formulario transforma `""` en `undefined`, de modo que la edició
 - [Porto #1 — Detección de App Router y receta para Dashild](https://github.com/getporto/porto/issues/1).
 
 Referencias: [Dashild: instalación](https://dashild.vercel.app/getting-started/installation/), [políticas](https://dashild.vercel.app/guides/policies/), [personalización](https://dashild.vercel.app/guides/customization/), [Porto: arquitectura](https://github.com/getporto/porto/blob/main/docs/architecture.md).
+
+---
+
+## Dependencias obligatorias BookingCore 1.0 (auditoría 2026-12-25)
+
+Responsable exclusivo de Dashild: **Darío**. BookingCore no modifica Dashild ni crea forks.
+
+- **DSH-A (P0):** seguridad e integridad de formularios/permisos/relaciones/datos (fechas/horas precisas, valores vacíos, autorización antes de normalizar y sobre valores finales escritos incluyendo hooks/handlers, relaciones incluidas sin omitir políticas, plantillas/controles seguros). Toda la entrega es P0.
+- **DSH-B (P1):** internacionalización declarativa: etiquetas, enums y formatos regionales.
+- **DSH-C (P1):** idioma dinámico por usuario y campos nullable/tri-state (null vs false/0; idioma/formato regional/timezone/moneda separables).
+- **DSH-D (P1):** editor nativo de relaciones con atributos y delegación transaccional al dominio de BookingCore, con **rollback real** ante error (devolver ok:false no basta), respeto del orden de locks, autorización sobre valores finales, null/0/orden/i18n/permisos.
+- **DSH-E (P2/post):** autorización avanzada/escalabilidad/mejoras futuras; no bloquea 1.0.
+
+A–D son requisitos de integración/cierre de 1.0; **no bloquean** el inicio de ADR ni el desarrollo del dominio. Ver `TODO.md` (tabla Dashild) y `docs/scope-1.0.md`.

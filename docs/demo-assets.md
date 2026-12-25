@@ -22,6 +22,8 @@ Las fotografías de `public/images/barber/` son recursos de stock de **Unsplash*
 
 Para vender la plantilla a un negocio real, sustitúyelas por fotos propias del local y del equipo manteniendo los mismos nombres o actualizando las rutas en `src/app/page.tsx`.
 
+> **Nota de auditoría (BookingCore 1.0):** para la plantilla comercial/distribución licenciada, las fotos de stock de Unsplash deben sustituirse por fotografías propias, encargadas o con licencia explícita de redistribución dentro de una plantilla; documentar autoría/licencia. Ver `BC-LIC-01` en `TODO.md` y `docs/scope-1.0.md`.
+
 ## Tipografías
 
 - **Bebas Neue** (`public/fonts/bebas-neue-latin.woff2`): Ryoichi Tsunekawa — SIL Open Font License 1.1.

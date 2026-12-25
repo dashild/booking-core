@@ -50,3 +50,30 @@ Medidas aplicadas: hero con `srcset` WebP y `fetchPriority="high"`, preload del 
 - Recurso desplegado: `booking-notifications` con `schedule: "*/5 * * * *"` (confirmado vía API de Netlify).
 - Logs de producción: ejecuciones correctas cada 5 minutos con `{"ok":true,"remindersQueued":0,"delivered":0}`, duración ~0,8 s y ~218 MB de memoria por ejecución.
 - Uso de Netlify consultado el 22/12/2026: 4.165 / 125.000 invocaciones de funciones y 2.524 / 360.000 segundos de runtime en el ciclo, sin acercarse a los límites.
+
+---
+
+## BookingCore 1.0 — Estrategia de pruebas y gates (aprobada en auditoría)
+
+> Lo anterior es el registro histórico verificado de la base. El plan objetivo para 1.0 está en [TODO.md](../TODO.md) (`BC-TEST-01`, `BC-REL-01`), [scope-1.0.md](scope-1.0.md) y ADR-001…004.
+
+### Matriz de pruebas
+
+- **Dominio/estados/snapshots:** matriz completa de transiciones por actor/tiempo/permiso; inicio anticipado, no-show con tolerancia, `interrupted`, finalización/liberación temprana, corrección de terminales con motivo/auditoría/revalidación; snapshots históricos/inmutables; condiciones combinadas/pack; errores con códigos. Unit + integración PG.
+- **Disponibilidad/márgenes/horarios/DST:** reglas semanales/temporadas/excepciones/festivos/bloqueos/precedencia/contradicciones; buffers `Bpre/D/Bpost/G`, envelope, margen fuera de horario estricto sin recorte; DST primavera/otoño/ambiguas/inexistentes; impacto de cambios de agenda; migración horarios. Unit + integración + E2E.
+- **Recursos:** requisitos múltiples/grupos/específicos, selección combinaciones, horarios/bloqueos/mantenimiento, resource-only; exclusivo GiST; **shared capacity por máximo de ocupación simultánea con barrido** probado con solapes parciales/cantidades/concurrencia; visibilidad.
+- **Multiservicio/variantes/packs:** precedencia `StaffServiceVariant>StaffService>ServiceVariant>Service`, null vs 0, secuencias/márgenes/compatibilidad/orden, packs sum/fixed prorrateo exacto, divisibles/indivisibles, parcial/envelope/gaps/huecos compatibles, cotización/hash/versión/confirmación atómica, sin doble conteo.
+- **Recurrencia/grupos:** reglas diaria/semanal/quincenal/mensual, límites 60/1 año, meses 29-31, conflictos preview, confirmación atómica todo-o-nada concurrente, occurrenceKey único, modificación una/siguientes/todas, pasado inmutable; `GroupSession` capacidad/seats/participantes/precios/mínimo solo aviso/asistencia/no-show/concurrencia cupo.
+- **Concurrencia real PostgreSQL:** crear simultáneo staff; reprogramar simultáneo; cancelar vs crear; confirmar vs expirar; capacidad shared solapada; sesiones cupo; dos schedulers outbox; rollback/locks editor Dashild; versión/idempotencia/doble submit.
+- **Auth/permisos/clientes/invitados:** registro/login/invitación/reset/verificación; vinculación/claim legacy/fusión dos cuentas/teléfonos compartidos; tokens/OTP/rate limit/proxy/anti-enumeración; MFA/step-up/sesiones; RBAC/roles custom/excepciones/IDOR/campos; verificación≠aprobación; bloqueo online conserva historial; privacidad/export/anonimización/restore reaplica redacción; CSV seguridad.
+- **Notificaciones/outbox:** outbox atómico, claim `SKIP LOCKED`/lease/retry/DLQ, crash entre commit y dispatch, superseción de obsoletos, recordatorios múltiples (24h/30min default), series/sesiones/waitlist, plantillas ES/EN var allowlist/sanitización/preview/reset, tokens fuera del outbox, semántica at-least-once documentada.
+- **Calendario/dashboard/informes:** timeline staff/recursos, eventos items/sessions/blocks/margins/capacity/conflicts, drag/resize/create/change staff-resource vía quote/casos de uso/locks/permisos/rollback visual, rango/DST/paginación/N+1; dashboard widgets por rol/preferencias/fórmulas sin doble conteo/timezone/previsto vs realizado vs cobrado `—`; informes permisos/filtros/CSV+PDF ES/EN/límites/auditoría.
+- **i18n/a11y/móvil:** claves ES/EN completas, panel usuario vs negocio/formato/timezone/moneda, emails/plantillas; axe WCAG A/AA en páginas/panel/calendario, teclado/foco/contraseña, 320–430px, operaciones esenciales móvil sin drag, cross-browser Chromium/Firefox/WebKit.
+- **Instalación/actualización/recuperación:** build/CI; instalación limpia y upgrade/rollback/restore en **Netlify y Docker/VPS**; migración expand/backfill/contract con legacy honesto; scheduler/email Resend+SMTP; backup/restore con reaplicación de redacciones; inventario/healthchecks; dos plantillas E2E/axe/build; demos protegidas.
+- **Rendimiento/seguridad:** datasets sintéticos (p. ej. miles de reservas/staff/recursos), ausencia N+1 (contar queries), límites de tiempo/memoria paginación, pruebas de carga/estrés moderadas, `pnpm audit --prod --audit-level high`, escaneo de secretos/PII, revisión de dependencias/licencias.
+
+### CI, regresión y recuperación
+
+- CI obligatoria en PR: `dashild doctor`, lint, typecheck, unit, integration PostgreSQL real, build, audit, E2E, cross-browser; smoke de dos plantillas; fixtures legacy; golden tests de fórmulas/precios; contract tests Dashild A–D; pruebas de fallo/rollback/restore.
+- Gates de release: P0 seguridad/integridad; ADR/constraints; Dashild A–D integradas; funcionalidad 1.0 completa congelada; concurrencia/anti-doble-reserva; E2E/a11y/móvil/rendimiento; ES/EN; dos plantillas; instalación/upgrade/restore Netlify+Docker; docs ES/EN; licencias/NOTICE/assets/legal; demos limpias; aprobación expresa Daljomar.
+- No se declara 1.0 hasta cumplir todos los gates; implementación requiere autorización adicional separada de esta consolidación documental.

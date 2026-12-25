@@ -81,3 +81,21 @@ DIRECT_URL="$DEMO_DATABASE_URL" pnpm demo:reset
 ### Antes de activar en producción
 
 Si Booking Core ya está en producción con datos que quieras conservar, expórtalos o crea una rama de respaldo en Neon. El primer `pnpm demo:reset` con `DEMO_MODE=true` reemplaza todo el contenido (incluido el propietario real) por la demo limpia. Para un entorno real de cliente mantén `DEMO_MODE` desactivado y no despliegues estas credenciales.
+
+---
+
+## BookingCore 1.0 — Portabilidad y despliegue (Netlify y Docker/VPS)
+
+> Objetivo aprobado tras auditoría; detalle en [ADR-004](adr/ADR-004-infraestructura-outbox-instalacion-recuperacion.md), [operations.md](operations.md) y `BC-OPS-01`/`BC-DIST-01` en [TODO.md](../TODO.md). La sección anterior describe el despliegue actual Netlify/Neon/Resend.
+
+### Plataformas soportadas en 1.0
+
+- **Netlify:** build Next, variables por contexto, Scheduled Function o scheduler externo, PostgreSQL gestionado/local con `btree_gist` (Neon no es requisito de código), límites de función/tiempo para PDF/exportaciones (jobs/stream si excede), sin filesystem local persistente.
+- **VPS/Docker:** `Dockerfile` multi-stage Node 22/pnpm, `docker-compose` opcional (PostgreSQL local o gestionado), reverse proxy TLS con IP real/proxy confiable configurada (`TRUST_PROXY`), healthchecks/reinicio, cron del host/contenedor con secreto que invoca scheduler idempotente; sin APIs específicas de Netlify.
+- **Configuración portable:** PostgreSQL `DATABASE_URL`/`DIRECT_URL`, `BETTER_AUTH_*`, proveedor email `RESEND` o `SMTP`, `SCHEDULER_MODE=netlify|external|none`, almacenamiento serverless (`MediaAsset` BD/interfaz futura object storage), plantilla activa (`TEMPLATE_SLUG`/manifest), locale/timezone/moneda del negocio.
+- **Instalación y actualización:** `bootstrap/install` (validar entorno/DB/extensiones/migraciones/owner/plantilla/email/scheduler), `doctor`, `owner:create`, `upgrade` con backup/preflight/migraciones expand-contract/build/smoke/rollback y preservación de `.env`/storage/extensiones/BD; documentación ES/EN; semver/changelog; instalación limpia y upgrade probados en **ambas plataformas** antes de 1.0.
+- **Operación:** inventario de instalaciones gestionadas (versión app/plantilla/Dashild/esquema, dominio, hosting/BD, contrato/mantenimiento, healthchecks/alertas, backups/restore drills, scheduler/outbox/DLQ), monitorización/logs estructurados, backups PITR/lógico cifrado offsite y restauración con reaplicación de redacciones/privacidad; costes/dependencias lineales con instalaciones sin cifras inventadas.
+
+### Fuera de 1.0
+
+Pagos online/depósitos/conciliación (solo documentación futura, sin tablas/adaptadores/stubs), WhatsApp/SMS (módulo futuro), API pública/webhooks, sincronización bidireccional de calendarios (solo descarga ICS en 1.0), widget incrustable, marketing/fidelización, multitenancy/multisede, turnos nocturnos, analítica avanzada, servidor de activación de licencias/DRM. La expiración de licencia/mantenimiento no bloquea la instalación ni el acceso/exportación de datos.

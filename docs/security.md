@@ -67,3 +67,39 @@ En Netlify cada instancia de función tiene su propia memoria; para un ataque di
 - La base de datos de producción se configura en variables de Netlify; las migraciones se ejecutan con `DIRECT_URL`.
 - No publiques el panel de demo con credenciales de propietario reales: para una demo comercial crea un usuario con permisos limitados o un entorno separado.
 - Consulta [operaciones](operations.md) para backups, restauración y monitorización.
+
+---
+
+## BookingCore 1.0 — Seguridad y privacidad objetivo (auditoría cerrada)
+
+> La sección anterior describe la seguridad de la base implementada. Esta sección consolida requisitos aprobados y P0 pendientes; detalle en [ADR-002](adr/ADR-002-autorizacion-identidad-rbac-auditoria-privacidad.md) y tareas `BC-SEC-*`, `BC-RBAC-01`, `BC-AUD-01`, `BC-CLIENTS-01`, `BC-PRIV-01`, `BC-AUTH-01` en [TODO.md](../TODO.md).
+
+### Hallazgos P0 actuales (mitigación inmediata, sin esperar refactor)
+
+1. **Acceso a reservas por `reference` pública:** `/reservar/confirmacion?ref=...` muestra nombre/servicio/profesional/fecha/precio sin autenticación ni rate limit. Sustituir por `BookingAccessToken` hasheado/TTL/revocable/scoped a la reserva; confirmación sin PII sin token; gestión de invitado por enlace/OTP seguro.
+2. **Reutilización de ficha por teléfono no verificado:** la reserva pública busca/reutiliza `Customer` por teléfono único y el teléfono no prueba identidad; un tercero podría asociar reservas/historial ajeno. Migrar a `CustomerContact` sin unicidad global, permitir teléfonos compartidos y no reutilizar ficha por teléfono sin verificación.
+3. **Vinculación manual/legacy no verificada:** `linkCustomerAccount` permite vincular cuenta por email no verificado; un enlace a correo histórico no verificado no acredita titularidad; no auto-vincular historial legacy; claim por reserva/ficha con evidencia/OTP/revisión; fusión de dos cuentas solo con identidad comprobada y confirmación de ambos titulares.
+4. **Cabeceras proxy y rate limiting:** `clientIp()` confía en `x-nf-client-connection-ip`/`cf-connecting-ip`/`x-forwarded-for` sin validar proxy; en VPS/Docker permite spoofing. Configurar `TRUST_PROXY`/redes de confianza, usar IP de socket/proxy confiable, rate limit compartido (PostgreSQL/Redis) y anti-enumeración. Límites de Better Auth en memoria no se comparten entre instancias.
+5. **Notificaciones no transaccionales:** creación de reserva/evento y notificación fuera de la misma transacción; entrega síncrona en la petición; `deliverPendingNotifications` sin claim/lease; riesgo de pérdida/doble envío; tokens podrían quedar en mensajes. Implementar outbox transaccional, claim atómico/lease/retry/DLQ, superseción/versión, tokens fuera del cuerpo almacenado/preview/logs, scheduler único autenticado/idempotente y semántica **at-least-once** del proveedor documentada (nunca exactly-once garantizado).
+6. **Vulnerabilidades OTP y tokens:** OTP corto requiere límite atómico de intentos, backoff, invalidación tras N fallos, hash+CSPRNG, TTL/uso único, comparación constante y respuestas/tiempos uniformes; tokens de acceso con hash, TTL, revocación/rotación, scope estricto.
+7. **Protección CRUD/relaciones Dashild:** las políticas de recurso no garantizan invariantes de negocio; retirar recursos críticos del CRUD genérico, guardar adaptadores (`save/delete/relationAction/import`) con allowlist/denylist y aplicar autorización de dominio por caso de uso. DSH-A completa (incluida integridad de formularios/datos) es P0; autorización sobre valores finales; compatibilidad no justifica mantener inseguridad.
+
+### Requisitos aprobados
+
+- **Verificación ≠ aprobación comercial:** invitado verifica correo/OTP (enlace/OTP configurable) y la reserva sigue pendiente si requiere aprobación manual/`autoConfirm=false`; holds con `verificationExpiresAt`/`pendingExpiresAt`/`expiresAt` y expiración perezosa+scheduler; no extensión indefinida.
+- **Bloqueo online granular:** bloquea nuevas reservas online con motivo/duración opcional/permiso/auditoría; conserva login/historial/gestión de reservas existentes y permite reservas administrativas autorizadas; no confundir con `Customer.active`.
+- **RBAC canónico en dominio:** roles personalizados, permisos, excepciones individuales grant/deny, `staff` otras citas/agendas solo si el negocio lo autoriza, permisos de campo/contacto/historial/notas internas/export/merge/bloqueo; `User.role` fuente única; adapter Dashild delega en el mismo evaluador; no dos RBAC.
+- **MFA opcional para todo el personal** (TOTP/passkeys+recuperación) con política de negocio que pueda exigirla; **reautenticación/step-up** para operaciones críticas (merge, bloqueo, export, anonimización, roles/permisos, overrides precio/duración, notas según política); gestión/revocación de sesiones activas (listar, cerrar una/todas, revocar en cambios sensibles, alertas).
+- **Auditoría append-only y redactable:** eventos completos con actor real, old/new sanitizado allowlist, motivo; sin cascada destructiva; redacción PII controlada con tombstone/hash y auditoría de la redacción; vistas panel/cliente con permisos; notas internas separadas.
+- **Privacidad/derechos:** exportación de datos, rectificación verificada, `PrivacyRequest`, anonimización conservando reservas/importes/estadísticas/auditoría no-PII, retención programada/dry-run, consentimientos versionados; mapa de PII en BD/eventos/snapshots/notificaciones/outbox/idempotencia/tokens/media/logs/proveedores/backups; backups cifrados/offsite y reaplicación de redacciones tras restore; exportación completa del negocio sin bloqueo por licencia.
+- **Seguridad de entrada/abuso:** validación server-side, límites de import/export/OTP/auth, CSV injection, XSS en plantillas (variables allowlist/HTML sanitizado), rate limits compartidos, cabeceras CSP/HSTS ya existentes, media sin EXIF/PII, logs sin tokens/PII.
+- **Legal/licencias:** EULA/licencia, `LICENSE`/`THIRD_PARTY_NOTICES`, OFL/MIT/Apache, sustituir fotos Unsplash en plantilla comercial, revisión GDPR/LOPDGDD/DPA/retención/consumo/marcas antes de comercializar.
+
+### Criterios verificables
+
+- Ningún endpoint/acción permite leer/modificar datos sin permiso/ownership/token válido; tests IDOR por rol/registro/campo; sin PII por referencia; tokens/OTP no expuestos en logs/outbox/respuestas.
+- Sin dobles reservas ni sobrecapacidad: GiST staff/exclusivo, barrido max simultáneo shared, contador/lock sesión, locks ordenados/idempotencia/versión; pruebas de concurrencia real.
+- Sin corrupción: constraints FKs/CHECK/GiST/contadores, migración expand/backfill/contract legacy honesta, snapshots inmutables, auditoría append-only; rollback/backup probado.
+- Sin pérdida de notificaciones: outbox atómico/claim/lease/reintentos/DLQ/superseción; semántica at-least-once documentada; reenvío seguro.
+- Privacidad: export completo, anonimización sin romper estadísticas/auditoría y sin login/tokens residuales, restore reaplica redacción; tests de residuos PII.
+- Gates en [TODO.md](../TODO.md) H1/H7 y `docs/quality.md`.
