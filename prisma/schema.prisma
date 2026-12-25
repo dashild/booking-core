@@ -71,25 +71,230 @@ model UserPermission {
   @@index([permission])
 }
 
-model Service {
-  id              String   @id @default(cuid())
-  name            String
-  slug            String   @unique
-  description     String?
-  priceCents      Int
-  durationMinutes Int
-  bufferMinutes   Int      @default(0)
-  imageUrl        String?
-  color           String?
-  active          Boolean  @default(true)
-  displayOrder    Int      @default(0)
-  createdAt       DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
-  staff           Staff[]
-  bookings        Booking[]
-  bookingItems    BookingItem[]
+model ServiceCategory {
+  id           String    @id @default(cuid())
+  name         String
+  slug         String    @unique
+  description  String?
+  active       Boolean   @default(true)
+  archivedAt   DateTime? @db.Timestamptz(3)
+  displayOrder Int       @default(0)
+  translations Json      @default("{}")
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+  services     Service[]
 
   @@index([active, displayOrder])
+}
+
+model Service {
+  id                 String    @id @default(cuid())
+  name               String
+  slug               String    @unique
+  description        String?
+  priceCents         Int
+  durationMinutes    Int
+  bufferMinutes      Int       @default(0)
+  bufferBeforeMinutes Int      @default(0)
+  imageUrl           String?
+  color              String?
+  active             Boolean   @default(true)
+  bookableOnline     Boolean   @default(true)
+  archivedAt         DateTime? @db.Timestamptz(3)
+  displayOrder       Int       @default(0)
+  categoryId         String?
+  category           ServiceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  policyOverrides    Json?
+  translations       Json      @default("{}")
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+  staff              Staff[]
+  variants           ServiceVariant[]
+  staffServices      StaffService[]
+  packItems          PackItem[]
+  resourceRequirements ServiceResourceRequirement[]
+  bookings           Booking[]
+  bookingItems       BookingItem[]
+
+  @@index([active, displayOrder])
+  @@index([categoryId, displayOrder])
+}
+
+enum PackPricingMode {
+  sum
+  fixed
+}
+
+model ServiceVariant {
+  id                  String    @id @default(cuid())
+  serviceId           String
+  service             Service   @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  name                String
+  slug                String
+  description         String?
+  priceCents          Int?
+  durationMinutes     Int?
+  bufferBeforeMinutes Int?
+  bufferAfterMinutes  Int?
+  active              Boolean   @default(true)
+  archivedAt          DateTime? @db.Timestamptz(3)
+  displayOrder        Int       @default(0)
+  translations        Json      @default("{}")
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @db.Timestamptz(3)
+  staffServiceVariants StaffServiceVariant[]
+  packItems           PackItem[]
+  resourceRequirements ServiceResourceRequirement[]
+
+  @@unique([serviceId, slug])
+  @@index([serviceId, displayOrder])
+}
+
+model StaffService {
+  id                  String    @id @default(cuid())
+  staffId             String
+  staff               Staff     @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  serviceId           String
+  service             Service   @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  enabled             Boolean   @default(true)
+  priceCents          Int?
+  durationMinutes     Int?
+  bufferBeforeMinutes Int?
+  bufferAfterMinutes  Int?
+  bookableOnline      Boolean?
+  policyOverrides     Json?
+  archivedAt          DateTime? @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @db.Timestamptz(3)
+  variants            StaffServiceVariant[]
+
+  @@unique([staffId, serviceId])
+  @@index([serviceId])
+}
+
+model StaffServiceVariant {
+  id                  String       @id @default(cuid())
+  staffServiceId      String
+  staffService        StaffService @relation(fields: [staffServiceId], references: [id], onDelete: Cascade)
+  variantId           String
+  variant             ServiceVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  enabled             Boolean      @default(true)
+  priceCents          Int?
+  durationMinutes     Int?
+  bufferBeforeMinutes Int?
+  bufferAfterMinutes  Int?
+  archivedAt          DateTime?    @db.Timestamptz(3)
+  createdAt           DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@unique([staffServiceId, variantId])
+  @@index([variantId])
+}
+
+model Pack {
+  id              String          @id @default(cuid())
+  name            String
+  slug            String          @unique
+  description     String?
+  pricingMode     PackPricingMode @default(sum)
+  fixedPriceCents Int?
+  divisible       Boolean         @default(false)
+  active          Boolean         @default(true)
+  archivedAt      DateTime?       @db.Timestamptz(3)
+  displayOrder    Int             @default(0)
+  translations    Json            @default("{}")
+  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @db.Timestamptz(3)
+  items           PackItem[]
+
+  @@index([active, displayOrder])
+}
+
+model PackItem {
+  id          String          @id @default(cuid())
+  packId      String
+  pack        Pack            @relation(fields: [packId], references: [id], onDelete: Cascade)
+  serviceId   String
+  service     Service         @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  variantId   String?
+  variant     ServiceVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  quantity    Int             @default(1)
+  order       Int             @default(1)
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@unique([packId, order])
+  @@index([packId, serviceId])
+  @@index([serviceId])
+}
+
+enum ResourceKind {
+  exclusive
+  shared
+}
+
+model Resource {
+  id              String    @id @default(cuid())
+  name            String
+  slug            String    @unique
+  description     String?
+  kind            ResourceKind @default(exclusive)
+  capacity        Int       @default(1)
+  active          Boolean   @default(true)
+  archivedAt      DateTime? @db.Timestamptz(3)
+  displayOrder    Int       @default(0)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+  groupMembers    ResourceGroupMember[]
+  requirements    ServiceResourceRequirement[]
+
+  @@index([active, displayOrder])
+}
+
+model ResourceGroup {
+  id           String    @id @default(cuid())
+  name         String
+  slug         String    @unique
+  description  String?
+  active       Boolean   @default(true)
+  archivedAt   DateTime? @db.Timestamptz(3)
+  displayOrder Int       @default(0)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+  members      ResourceGroupMember[]
+  requirements ServiceResourceRequirement[]
+
+  @@index([active, displayOrder])
+}
+
+model ResourceGroupMember {
+  groupId    String
+  group      ResourceGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  resourceId String
+  resource   Resource      @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, resourceId])
+  @@index([resourceId])
+}
+
+model ServiceResourceRequirement {
+  id          String          @id @default(cuid())
+  serviceId   String
+  service     Service         @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  variantId   String?
+  variant     ServiceVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  resourceId  String?
+  resource    Resource?       @relation(fields: [resourceId], references: [id], onDelete: Restrict)
+  groupId     String?
+  group       ResourceGroup?  @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  quantity    Int             @default(1)
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@index([serviceId])
+  @@index([variantId])
+  @@index([resourceId])
+  @@index([groupId])
 }
 
 model Customer {
@@ -287,11 +492,13 @@ model Staff {
   color            String         @default("#315FAA")
   active           Boolean        @default(true)
   publiclyBookable Boolean        @default(true)
+  archivedAt       DateTime?      @db.Timestamptz(3)
   displayOrder     Int            @default(0)
   panelRole        String?
   userId           String?        @unique
   user             User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
   services         Service[]
+  staffServices    StaffService[]
   hours            StaffHour[]
   absences         StaffAbsence[]
   blocks           ManualBlock[]
