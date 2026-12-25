@@ -9,7 +9,7 @@ import { canTransitionBooking } from "../../domain/booking-status";
 import { BookingError } from "../../domain/bookings";
 import { rescheduleBookingAsAdmin } from "../../domain/customer-bookings";
 import { parseTimeInput } from "../../domain/settings";
-import { notifyBookingStatus } from "../../lib/booking-notifications";
+import { enqueueBookingNotification } from "../../lib/booking-notifications";
 import { prisma } from "../../lib/prisma";
 import { customerAccountActions } from "./customer-accounts";
 import { notificationActions } from "./notifications";
@@ -42,13 +42,14 @@ function handlerFor(actionName: string): ActionHandler<CurrentUser> {
         : "";
     const cancellationReason =
       requestedReason || "Cancelada manualmente desde el panel";
+    const now = new Date();
     await client.$transaction(async (tx) => {
       await tx.booking.update({
         where: { id: booking.id },
         data: {
           status: target,
           ...(target === "cancelled"
-            ? { cancelledAt: new Date(), cancellationReason }
+            ? { cancelledAt: now, cancellationReason }
             : {}),
         },
       });
@@ -59,32 +60,22 @@ function handlerFor(actionName: string): ActionHandler<CurrentUser> {
             type: target,
             actor: "admin",
             actorUserId: user.id,
-            ...(target === "cancelled" ? { reason: cancellationReason } : {}),
+            ...(target === "cancelled"
+              ? { reason: cancellationReason, createdAt: now }
+              : { createdAt: now }),
           },
         });
-      }
-      if (target === "cancelled") {
-        await tx.bookingNotification.deleteMany({
-          where: {
-            bookingId: booking.id,
-            kind: "booking_reminder",
-            status: { in: ["pending", "failed"] },
+        await enqueueBookingNotification(
+          tx,
+          booking.id,
+          target === "confirmed" ? "booking_confirmed" : "booking_cancelled",
+          {
+            reason: target === "cancelled" ? cancellationReason : undefined,
+            now,
           },
-        });
+        );
       }
     });
-    if (target === "confirmed" || target === "cancelled") {
-      await notifyBookingStatus(
-        booking.id,
-        target,
-        target === "cancelled" ? cancellationReason : undefined,
-      ).catch((error: unknown) => {
-        console.error("No se pudo encolar el correo de cambio de estado", {
-          bookingId: booking.id,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      });
-    }
     return { ok: true, message: "Estado de la reserva actualizado." };
   };
 }
@@ -166,5 +157,5 @@ export const resourceActions: Record<
   },
   Customer: customerAccountActions,
   Staff: staffActions,
-  BookingNotification: notificationActions,
+  NotificationMessage: notificationActions,
 };

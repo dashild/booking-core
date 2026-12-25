@@ -304,7 +304,7 @@ test("Panel: reprogramar reserva y reenviar notificación fallida", async ({ pag
       ),
     ).toBe(true);
     const modifiedNotification = await db.query(
-      'SELECT kind::text AS kind, status::text AS status FROM "BookingNotification" WHERE "bookingId" = $1 AND kind = \'booking_modified\'::"BookingNotificationKind"',
+      'SELECT kind::text AS kind, status::text AS status FROM "NotificationMessage" WHERE "bookingId" = $1 AND kind = \'booking_modified\'::"BookingNotificationKind"',
       [bookingId],
     );
     expect(modifiedNotification.rows.length).toBeGreaterThan(0);
@@ -314,7 +314,7 @@ test("Panel: reprogramar reserva y reenviar notificación fallida", async ({ pag
     const failedId = `test-failed-${suffix}`;
     const subject = `Fallo manual ${suffix}`;
     await db.query(
-      `INSERT INTO "BookingNotification"
+      `INSERT INTO "NotificationMessage"
         (id, "bookingId", kind, "dedupeKey", recipient, subject, text, status, attempts, "lastError", "scheduledFor", "createdAt", "updatedAt")
        VALUES
         ($1, $2, 'booking_created'::"BookingNotificationKind", $3, $4, $5, $6, 'failed'::"BookingNotificationStatus", 5, $7, NOW(), NOW(), NOW())`,
@@ -339,7 +339,7 @@ test("Panel: reprogramar reserva y reenviar notificación fallida", async ({ pag
     await expect
       .poll(async () => {
         const result = await db.query(
-          'SELECT status::text AS status, attempts, "lastError" FROM "BookingNotification" WHERE id = $1',
+          'SELECT status::text AS status, attempts, "lastError" FROM "NotificationMessage" WHERE id = $1',
           [failedId],
         );
         return result.rows[0];

@@ -1,20 +1,19 @@
-import {
-  deliverPendingNotifications,
-  processDueBookingReminders,
-} from "../../src/lib/booking-notifications";
+import { runScheduler } from "../../src/lib/scheduler";
 
 /**
- * Netlify Scheduled Function: envia recordatorios de citas confirmadas dentro
- * de los proximos 30 minutos y reintenta notificaciones pendientes.
- * Ejecutar cada 5 minutos: los recordatorios salen entre 25 y 30 minutos antes.
+ * Netlify Scheduled Function (cada 5 minutos): encola recordatorios de citas
+ * confirmadas dentro de los próximos 30 minutos y procesa el outbox
+ * transaccional (claim SKIP LOCKED/lease/reintentos/backoff/DLQ).
+ *
+ * Solo actúa si `SCHEDULER_MODE` es `netlify` (o está sin definir). Para
+ * VPS/Docker usa `SCHEDULER_MODE=external` y el endpoint autenticado
+ * `POST /api/scheduler/notifications`.
  */
 export default async function bookingNotificationsHandler() {
   try {
-    const reminders = await processDueBookingReminders();
-    const delivered = await deliverPendingNotifications(25);
-    const summary = { ok: true, ...reminders, delivered };
-    console.log("booking-notifications", summary);
-    return new Response(JSON.stringify(summary), {
+    const result = await runScheduler({ mode: "netlify" });
+    console.log("booking-notifications", result);
+    return new Response(JSON.stringify(result), {
       status: 200,
       headers: { "content-type": "application/json" },
     });

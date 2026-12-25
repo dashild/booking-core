@@ -267,7 +267,7 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
     assert.equal(createdEvents[0].type, "created");
     assert.equal(createdEvents[0].actor, "customer");
 
-    await prisma.bookingNotification.create({
+    await prisma.notificationMessage.create({
       data: {
         bookingId: booking.id,
         kind: "booking_reminder",
@@ -311,7 +311,11 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
       moved.notifications.some((notification) => notification.kind === "booking_modified"),
     );
     assert.equal(
-      moved.notifications.filter((notification) => notification.kind === "booking_reminder").length,
+      moved.notifications.filter(
+        (notification) =>
+          notification.kind === "booking_reminder" &&
+          ["pending", "failed"].includes(notification.status),
+      ).length,
       0,
     );
 
@@ -328,7 +332,7 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
       data: { cancellationMinutes: 60 },
     });
 
-    await prisma.bookingNotification.create({
+    await prisma.notificationMessage.create({
       data: {
         bookingId: booking.id,
         kind: "booking_reminder",
@@ -361,7 +365,11 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
       cancelled.notifications.some((notification) => notification.kind === "booking_cancelled"),
     );
     assert.equal(
-      cancelled.notifications.filter((notification) => notification.kind === "booking_reminder").length,
+      cancelled.notifications.filter(
+        (notification) =>
+          notification.kind === "booking_reminder" &&
+          ["pending", "failed"].includes(notification.status),
+      ).length,
       0,
     );
 
@@ -375,7 +383,7 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
       /ya no se puede reprogramar/,
     );
 
-    const failedNotification = await prisma.bookingNotification.create({
+    const failedNotification = await prisma.notificationMessage.create({
       data: {
         bookingId: booking.id,
         kind: "booking_confirmed",
@@ -390,7 +398,7 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
     });
     const resend = await resendNotificationById(failedNotification.id);
     assert.equal(resend.ok, true);
-    const resent = await prisma.bookingNotification.findUniqueOrThrow({
+    const resent = await prisma.notificationMessage.findUniqueOrThrow({
       where: { id: failedNotification.id },
     });
     assert.equal(resent.status, "sent");
@@ -615,7 +623,7 @@ test("el panel reprograma una reserva validando disponibilidad y auditoría aunq
       { customerId, staffId, serviceId, startsAt, source: "online" },
       now,
     );
-    await prisma.bookingNotification.create({
+    await prisma.notificationMessage.create({
       data: {
         bookingId: booking.id,
         kind: "booking_reminder",
@@ -645,7 +653,11 @@ test("el panel reprograma una reserva validando disponibilidad y auditoría aunq
     assert.equal(modified.reason, "Reprogramada por el negocio");
     assert.ok(saved.notifications.some((entry) => entry.kind === "booking_modified"));
     assert.equal(
-      saved.notifications.filter((entry) => entry.kind === "booking_reminder").length,
+      saved.notifications.filter(
+        (entry) =>
+          entry.kind === "booking_reminder" &&
+          ["pending", "failed"].includes(entry.status),
+      ).length,
       0,
     );
 

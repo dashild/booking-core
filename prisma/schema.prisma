@@ -417,7 +417,7 @@ model Booking {
   guestVerificationExpiresAt DateTime? @db.Timestamptz(3)
   createdAt          DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
-  notifications      BookingNotification[]
+  notifications      NotificationMessage[]
   events             BookingEvent[]
   accessTokens       BookingAccessToken[]
   guestVerifications GuestVerification[]
@@ -507,27 +507,39 @@ enum BookingNotificationStatus {
   pending
   sent
   failed
+  superseded
+  dead_letter
 }
 
-model BookingNotification {
-  id           String                    @id @default(cuid())
-  bookingId    String
-  booking      Booking                   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  kind         BookingNotificationKind
-  dedupeKey    String                    @unique
-  recipient    String
-  subject      String
-  text         String
-  html         String?
-  status       BookingNotificationStatus @default(pending)
-  attempts     Int                       @default(0)
-  lastError    String?
-  scheduledFor DateTime                  @default(now()) @db.Timestamptz(3)
-  sentAt       DateTime?                 @db.Timestamptz(3)
-  createdAt    DateTime                  @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime                  @updatedAt @db.Timestamptz(3)
+model NotificationMessage {
+  id                    String                    @id @default(cuid())
+  bookingId             String
+  booking               Booking                   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  kind                  BookingNotificationKind
+  dedupeKey             String                    @unique
+  version               Int                       @default(1)
+  recipient             String
+  subject               String
+  text                  String
+  html                  String?
+  status                BookingNotificationStatus @default(pending)
+  attempts              Int                       @default(0)
+  maxAttempts           Int                       @default(5)
+  lastError             String?
+  scheduledFor          DateTime                  @default(now()) @db.Timestamptz(3)
+  lockedAt              DateTime?                 @db.Timestamptz(3)
+  lockedBy              String?
+  leaseExpiresAt        DateTime?                 @db.Timestamptz(3)
+  lastAttemptAt         DateTime?                 @db.Timestamptz(3)
+  sentAt                DateTime?                 @db.Timestamptz(3)
+  supersededAt          DateTime?                 @db.Timestamptz(3)
+  supersededByVersion   Int?
+  deadLetteredAt        DateTime?                 @db.Timestamptz(3)
+  createdAt             DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime                  @updatedAt @db.Timestamptz(3)
 
-  @@index([status, scheduledFor])
+  @@index([status, scheduledFor, leaseExpiresAt])
+  @@index([bookingId, kind])
   @@index([bookingId])
 }
 

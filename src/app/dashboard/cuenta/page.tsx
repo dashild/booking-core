@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { AdminShell } from "@dashild/admin";
-import { translate } from "@dashild/core";
+import { resolveLocalized, translate } from "@dashild/core";
 
 import { PanelAccountPage } from "../../../components/dashild/account-page";
 import { AppIconProvider } from "../../../dashild/icons";
@@ -20,7 +20,8 @@ export const metadata: Metadata = {
 };
 
 export default async function PanelAccountRoute() {
-  const { user, theme, timezone, locale, panelAppearance } = await loadPanelRequest(`${panel.path}/cuenta`);
+  const { user, theme, timezone, locale, formatLocale, panelAppearance } =
+    await loadPanelRequest(`${panel.path}/cuenta`);
   const { groups } = await loadPanelNavigation(panel, policies, user, locale);
   const canEditStaff = user.roles?.includes("owner") ?? false;
 
@@ -28,8 +29,9 @@ export default async function PanelAccountRoute() {
     <AppRegistryProvider>
       <AppIconProvider>
         <AdminShell
-          title={panel.title}
+          title={resolveLocalized(panel.title, locale)}
           path={panel.path}
+          formatLocale={formatLocale}
           section="Mi cuenta"
           theme={theme}
           primary={panelAppearance.primary}

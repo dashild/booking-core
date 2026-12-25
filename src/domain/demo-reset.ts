@@ -18,7 +18,7 @@ const DEMO_TABLES = [
   '"GuestVerification"',
   '"BookingAccessToken"',
   '"BookingEvent"',
-  '"BookingNotification"',
+  '"NotificationMessage"',
   '"Booking"',
   '"StaffAbsence"',
   '"StaffHour"',

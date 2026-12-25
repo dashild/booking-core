@@ -1,7 +1,7 @@
 import { defineResource } from "@dashild/core";
 
 export const notificationResource = defineResource({
-  model: "BookingNotification",
+  model: "NotificationMessage",
   policy: { scope: "instance" },
   navigation: {
     label: "Notificaciones",
@@ -43,17 +43,52 @@ export const notificationResource = defineResource({
         field: "status",
         label: "Estado",
         format: "badge",
-        labels: { pending: "Pendiente", sent: "Enviado", failed: "Fallido" },
-        tone: { pending: "warning", sent: "success", failed: "danger" },
+        labels: {
+          pending: "Pendiente",
+          sent: "Enviado",
+          failed: "Fallido",
+          superseded: "Reemplazado",
+          dead_letter: "Cola de fallos (DLQ)",
+        },
+        tone: {
+          pending: "warning",
+          sent: "success",
+          failed: "danger",
+          superseded: "neutral",
+          dead_letter: "danger",
+        },
       },
       { field: "recipient", label: "Destinatario" },
       { field: "subject", label: "Asunto" },
+      { field: "version", label: "Versión", format: "number", sortable: true },
       { field: "attempts", label: "Intentos", format: "number", sortable: true },
       { field: "lastError", label: "Último error" },
     ],
     filters: [
-      { field: "status", type: "enum", label: "Estado" },
-      { field: "kind", type: "enum", label: "Tipo" },
+      {
+        field: "status",
+        type: "enum",
+        label: "Estado",
+        optionLabels: {
+          pending: "Pendiente",
+          sent: "Enviado",
+          failed: "Fallido",
+          superseded: "Reemplazado",
+          dead_letter: "Cola de fallos (DLQ)",
+        },
+      },
+      {
+        field: "kind",
+        type: "enum",
+        label: "Tipo",
+        optionLabels: {
+          booking_created: "Reserva creada",
+          booking_confirmed: "Reserva confirmada",
+          booking_modified: "Reserva modificada",
+          booking_cancelled: "Reserva cancelada",
+          booking_reminder: "Recordatorio",
+        },
+      },
     ],
     actions: [
       { name: "view" },

@@ -79,3 +79,14 @@ Responsable exclusivo de Dashild: **Darío**. BookingCore no modifica Dashild ni
 - **DSH-E (P2/post):** autorización avanzada/escalabilidad/mejoras futuras; no bloquea 1.0.
 
 A–D son requisitos de integración/cierre de 1.0; **no bloquean** el inicio de ADR ni el desarrollo del dominio. Ver `TODO.md` (tabla Dashild) y `docs/scope-1.0.md`.
+
+### Estado de entregas Dashild (2026-12-25)
+
+Darío publicó y BookingCore integró hasta `0.1.0-alpha.25`:
+
+- **`0.1.0-alpha.23` — DSH-A (P0):** formularios en modo patch al editar (preservan `null`/`0`/`false`/`""`), `save()` autoriza valores finales normalizados tras hooks, `runAction()` valida el formulario antes de `requires`, cliente scopeado fail-closed para modelos sin recurso/política (`allowUnmanagedModels` explícito), includes/relaciones saneados. Integración: hooks adaptados a patch, recurso interno `User` (no navegable) para validar `Staff.user`, `allowUnmanagedModels: true` explícito para Better Auth/session/verification, `dashild doctor` 0 errores/0 avisos.
+- **`0.1.0-alpha.24` — DSH-B (P1):** `LocalizedText` en recursos/acciones/páginas/widgets, `LocalizedText` resuelto con locale, `formatLocale` regional independiente (por defecto del negocio), `optionLabels` en enums. Integración: navegación/panel resuelven `LocalizedText`, `loadPanelRequest` calcula `locale`/`formatLocale`, runtime los propaga.
+- **`0.1.0-alpha.25` — DSH-C (P1):** idioma por usuario (`CurrentUser.locale`) con precedencia usuario → request → panel → inglés, `runtime.withLocale(locale, formatLocale)` aislado por petición, booleanos tristate `null`/`true`/`false`. Integración: precedencia y `formatLocale` aplicadas; falta selector de idioma por usuario en su perfil (se completará con `BC-I18N-01`).
+- **DSH-D (P1):** sigue pendiente de Darío (editor nativo de relaciones con atributos y delegación transaccional/rollback/locks).
+
+Verificación de la actualización: `pnpm dashild doctor` 0 errores/0 avisos (6 recursos), `pnpm typecheck`, `pnpm lint`, unit/integración ampliados y E2E de panel sobre build de producción.

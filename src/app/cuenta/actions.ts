@@ -32,6 +32,7 @@ import type { AccountActionState } from "../../lib/account-action-types";
 import { sendCustomerVerificationEmail } from "../../lib/account-emails";
 import { getAuth } from "../../lib/auth";
 import { prisma } from "../../lib/prisma";
+import { kickNotificationOutbox } from "../../lib/outbox-kick";
 import { isRateLimited } from "../../lib/rate-limit";
 import { getCurrentUser } from "../../lib/session";
 
@@ -404,6 +405,7 @@ export async function cancelCustomerBookingAction(
       reason: reason || null,
       actorUserId: account.user.id,
     });
+    kickNotificationOutbox();
   } catch (error) {
     if (error instanceof BookingError) {
       return { status: "error", message: error.message };
@@ -455,6 +457,7 @@ export async function rescheduleCustomerBookingAction(
       startsAt,
       actorUserId: account.user.id,
     });
+    kickNotificationOutbox();
   } catch (error) {
     if (error instanceof BookingError) {
       return { status: "error", message: error.message };

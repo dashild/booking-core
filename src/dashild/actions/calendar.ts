@@ -15,6 +15,7 @@ import type { CalendarEventDto } from "../../domain/calendar-events";
 import { normalizeOptionalEmail, normalizePhone } from "../../domain/phone";
 import { parseTimeInput } from "../../domain/settings";
 import { assertDemoDatabaseIsolation, isDemoMode } from "../../lib/demo";
+import { kickNotificationOutbox } from "../../lib/outbox-kick";
 import { prisma } from "../../lib/prisma";
 import {
   DEMO_PANEL_WRITE_BUDGET,
@@ -123,6 +124,7 @@ export async function createAdminBooking(formData: FormData): Promise<void> {
       customerNotes: input.customerNotes || null,
       internalNotes: input.internalNotes || null,
     });
+    kickNotificationOutbox();
     redirect(`/dashboard/calendar?view=day&date=${input.date}&created=${booking.reference}`);
   } catch (error) {
     if (error instanceof BookingError) back(input.date, error.message);

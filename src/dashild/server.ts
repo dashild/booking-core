@@ -18,6 +18,7 @@ import type {
 import { panel } from "./panel";
 import { runtime } from "./runtime";
 import { assertDemoDatabaseIsolation, isDemoMode } from "../lib/demo";
+import { kickNotificationOutbox } from "../lib/outbox-kick";
 import { DEMO_PANEL_WRITE_BUDGET, isDemoRateLimited } from "../lib/rate-limit";
 import { safeRedirectPath } from "../lib/safe-redirect";
 
@@ -136,7 +137,9 @@ export async function runResourceAction(
     return { ok: false, message: DEMO_WRITE_LIMIT_MESSAGE };
   }
 
-  return runtime.runAction(input, user);
+  const result = await runtime.runAction(input, user);
+  if (result.ok) kickNotificationOutbox();
+  return result;
 }
 
 export async function runRelationAction(

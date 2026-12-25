@@ -4,7 +4,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import type { BookingSource, Prisma, PrismaClient } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
-import { notifyBookingCreated } from "../lib/booking-notifications";
+import { enqueueBookingNotification } from "../lib/booking-notifications";
 import { isCustomerOnlineBlocked } from "./customer-contacts";
 import {
   calculateAvailability,
@@ -257,6 +257,8 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
             input.actor?.type === "customer" ? "Reserva creada por el cliente" : "Reserva creada",
         },
       });
+      // BC-SEC-05: reserva + evento + outbox se confirman en la misma transacción.
+      await enqueueBookingNotification(tx, created.id, "booking_created", { now });
       return created;
     });
   } catch (error) {
@@ -266,11 +268,5 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
     }
     throw error;
   }
-  await notifyBookingCreated(booking.id).catch((error: unknown) => {
-    console.error("No se pudo encolar el correo de la reserva", {
-      bookingId: booking.id,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  });
   return booking;
 }

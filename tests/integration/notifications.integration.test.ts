@@ -115,21 +115,28 @@ test("notificaciones: deduplicación, reintentos, aviso al negocio, reenvío y r
       startsAt: new Date(now.getTime() + 5 * 86_400_000),
       status: "confirmed",
     });
-    const firstId = await notifyBookingCreated(futureBooking.id);
+    const firstId = await notifyBookingCreated(futureBooking.id, now);
     assert.ok(firstId);
-    const duplicateId = await notifyBookingCreated(futureBooking.id);
+    const duplicateId = await notifyBookingCreated(futureBooking.id, now);
     assert.equal(duplicateId, null);
-    const createdCount = await prisma.bookingNotification.count({
+    const createdCount = await prisma.notificationMessage.count({
       where: { bookingId: futureBooking.id, kind: "booking_created" },
     });
     assert.equal(createdCount, 1);
+    // El encolado no envía en línea; el worker entrega después.
+    assert.equal(
+      sent.filter((mail) => mail.to === customerEmail && mail.subject.includes("Reserva")).length,
+      0,
+    );
+    const firstDelivery = await deliverPendingNotifications(50, { now });
+    assert.equal(firstDelivery, 1);
     assert.equal(
       sent.filter((mail) => mail.to === customerEmail && mail.subject.includes("Reserva")).length,
       1,
     );
 
     // Reintentos: al agotar el 5.º intento se envía un aviso al email del negocio.
-    const retryNotification = await prisma.bookingNotification.create({
+    const retryNotification = await prisma.notificationMessage.create({
       data: {
         bookingId: futureBooking.id,
         kind: "booking_confirmed",
@@ -144,11 +151,12 @@ test("notificaciones: deduplicación, reintentos, aviso al negocio, reenvío y r
       },
     });
     failingRecipient = customerEmail;
-    await deliverPendingNotifications(50);
-    const exhausted = await prisma.bookingNotification.findUniqueOrThrow({
+    await deliverPendingNotifications(50, { now: new Date(now.getTime() + 1_000) });
+    const exhausted = await prisma.notificationMessage.findUniqueOrThrow({
       where: { id: retryNotification.id },
     });
-    assert.equal(exhausted.status, "failed");
+    assert.equal(exhausted.status, "dead_letter");
+    assert.ok(exhausted.deadLetteredAt);
     assert.equal(exhausted.attempts, 5);
     assert.match(exhausted.lastError ?? "", /HTTP 500/);
     const alertsAfterExhaust = sent.filter(
@@ -157,7 +165,7 @@ test("notificaciones: deduplicación, reintentos, aviso al negocio, reenvío y r
     assert.equal(alertsAfterExhaust.length, 1);
 
     // Ya no se reintenta automáticamente al superar los 5 intentos.
-    await deliverPendingNotifications(50);
+    await deliverPendingNotifications(50, { now: new Date(now.getTime() + 2_000) });
     const alertsAfterSecondPass = sent.filter(
       (mail) => mail.to === alertEmail && mail.subject.includes("No se pudo enviar"),
     );
@@ -167,7 +175,7 @@ test("notificaciones: deduplicación, reintentos, aviso al negocio, reenvío y r
     failingRecipient = "";
     const resent = await resendNotificationById(retryNotification.id);
     assert.equal(resent.ok, true);
-    const resentRow = await prisma.bookingNotification.findUniqueOrThrow({
+    const resentRow = await prisma.notificationMessage.findUniqueOrThrow({
       where: { id: retryNotification.id },
     });
     assert.equal(resentRow.status, "sent");
@@ -197,17 +205,22 @@ test("notificaciones: deduplicación, reintentos, aviso al negocio, reenvío y r
     const secondRun = await processDueBookingReminders(reminderNow);
     assert.equal(secondRun.remindersQueued, 0);
 
-    const dueReminder = await prisma.bookingNotification.findMany({
+    const queuedReminder = await prisma.notificationMessage.findFirstOrThrow({
+      where: { bookingId: dueBooking.id, kind: "booking_reminder" },
+    });
+    assert.equal(
+      queuedReminder.dedupeKey,
+      `${dueBooking.id}:reminder:${dueBooking.startsAt.toISOString()}`,
+    );
+    assert.equal(queuedReminder.status, "pending");
+    await deliverPendingNotifications(50, { now: reminderNow });
+    const dueReminder = await prisma.notificationMessage.findMany({
       where: { bookingId: dueBooking.id, kind: "booking_reminder" },
     });
     assert.equal(dueReminder.length, 1);
-    assert.equal(
-      dueReminder[0].dedupeKey,
-      `${dueBooking.id}:reminder:${dueBooking.startsAt.toISOString()}`,
-    );
     assert.equal(dueReminder[0].status, "sent");
     assert.equal(
-      await prisma.bookingNotification.count({
+      await prisma.notificationMessage.count({
         where: { bookingId: { in: [lateBooking.id, cancelledBooking.id] }, kind: "booking_reminder" },
       }),
       0,

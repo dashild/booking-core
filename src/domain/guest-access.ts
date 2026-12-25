@@ -12,7 +12,7 @@ import type {
 } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
-import { notifyBookingStatus } from "../lib/booking-notifications";
+import { enqueueBookingNotification } from "../lib/booking-notifications";
 import { BookingError } from "./bookings";
 
 export const BOOKING_ACCESS_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000;
@@ -233,6 +233,9 @@ async function finalizeGuestVerification(
           reason: "Correo de invitado verificado (confirmación automática)",
         },
       });
+      await enqueueBookingNotification(tx, booking.id, "booking_confirmed", {
+        now,
+      });
       confirmed = true;
     } else {
       await tx.booking.update({
@@ -264,7 +267,7 @@ export async function verifyGuestEmailByToken(
     throw new BookingError("El enlace no es válido o ha caducado.", "invalid");
   }
 
-  const result = await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<
       Array<{
         id: string;
@@ -294,16 +297,6 @@ export async function verifyGuestEmailByToken(
     }
     return finalizeGuestVerification(tx, verification, now);
   });
-
-  if (result.confirmed) {
-    await notifyBookingStatus(result.bookingId, "confirmed").catch((error: unknown) => {
-      console.error("No se pudo encolar la confirmación tras verificar invitado", {
-        bookingId: result.bookingId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-  }
-  return result;
 }
 
 export async function verifyGuestEmailByCode(
@@ -388,17 +381,7 @@ export async function verifyGuestEmailByCode(
     }
     throw new BookingError("Código no válido o caducado.", "invalid");
   }
-  const result = outcome.result;
-
-  if (result.confirmed) {
-    await notifyBookingStatus(result.bookingId, "confirmed").catch((error: unknown) => {
-      console.error("No se pudo encolar la confirmación tras verificar invitado", {
-        bookingId: result.bookingId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-  }
-  return result;
+  return outcome.result;
 }
 
 export async function cancelGuestBooking(input: {
@@ -469,21 +452,12 @@ export async function cancelGuestBooking(input: {
         createdAt: now,
       },
     });
-    await tx.bookingNotification.deleteMany({
-      where: {
-        bookingId: booking.id,
-        kind: "booking_reminder",
-        status: { in: ["pending", "failed"] },
-      },
+    await enqueueBookingNotification(tx, booking.id, "booking_cancelled", {
+      reason,
+      now,
     });
     return { id: booking.id };
   });
 
-  await notifyBookingStatus(cancelled.id, "cancelled", reason).catch((error: unknown) => {
-    console.error("No se pudo encolar el correo de cancelación de invitado", {
-      bookingId: cancelled.id,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  });
   return cancelled;
 }

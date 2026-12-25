@@ -24,6 +24,18 @@ export const policies = definePolicies<CurrentUser>({
         reviewCustomerClaims: (ctx) => hasRole(ctx, "owner", "receptionist"),
       },
     },
+    User: {
+      scope: (ctx) => (hasRole(ctx, "owner", "receptionist") ? {} : null),
+      can: {
+        // Recurso interno (no incluido en panel.resources ni guardable desde
+        // el panel): permite que hooks/acciones de dominio autorizadas lean y
+        // gestionen cuentas Better Auth usando el cliente scopeado.
+        view: (ctx) => hasRole(ctx, "owner", "receptionist"),
+        create: (ctx) => hasRole(ctx, "owner", "receptionist"),
+        update: (ctx) => hasRole(ctx, "owner", "receptionist"),
+        delete: (ctx) => hasRole(ctx, "owner", "receptionist"),
+      },
+    },
     Staff: {
       scope: (ctx) => {
         if (hasRole(ctx, "owner", "receptionist")) return {};
@@ -53,7 +65,7 @@ export const policies = definePolicies<CurrentUser>({
           hasRole(ctx, "owner", "receptionist", "staff"),
       },
     },
-    BookingNotification: {
+    NotificationMessage: {
       scope: (ctx) =>
         hasRole(ctx, "owner", "receptionist") ? {} : null,
       can: {

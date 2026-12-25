@@ -41,8 +41,9 @@ export default async function DashildPage({
   params: Promise<{ dashild?: string[] }>;
   searchParams: Promise<SearchParams>;
 }) {
-  const { user, theme, timezone, locale, panelAppearance } = await loadPanelRequest();
-  const runtime = createRuntime(timezone);
+  const { user, theme, timezone, locale, formatLocale, panelAppearance } =
+    await loadPanelRequest();
+  const runtime = createRuntime(timezone, locale, formatLocale);
   const { visibleResources } = await loadPanelNavigation(panel, policies, user, locale);
 
   return (
@@ -73,6 +74,8 @@ export default async function DashildPage({
         params={params}
         searchParams={searchParams}
         theme={theme}
+        locale={locale}
+        formatLocale={formatLocale}
         themeToggle={panel.theme?.toggle ?? false}
         themeAction={toggleTheme}
         accountHref={`${panel.path}/cuenta`}

@@ -7,6 +7,7 @@ import {
   verifyGuestEmailByCode,
   verifyGuestEmailByToken,
 } from "../../../domain/guest-access";
+import { kickNotificationOutbox } from "../../../lib/outbox-kick";
 import {
   isRateLimited,
   isRateLimitedForIdentifier,
@@ -37,8 +38,10 @@ export async function verifyGuestEmailAction(formData: FormData): Promise<void> 
   try {
     if (token) {
       await verifyGuestEmailByToken(token);
+      kickNotificationOutbox();
     } else if (reference && code) {
       await verifyGuestEmailByCode(reference, code);
+      kickNotificationOutbox();
     } else {
       redirect(verifyUrl(params, "invalid"));
     }

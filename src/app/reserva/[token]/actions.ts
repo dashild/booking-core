@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { BookingError } from "../../../domain/bookings";
 import { cancelGuestBooking } from "../../../domain/guest-access";
+import { kickNotificationOutbox } from "../../../lib/outbox-kick";
 import { isRateLimited } from "../../../lib/rate-limit";
 
 function target(token: string, query: string): string {
@@ -25,6 +26,7 @@ export async function cancelGuestBookingAction(formData: FormData): Promise<void
   }
   try {
     await cancelGuestBooking({ rawToken: token, reason: reason || null });
+    kickNotificationOutbox();
   } catch (error) {
     if (error instanceof BookingError) {
       redirect(target(token, "error=cancel"));

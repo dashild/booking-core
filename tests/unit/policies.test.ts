@@ -15,7 +15,7 @@ const resources = {
   Customer: customerResource,
   Staff: staffResource,
   Booking: bookingResource,
-  BookingNotification: notificationResource,
+  NotificationMessage: notificationResource,
 };
 
 function actionFor(resource: typeof bookingResource, name: string): ActionDefinition {
@@ -77,10 +77,10 @@ test("matriz de alcance y permisos CRUD por rol", async () => {
   assert.equal((await check("customer", "Booking")).ok, false);
 
   // Notificaciones: solo propietario y recepción.
-  assert.equal((await check("owner", "BookingNotification")).ok, true);
-  assert.equal((await check("receptionist", "BookingNotification")).ok, true);
-  assert.equal((await check("staff", "BookingNotification")).ok, false);
-  assert.equal((await check("customer", "BookingNotification")).ok, false);
+  assert.equal((await check("owner", "NotificationMessage")).ok, true);
+  assert.equal((await check("receptionist", "NotificationMessage")).ok, true);
+  assert.equal((await check("staff", "NotificationMessage")).ok, false);
+  assert.equal((await check("customer", "NotificationMessage")).ok, false);
 });
 
 test("matriz de acciones personalizadas por rol y permiso requerido", async () => {
@@ -105,7 +105,7 @@ test("matriz de acciones personalizadas por rol y permiso requerido", async () =
     assert.equal(await canRunAction(booking.policy, reschedule), true);
     assert.equal(await canRunAction(booking.policy, cancel), true);
     assert.equal(await canRunAction(booking.policy, newBooking), true);
-    const notification = await check(role, "BookingNotification");
+    const notification = await check(role, "NotificationMessage");
     assert.ok(notification.ok);
     assert.equal(await canRunAction(notification.policy, resend), true);
   }
@@ -116,7 +116,7 @@ test("matriz de acciones personalizadas por rol y permiso requerido", async () =
   assert.equal(await canRunAction(staffBooking.policy, cancel), true);
   assert.equal(await canRunAction(staffBooking.policy, newBooking), false);
   assert.equal((await check("staff", "Customer")).ok, false);
-  assert.equal((await check("staff", "BookingNotification")).ok, false);
+  assert.equal((await check("staff", "NotificationMessage")).ok, false);
   assert.equal((await check("customer", "Customer")).ok, false);
   assert.equal((await check("customer", "Booking")).ok, false);
 });

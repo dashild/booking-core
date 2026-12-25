@@ -6,7 +6,7 @@ import type {
   PoliciesDefinition,
   ResourceDefinition,
 } from "@dashild/core";
-import { translate } from "@dashild/core";
+import { resolveLocalized, translate } from "@dashild/core";
 import { canPerform, resolvePolicy } from "@dashild/core/server";
 import type { NavGroup, NavResource } from "@dashild/admin";
 
@@ -56,8 +56,12 @@ export async function loadPanelNavigation<TUser extends CurrentUser>(
 
   const navigation = panel.navigation?.dashboard ?? {};
   if (navigation.show !== false) {
-    add(navigation.group ?? translate(locale, "shell.panel"), {
-      label: navigation.label ?? translate(locale, "shell.dashboard"),
+    add(resolveLocalized(navigation.group, locale, translate(locale, "shell.panel")), {
+      label: resolveLocalized(
+        navigation.label,
+        locale,
+        translate(locale, "shell.dashboard"),
+      ),
       url: panel.path,
       icon: navigation.icon ?? "layout-dashboard",
       kind: "dashboard",
@@ -66,8 +70,8 @@ export async function loadPanelNavigation<TUser extends CurrentUser>(
   }
 
   for (const resource of visibleResources) {
-    add(resource.navigation.group ?? "General", {
-      label: resource.navigation.label,
+    add(resolveLocalized(resource.navigation.group, locale, "General"), {
+      label: resolveLocalized(resource.navigation.label, locale),
       url: `${panel.path}/${resource.navigation.slug}`,
       ...(resource.navigation.icon ? { icon: resource.navigation.icon } : {}),
       kind: "resource",
@@ -76,8 +80,8 @@ export async function loadPanelNavigation<TUser extends CurrentUser>(
   }
 
   for (const page of visiblePages) {
-    add(page.group ?? "General", {
-      label: page.label,
+    add(resolveLocalized(page.group, locale, "General"), {
+      label: resolveLocalized(page.label, locale),
       url: `${panel.path}/${page.slug}`,
       ...(page.icon ? { icon: page.icon } : {}),
       kind: "page",
@@ -101,7 +105,8 @@ export async function loadPanelNavigation<TUser extends CurrentUser>(
   if (preferredGroups.length > 0) {
     const groupOrder = new Map<string, number>();
     preferredGroups.forEach((label, index) => {
-      if (!groupOrder.has(label)) groupOrder.set(label, index);
+      const resolved = resolveLocalized(label, locale);
+      if (!groupOrder.has(resolved)) groupOrder.set(resolved, index);
     });
     groups.sort((left, right) => {
       const leftOrder = groupOrder.get(left.label);

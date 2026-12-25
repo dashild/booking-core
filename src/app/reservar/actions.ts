@@ -19,6 +19,7 @@ import {
   sendGuestVerificationMessage,
 } from "../../lib/guest-emails";
 import { prisma } from "../../lib/prisma";
+import { kickNotificationOutbox } from "../../lib/outbox-kick";
 import { isRateLimited } from "../../lib/rate-limit";
 import { getCurrentUser } from "../../lib/session";
 
@@ -187,6 +188,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
       guestVerificationRequired,
       actor: { type: "customer", userId: user?.id },
     });
+    kickNotificationOutbox();
     if (user) {
       redirect(`/cuenta/citas/${booking.id}?creada=1`);
     }

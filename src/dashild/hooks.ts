@@ -74,8 +74,10 @@ async function emailOwnerCount(client: PrismaClient): Promise<number> {
  */
 export const writeHooks: WriteHooks<CurrentUser> = {
   Customer: {
-    beforeSave: async ({ values }) => {
-      return normalizeContact(values, { requirePhone: true });
+    beforeSave: async ({ values, mode }) => {
+      // DSH-A: en edición el payload es un patch; el teléfono solo se exige al
+      // crear o cuando se envía explícitamente.
+      return normalizeContact(values, { requirePhone: mode === "create" });
     },
   },
   Staff: {

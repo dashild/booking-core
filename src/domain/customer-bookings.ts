@@ -1,7 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill";
 import type { BookingStatus } from "@prisma/client";
 
-import { notifyBookingModified, notifyBookingStatus } from "../lib/booking-notifications";
+import { enqueueBookingNotification } from "../lib/booking-notifications";
 import { prisma } from "../lib/prisma";
 import { dateInTimeZone, type Slot } from "./availability";
 import {
@@ -127,22 +127,13 @@ export async function cancelCustomerBooking(input: {
         createdAt: now,
       },
     });
-    await tx.bookingNotification.deleteMany({
-      where: {
-        bookingId: booking.id,
-        kind: "booking_reminder",
-        status: { in: ["pending", "failed"] },
-      },
+    await enqueueBookingNotification(tx, booking.id, "booking_cancelled", {
+      reason,
+      now,
     });
     return { id: booking.id };
   });
 
-  await notifyBookingStatus(cancelled.id, "cancelled", reason).catch((error: unknown) => {
-    console.error("No se pudo encolar el correo de cancelación", {
-      bookingId: cancelled.id,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  });
   return cancelled;
 }
 
@@ -264,12 +255,8 @@ async function rescheduleBookingCore(input: {
           createdAt: now,
         },
       });
-      await tx.bookingNotification.deleteMany({
-        where: {
-          bookingId: booking.id,
-          kind: "booking_reminder",
-          status: { in: ["pending", "failed"] },
-        },
+      await enqueueBookingNotification(tx, booking.id, "booking_modified", {
+        now,
       });
       return result;
     });
@@ -281,12 +268,6 @@ async function rescheduleBookingCore(input: {
     throw error;
   }
 
-  await notifyBookingModified(updated.id).catch((error: unknown) => {
-    console.error("No se pudo encolar el correo de modificación", {
-      bookingId: updated.id,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  });
   return updated;
 }
 

@@ -4,13 +4,13 @@
 
 | Suite | Comando | Resultado |
 | --- | --- | --- |
-| Unitarias | `pnpm test:unit` | 39/39 |
-| Integración PostgreSQL | `source .env.spike && pnpm test:integration` | 22/22 |
+| Unitarias | `pnpm test:unit` | 44/44 |
+| Integración PostgreSQL | `source .env.spike && pnpm test:integration` | 27/27 |
 | E2E Chromium (20 pruebas) | `pnpm test:e2e` | 20/20 |
 | E2E modo demo (2 pruebas) | `DEMO_MODE=true` + `E2E_DEMO_MODE=true pnpm test:e2e:demo` | 2/2 |
 | Cross-browser Firefox | `pnpm test:e2e:cross-browser -- --project=firefox` | 1/1 |
 | Build de producción (estándar y demo) | `pnpm build` | correcto |
-| Dashild | `pnpm dashild doctor` | 5 recursos, 0 avisos |
+| Dashild | `pnpm dashild doctor` | 6 recursos, 0 avisos |
 
 Las pruebas de integración cubren carreras de reserva con GiST, propiedad de reservas, reprogramación y cancelación, vinculación de cuentas, invitaciones, reprogramación desde el panel, notificaciones (deduplicación, reintentos, aviso al negocio, reenvío manual), recordatorios, rate limiting por IP y el reset demo atómico sobre una base temporal (aislamiento por host, datos relativos representativos e invalidación de sesiones activas). H1 añade cobertura de acceso invitado/tokens/OTP, contactos compartidos/bloqueo online y, en BC-SEC-03, identidad/claim/merge (pruebas `tests/unit/customer-identity.test.ts`, `tests/integration/customer-identity.integration.test.ts` y E2E `tests/e2e/customer-identity.spec.ts`).
 

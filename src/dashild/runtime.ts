@@ -12,6 +12,7 @@ import { resourceActions } from "./actions";
 import { writeHooks } from "./hooks";
 import { panel } from "./panel";
 import { policies } from "./policies";
+import { userResource } from "./resources/user";
 
 const metadata = metadataJson as unknown as DashildMetadata;
 
@@ -25,6 +26,8 @@ const FILTER_LABELS: Record<string, Record<string, string>> = {
     no_show: "No presentada",
     sent: "Enviado",
     failed: "Fallido",
+    superseded: "Reemplazado",
+    dead_letter: "Cola de fallos (DLQ)",
   },
   source: {
     online: "Online",
@@ -50,16 +53,24 @@ const FILTER_LABELS: Record<string, Record<string, string>> = {
  */
 export function createRuntime(
   timezone: string = panel.timezone ?? "Europe/Madrid",
+  locale = panel.locale,
+  formatLocale = panel.formatLocale,
 ): DashboardRuntime<CurrentUser> {
   const base = createDashildRuntime<CurrentUser>({
     prisma,
     metadata,
-    resources: panel.resources,
+    resources: [...panel.resources, userResource],
     policies,
-    locale: panel.locale,
+    locale,
+    formatLocale,
     timezone,
     actions: resourceActions,
     hooks: writeHooks,
+    // BookingCore gestiona Better Auth, sesiones, verificaciones y rate limit
+    // con casos de uso propios (no son recursos del panel). Los recursos
+    // declarados siguen aplicando su política; el acceso a modelos sin recurso
+    // queda restringido a hooks/acciones de dominio autorizadas.
+    allowUnmanagedModels: true,
   });
 
   return {

@@ -2,6 +2,14 @@ import { randomUUID } from "node:crypto";
 
 import type { BookingNotificationKind, BookingStatus, Prisma } from "@prisma/client";
 
+import {
+  DEFAULT_LEASE_MS,
+  claimNotificationMessages,
+  completeOutboxFailure,
+  completeOutboxSuccess,
+  createOutboxMessage,
+  requeueNotificationMessage,
+} from "../domain/notification-outbox";
 import { sendEmail } from "./email";
 import { prisma } from "./prisma";
 
@@ -34,8 +42,6 @@ type BusinessForEmail = {
   currency: string;
 } | null;
 
-const MAX_ATTEMPTS = 5;
-
 const STATUS_EMAILS: Partial<Record<BookingStatus, BookingNotificationKind>> = {
   confirmed: "booking_confirmed",
   cancelled: "booking_cancelled",
@@ -43,11 +49,11 @@ const STATUS_EMAILS: Partial<Record<BookingStatus, BookingNotificationKind>> = {
 
 async function alertFailedNotification(
   notification: {
+    bookingId: string;
     kind: BookingNotificationKind;
     recipient: string;
     subject: string;
     attempts: number;
-    booking: { reference: string };
   },
   errorMessage: string,
 ) {
@@ -56,9 +62,14 @@ async function alertFailedNotification(
     select: { name: true, email: true },
   });
   const recipient = settings?.email?.trim();
+  const booking = await prisma.booking.findUnique({
+    where: { id: notification.bookingId },
+    select: { reference: true },
+  });
+  const reference = booking?.reference ?? notification.bookingId;
   if (!recipient) {
     console.error("Sin email del negocio para avisar del fallo de notificación", {
-      booking: notification.booking.reference,
+      booking: reference,
       kind: notification.kind,
       intendedRecipient: notification.recipient,
     });
@@ -68,9 +79,9 @@ async function alertFailedNotification(
   try {
     await sendEmail({
       to: recipient,
-      subject: `[${businessName}] No se pudo enviar un correo de la reserva ${notification.booking.reference}`,
+      subject: `[${businessName}] No se pudo enviar un correo de la reserva ${reference}`,
       text: [
-        `Se agotaron los ${MAX_ATTEMPTS} intentos para enviar una notificación de la reserva ${notification.booking.reference}.`,
+        `La notificación de la reserva ${reference} ha pasado a la cola de fallos definitivos (DLQ) tras ${notification.attempts} intentos.`,
         "",
         `Tipo: ${notification.kind}`,
         `Destinatario previsto: ${notification.recipient}`,
@@ -78,12 +89,12 @@ async function alertFailedNotification(
         `Intentos: ${notification.attempts}`,
         `Último error: ${errorMessage}`,
         "",
-        "Revisa la configuración de Resend (RESEND_API_KEY / EMAIL_FROM y dominio verificado) o los datos de contacto del cliente.",
+        "Revisa la configuración de Resend (RESEND_API_KEY / EMAIL_FROM y dominio verificado), los datos de contacto del cliente o el reenvío manual desde el panel.",
       ].join("\n"),
     });
   } catch (error) {
     console.error("No se pudo enviar el aviso de fallo de notificación", {
-      booking: notification.booking.reference,
+      booking: reference,
       error: error instanceof Error ? error.message : String(error),
     });
   }
@@ -301,76 +312,18 @@ function dedupeKeyFor(
   return `${booking.id}:${kind}`;
 }
 
-async function deliver(notificationId: string): Promise<boolean> {
-  const notification = await prisma.bookingNotification.findUnique({
-    where: { id: notificationId },
-    include: { booking: { select: { reference: true } } },
-  });
-  if (!notification || notification.status === "sent") return true;
-  const nextAttempts = notification.attempts + 1;
-  try {
-    await sendEmail({
-      to: notification.recipient,
-      subject: notification.subject,
-      text: notification.text,
-      ...(notification.html ? { html: notification.html } : {}),
-    });
-    await prisma.bookingNotification.update({
-      where: { id: notificationId },
-      data: {
-        status: "sent",
-        sentAt: new Date(),
-        attempts: { increment: 1 },
-        lastError: null,
-      },
-    });
-    return true;
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Error desconocido al enviar el correo.";
-    await prisma.bookingNotification
-      .update({
-        where: { id: notificationId },
-        data: {
-          status: "failed",
-          attempts: { increment: 1 },
-          lastError: message.slice(0, 1000),
-        },
-      })
-      .catch(() => {});
-    console.error("No se pudo enviar la notificación de reserva", {
-      notificationId,
-      booking: notification.booking.reference,
-      attempts: nextAttempts,
-      error: message,
-    });
-    if (nextAttempts >= MAX_ATTEMPTS) {
-      await alertFailedNotification(
-        {
-          kind: notification.kind,
-          recipient: notification.recipient,
-          subject: notification.subject,
-          attempts: nextAttempts,
-          booking: notification.booking,
-        },
-        message,
-      );
-    }
-    return false;
-  }
-}
-
-export async function queueBookingNotification(
+export async function enqueueBookingNotification(
+  tx: Prisma.TransactionClient,
   bookingId: string,
   kind: BookingNotificationKind,
   options?: {
     suffix?: string;
     scheduledFor?: Date;
-    immediate?: boolean;
     reason?: string | null;
+    now?: Date;
   },
 ): Promise<string | null> {
-  const booking = await prisma.booking.findUnique({
+  const booking = await tx.booking.findUnique({
     where: { id: bookingId },
     include: {
       customer: {
@@ -388,7 +341,7 @@ export async function queueBookingNotification(
   if (!booking) return null;
   const recipient = recipientFor(booking);
   if (!recipient) return null;
-  const settings = await prisma.businessSettings.findUnique({
+  const settings = await tx.businessSettings.findUnique({
     where: { id: 1 },
     select: {
       name: true,
@@ -408,100 +361,224 @@ export async function queueBookingNotification(
     reason: options?.reason ?? booking.cancellationReason,
   });
   const dedupeKey = dedupeKeyFor(booking, kind, options?.suffix);
+  const created = await createOutboxMessage(tx, {
+    bookingId: booking.id,
+    kind,
+    dedupeKey,
+    recipient,
+    subject: content.subject,
+    text: content.text,
+    html: content.html,
+    scheduledFor: options?.scheduledFor,
+    now: options?.now,
+  });
+  return created?.id ?? null;
+}
+
+/**
+ * Encola la notificación en su propia transacción. Los casos de uso que ya
+ * tienen transacción deben llamar a `enqueueBookingNotification(tx, ...)`
+ * dentro de ella para que reserva/cambio + evento + outbox sean atómicos.
+ */
+export async function queueBookingNotification(
+  bookingId: string,
+  kind: BookingNotificationKind,
+  options?: {
+    suffix?: string;
+    scheduledFor?: Date;
+    reason?: string | null;
+    now?: Date;
+  },
+): Promise<string | null> {
   try {
-    const notification = await prisma.bookingNotification.create({
-      data: {
-        bookingId: booking.id,
-        kind,
-        dedupeKey,
-        recipient,
-        subject: content.subject,
-        text: content.text,
-        html: content.html,
-        scheduledFor: options?.scheduledFor ?? new Date(),
-      },
-    });
-    if (options?.immediate !== false) await deliver(notification.id);
-    return notification.id;
+    return await prisma.$transaction((tx) =>
+      enqueueBookingNotification(tx, bookingId, kind, options),
+    );
   } catch (error) {
     if ((error as { code?: string }).code === "P2002") return null;
     throw error;
   }
 }
 
-export async function notifyBookingCreated(bookingId: string) {
-  return queueBookingNotification(bookingId, "booking_created");
+export async function notifyBookingCreated(bookingId: string, now = new Date()) {
+  return queueBookingNotification(bookingId, "booking_created", { now });
 }
 
 export async function notifyBookingStatus(
   bookingId: string,
   status: BookingStatus,
   reason?: string | null,
+  now = new Date(),
 ) {
   const kind = STATUS_EMAILS[status];
   if (!kind) return null;
-  return queueBookingNotification(bookingId, kind, { reason });
+  return queueBookingNotification(bookingId, kind, { reason, now });
 }
 
-export async function notifyBookingModified(bookingId: string) {
-  return queueBookingNotification(bookingId, "booking_modified");
+export async function notifyBookingModified(bookingId: string, now = new Date()) {
+  return queueBookingNotification(bookingId, "booking_modified", { now });
 }
 
-export async function deliverPendingNotifications(limit = 25) {
-  const now = new Date();
-  const pending = await prisma.bookingNotification.findMany({
-    where: {
-      status: { in: ["pending", "failed"] },
-      attempts: { lt: MAX_ATTEMPTS },
-      scheduledFor: { lte: now },
-    },
-    orderBy: { scheduledFor: "asc" },
-    take: limit,
-    select: { id: true },
-  });
-  let delivered = 0;
-  for (const row of pending) {
-    if (await deliver(row.id)) delivered += 1;
-  }
-  return delivered;
+export interface ProcessOutboxOptions {
+  limit?: number;
+  now?: Date;
+  workerId?: string;
+  leaseMs?: number;
+}
+
+export interface ProcessOutboxResult {
+  claimed: number;
+  delivered: number;
+  failed: number;
+  deadLettered: number;
 }
 
 /**
- * Manual resend from the panel. Resets the retry budget so a notification
- * that exhausted its automatic attempts can be delivered again.
+ * Worker del outbox: reclama un lote con SKIP LOCKED + lease, intenta el
+ * envío y confirma éxito/fallo. Un fallo programa backoff o DLQ; un worker
+ * caído deja expirar el lease y otro lo reintenta (at-least-once).
+ */
+export async function processNotificationOutbox(
+  options: ProcessOutboxOptions = {},
+): Promise<ProcessOutboxResult> {
+  const now = options.now ?? new Date();
+  const workerId = options.workerId ?? randomUUID();
+  const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
+  const limit = options.limit ?? 25;
+  const claimed = await prisma.$transaction((tx) =>
+    claimNotificationMessages(tx, { limit, workerId, now, leaseMs }),
+  );
+  let delivered = 0;
+  let failed = 0;
+  let deadLettered = 0;
+
+  for (const message of claimed) {
+    try {
+      await sendEmail({
+        to: message.recipient,
+        subject: message.subject,
+        text: message.text,
+        ...(message.html ? { html: message.html } : {}),
+      });
+      const marked = await completeOutboxSuccess(prisma, {
+        id: message.id,
+        workerId,
+        now,
+      });
+      if (marked) {
+        delivered += 1;
+      } else {
+        console.warn(
+          "Notificación enviada pero ya no estaba en un estado reclamable",
+          { notificationId: message.id, workerId },
+        );
+      }
+    } catch (error) {
+      const messageError =
+        error instanceof Error
+          ? error.message
+          : "Error desconocido al enviar el correo.";
+      const outcome = await completeOutboxFailure(prisma, {
+        id: message.id,
+        workerId,
+        attempts: message.attempts,
+        maxAttempts: message.maxAttempts,
+        error: messageError,
+        now,
+      });
+      if (!outcome.updated) {
+        console.warn(
+          "Fallo de notificación sobre un mensaje que ya no está reclamado",
+          { notificationId: message.id, workerId },
+        );
+        continue;
+      }
+      failed += 1;
+      console.error("No se pudo enviar la notificación de reserva", {
+        notificationId: message.id,
+        bookingId: message.bookingId,
+        attempts: message.attempts,
+        deadLettered: outcome.deadLettered,
+        error: messageError,
+      });
+      if (outcome.deadLettered) {
+        deadLettered += 1;
+        await alertFailedNotification(
+          {
+            bookingId: message.bookingId,
+            kind: message.kind,
+            recipient: message.recipient,
+            subject: message.subject,
+            attempts: message.attempts,
+          },
+          messageError,
+        );
+      }
+    }
+  }
+
+  return { claimed: claimed.length, delivered, failed, deadLettered };
+}
+
+export async function deliverPendingNotifications(
+  limit = 25,
+  options: Omit<ProcessOutboxOptions, "limit"> = {},
+): Promise<number> {
+  const result = await processNotificationOutbox({ ...options, limit });
+  return result.delivered;
+}
+
+/**
+ * Manual resend from the panel. Reencola el mensaje (sin envío síncrono) y
+ * rechaza obsoletos o mensajes actualmente en vuelo.
  */
 export async function resendNotificationById(
   id: string,
 ): Promise<{ ok: boolean; message: string }> {
-  const notification = await prisma.bookingNotification.findUnique({
-    where: { id },
-    select: { id: true },
-  });
-  if (!notification) return { ok: false, message: "Notificación no encontrada." };
-  await prisma.bookingNotification.update({
-    where: { id },
-    data: {
-      status: "pending",
-      attempts: 0,
-      lastError: null,
-      scheduledFor: new Date(),
-    },
-  });
-  const delivered = await deliver(id);
-  if (delivered) return { ok: true, message: "Correo reenviado." };
-  const after = await prisma.bookingNotification.findUnique({
-    where: { id },
-    select: { lastError: true },
-  });
-  return {
-    ok: false,
-    message: `No se pudo reenviar: ${after?.lastError ?? "error desconocido"}`,
-  };
+  const requeued = await requeueNotificationMessage(id);
+  if (!requeued.ok) return requeued;
+  const workerId = randomUUID();
+  const now = new Date();
+  const claimed = await prisma.$transaction((tx) =>
+    claimNotificationMessages(tx, {
+      limit: 1,
+      workerId,
+      now,
+      notificationId: id,
+    }),
+  );
+  const message = claimed[0];
+  if (!message) {
+    return { ok: true, message: "Reenvío encolado para el scheduler." };
+  }
+  try {
+    await sendEmail({
+      to: message.recipient,
+      subject: message.subject,
+      text: message.text,
+      ...(message.html ? { html: message.html } : {}),
+    });
+    await completeOutboxSuccess(prisma, { id: message.id, workerId, now });
+    return { ok: true, message: "Correo reenviado." };
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Error desconocido al enviar el correo.";
+    await completeOutboxFailure(prisma, {
+      id: message.id,
+      workerId,
+      attempts: message.attempts,
+      maxAttempts: message.maxAttempts,
+      error: errorMessage,
+      now,
+    });
+    return { ok: false, message: `No se pudo reenviar: ${errorMessage}` };
+  }
 }
 
 /**
- * Reminders for confirmed bookings starting in the next 30 minutes. The cron
- * runs every 5 minutes; dedupeKey per booking + startsAt prevents duplicates.
+ * Recordatorios para reservas confirmadas que empiezan en los próximos 30
+ * minutos. `dedupeKey` por reserva + inicio evita duplicados si el scheduler
+ * se ejecuta dos veces o dos instancias coinciden.
  */
 export async function processDueBookingReminders(now = new Date()) {
   const until = new Date(now.getTime() + 30 * 60_000);
@@ -516,8 +593,19 @@ export async function processDueBookingReminders(now = new Date()) {
   });
   let queued = 0;
   for (const booking of bookings) {
-    const id = await queueBookingNotification(booking.id, "booking_reminder");
-    if (id) queued += 1;
+    try {
+      const id = await queueBookingNotification(booking.id, "booking_reminder", {
+        now,
+      });
+      if (id) queued += 1;
+    } catch (error) {
+      if ((error as { code?: string }).code !== "P2002") {
+        console.error("No se pudo encolar un recordatorio", {
+          bookingId: booking.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
   }
   return { remindersQueued: queued };
 }
