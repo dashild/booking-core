@@ -30,3 +30,10 @@ La exclusión protege contra dos reservas incompatibles aunque ambas vean el mis
 - **Migración:** expand/backfill/contract desde el modelo actual sin inventar names/políticas/instantes reales; pruebas de equivalencia y rollback.
 
 Estado actual: los controles básicos existentes (disponibilidad semanal, GiST staff, lock staff, snapshot simple) están verificados en `docs/quality.md`; las ampliaciones están pendientes según `TODO.md`.
+
+
+## Motor unificado BC-FND-03 (2026-12-25)
+
+- `src/domain/availability-engine.ts` es la única entrada de cálculo de disponibilidad (web pública, panel, creación y reprogramación): resuelve `StaffService`/`StaffServiceVariant` (`effective-service.ts` + `catalog.ts`), ventanas negocio/profesional (`schedule.ts`), allocations/envelopes/holds activos no vencidos, ausencias/bloqueos/cierres y aplica márgenes `Bpre`/`Bpost`/`G` estrictos sin recorte.
+- `booking-policy.ts` resuelve la política efectiva por intersección más exigente (negocio + overrides de servicio/StaffService); `locks.ts` fija el orden canónico de ámbitos (Staff/Resource/ResourceGroup/GroupSession → Booking/Item/Hold/Allocation); `holds.ts` expira holds vencidos de forma perezosa en transacción; `idempotency.ts` implementa creación idempotente con `IdempotencyRecord` y hash SHA-256 de payload canónico; `sequence.ts` encadena items multiservicio con `Bpre`/`Bpost`/`G`; `capacity.ts` calcula máximo simultáneo shared por barrido (no suma de intersecciones); `db-errors.ts` detecta exclusión PostgreSQL por SQLSTATE 23P01.
+- Aún pendiente: contract final de columnas legacy de `Booking` y la integración completa de recursos/sesiones (sus tablas de allocations y flujos se implementan en BC-RES-01/BC-GRP-01).

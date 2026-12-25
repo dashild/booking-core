@@ -1,15 +1,15 @@
-import { Temporal } from "@js-temporal/polyfill";
+import { resolveScheduleWindows, type WeeklyRange } from "./schedule";
+import { dateInTimeZone, localTimeToInstant } from "./time";
 
-export interface WeeklyRange {
-  dayOfWeek: number;
-  opensMinute: number;
-  closesMinute: number;
-}
+export { dateInTimeZone, localTimeToInstant };
+export type { WeeklyRange };
 
 export interface ServiceSnapshot {
   id: string;
   durationMinutes: number;
-  bufferMinutes: number;
+  bufferMinutes?: number;
+  bufferBeforeMinutes?: number;
+  bufferAfterMinutes?: number;
 }
 
 export interface StaffSchedule {
@@ -19,6 +19,13 @@ export interface StaffSchedule {
   serviceIds: ReadonlySet<string>;
   /** When present and non-empty, replaces the business weekly template. */
   weeklyHours?: WeeklyRange[];
+  /** Effective service values for this staff member (catalog overrides). */
+  service?: {
+    durationMinutes: number;
+    bufferMinutes?: number;
+    bufferBeforeMinutes?: number;
+    bufferAfterMinutes?: number;
+  };
 }
 
 export interface AvailabilitySettings {
@@ -42,6 +49,9 @@ export interface AvailabilityInput {
   settings: AvailabilitySettings;
   now: Date;
   bookings: Array<OccupiedInterval & { staffId: string; status: string }>;
+  allocations?: Array<OccupiedInterval & { staffId: string }>;
+  envelopes?: Array<OccupiedInterval & { staffId: string }>;
+  holds?: Array<OccupiedInterval & { staffId: string | null }>;
   absences: Array<OccupiedInterval & { staffId: string }>;
   blocks: Array<OccupiedInterval & { staffId: string | null }>;
   closures: OccupiedInterval[];
@@ -51,36 +61,35 @@ export interface Slot {
   staffId: string;
   startsAt: Date;
   endsAt: Date;
+  /** Inicio de la ocupación incluyendo el margen previo (`Bpre`). */
+  occupiedFrom: Date;
+  /** Fin de la ocupación del recurso/staff sin el gap global (`G`). */
+  allocationUntil: Date;
+  /** Fin de la ocupación/envelope incluyendo el gap global (`G`). */
   occupiedUntil: Date;
 }
 
-export function localTimeToInstant(
-  date: string,
-  minuteOfDay: number,
-  timezone: string,
-): Date {
-  const [year, month, day] = date.split("-").map(Number);
-  if (!year || !month || !day) throw new Error("Fecha local no válida.");
-  const milliseconds = Temporal.PlainDateTime.from({
-    year,
-    month,
-    day,
-  })
-    .add({ minutes: minuteOfDay })
-    .toZonedDateTime(timezone, { disambiguation: "compatible" })
-    .toInstant().epochMilliseconds;
-  return new Date(milliseconds);
+export function serviceBuffers(service: {
+  bufferMinutes?: number | null;
+  bufferBeforeMinutes?: number | null;
+  bufferAfterMinutes?: number | null;
+}): {
+  bufferBeforeMinutes: number;
+  bufferAfterMinutes: number;
+} {
+  return {
+    bufferBeforeMinutes: service.bufferBeforeMinutes ?? 0,
+    bufferAfterMinutes:
+      service.bufferAfterMinutes ?? service.bufferMinutes ?? 0,
+  };
 }
 
-export function dateInTimeZone(instant: Date, timezone: string): string {
-  return Temporal.Instant.fromEpochMilliseconds(instant.getTime())
-    .toZonedDateTimeISO(timezone)
-    .toPlainDate()
-    .toString();
-}
-
-export function occupiedMinutes(service: ServiceSnapshot, settings: AvailabilitySettings): number {
-  return service.bufferMinutes + settings.gapMinutes;
+export function occupiedMinutes(
+  service: ServiceSnapshot,
+  settings: AvailabilitySettings,
+): number {
+  const { bufferBeforeMinutes, bufferAfterMinutes } = serviceBuffers(service);
+  return bufferBeforeMinutes + bufferAfterMinutes + settings.gapMinutes;
 }
 
 function overlaps(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {
@@ -88,49 +97,52 @@ function overlaps(aStart: number, aEnd: number, bStart: number, bEnd: number): b
 }
 
 export function calculateAvailability(input: AvailabilityInput): Slot[] {
-  const { date, service, businessHours, settings, now } = input;
-  const weekday = Temporal.PlainDate.from(date).dayOfWeek % 7;
-  const dayBusiness = businessHours.filter((range) => range.dayOfWeek === weekday);
-  if (dayBusiness.length === 0) return [];
-
-  const localWindows = dayBusiness.map((range) => ({
-    start: localTimeToInstant(date, range.opensMinute, settings.timezone).getTime(),
-    end: localTimeToInstant(date, range.closesMinute, settings.timezone).getTime(),
-  }));
-
+  const { date, businessHours, settings, now } = input;
+  const windowsByStaff = new Map<string, ReturnType<typeof resolveScheduleWindows>>();
   const earliest = now.getTime() + settings.minLeadMinutes * 60_000;
   const latest = now.getTime() + settings.maxLeadDays * 86_400_000;
-  const extra = occupiedMinutes(service, settings);
   const slots: Slot[] = [];
 
   for (const member of input.staff) {
-    if (!member.serviceIds.has(service.id)) continue;
-    const staffDay = (member.weeklyHours ?? []).filter((range) => range.dayOfWeek === weekday);
-    const staffWindows = (member.weeklyHours?.length ?? 0) > 0
-      ? staffDay.map((range) => ({
-          start: localTimeToInstant(date, range.opensMinute, settings.timezone).getTime(),
-          end: localTimeToInstant(date, range.closesMinute, settings.timezone).getTime(),
-        }))
-      : localWindows;
-    const windows = Array.from(
-      new Map(
-        staffWindows
-          .flatMap((staffWindow) =>
-            localWindows
-              .map((businessWindow) => ({
-                start: Math.max(staffWindow.start, businessWindow.start),
-                end: Math.min(staffWindow.end, businessWindow.end),
-              }))
-              .filter((window) => window.start < window.end),
-          )
-          .map((window) => [`${window.start}-${window.end}`, window]),
-      ).values(),
-    );
+    if (!member.serviceIds.has(input.service.id)) continue;
+    const service = {
+      ...input.service,
+      ...(member.service ?? {}),
+    };
+    const { bufferBeforeMinutes, bufferAfterMinutes } = serviceBuffers(service);
+    const beforeMs = bufferBeforeMinutes * 60_000;
+    const afterMs = bufferAfterMinutes * 60_000;
+    const gapMs = settings.gapMinutes * 60_000;
+    const windows =
+      windowsByStaff.get(member.id) ??
+      resolveScheduleWindows({
+        date,
+        timezone: settings.timezone,
+        businessHours,
+        scopeHours: member.weeklyHours,
+      });
+    windowsByStaff.set(member.id, windows);
+    if (windows.length === 0) continue;
 
     const occupied: Array<{ start: number; end: number }> = [];
     for (const booking of input.bookings) {
       if (booking.staffId === member.id && booking.status !== "cancelled") {
         occupied.push({ start: booking.startsAt.getTime(), end: booking.endsAt.getTime() });
+      }
+    }
+    for (const allocation of input.allocations ?? []) {
+      if (allocation.staffId === member.id) {
+        occupied.push({ start: allocation.startsAt.getTime(), end: allocation.endsAt.getTime() });
+      }
+    }
+    for (const envelope of input.envelopes ?? []) {
+      if (envelope.staffId === member.id) {
+        occupied.push({ start: envelope.startsAt.getTime(), end: envelope.endsAt.getTime() });
+      }
+    }
+    for (const hold of input.holds ?? []) {
+      if (hold.staffId === null || hold.staffId === member.id) {
+        occupied.push({ start: hold.startsAt.getTime(), end: hold.endsAt.getTime() });
       }
     }
     for (const absence of input.absences) {
@@ -147,23 +159,39 @@ export function calculateAvailability(input: AvailabilityInput): Slot[] {
       occupied.push({ start: closure.startsAt.getTime(), end: closure.endsAt.getTime() });
     }
 
+    const durationMs = service.durationMinutes * 60_000;
     for (const window of windows) {
-      const firstSlot = window.start;
-      for (let start = firstSlot; start + service.durationMinutes * 60_000 <= window.end; start += settings.slotMinutes * 60_000) {
-        const occupancyEnd = start + (service.durationMinutes + extra) * 60_000;
-        if (occupancyEnd > window.end) continue;
+      for (
+        let start = window.start;
+        start + durationMs <= window.end;
+        start += settings.slotMinutes * 60_000
+      ) {
+        const occupiedFrom = start - beforeMs;
+        const end = start + durationMs;
+        const allocationUntil = end + afterMs;
+        const occupiedUntil = allocationUntil + gapMs;
+        // Márgenes estrictos: no se recorta Bpre/Bpost/G fuera de la ventana.
+        if (occupiedFrom < window.start) continue;
+        if (occupiedUntil > window.end) continue;
         if (start < earliest || start > latest) continue;
-        if (occupied.some((busy) => overlaps(start, occupancyEnd, busy.start, busy.end))) continue;
-        const end = start + service.durationMinutes * 60_000;
+        if (occupied.some((busy) => overlaps(occupiedFrom, occupiedUntil, busy.start, busy.end))) {
+          continue;
+        }
         slots.push({
           staffId: member.id,
           startsAt: new Date(start),
           endsAt: new Date(end),
-          occupiedUntil: new Date(occupancyEnd),
+          occupiedFrom: new Date(occupiedFrom),
+          allocationUntil: new Date(allocationUntil),
+          occupiedUntil: new Date(occupiedUntil),
         });
       }
     }
   }
 
-  return slots.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.staffId.localeCompare(b.staffId));
+  return slots.sort(
+    (a, b) =>
+      a.startsAt.getTime() - b.startsAt.getTime() ||
+      a.staffId.localeCompare(b.staffId),
+  );
 }

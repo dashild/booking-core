@@ -127,7 +127,10 @@ test("BC-FND-01: crear/reschedule/cancelar mantiene BookingItem, StaffAllocation
     assert.equal(allocation.bookingItemId, item.id);
     assert.equal(allocation.staffId, staffId);
     assert.equal(allocation.occupiedFrom.getTime(), startsAt.getTime());
-    assert.equal(allocation.occupiedUntil.getTime(), booking.occupiedUntil.getTime());
+    assert.equal(
+      allocation.occupiedUntil.getTime(),
+      booking.endsAt.getTime() + 10 * 60_000,
+    );
     const envelope = await prisma.bookingEnvelope.findUniqueOrThrow({
       where: { bookingId: booking.id },
     });
@@ -221,7 +224,7 @@ test("BC-FND-01: crear/reschedule/cancelar mantiene BookingItem, StaffAllocation
     assert.equal(movedAllocation.occupiedFrom.getTime(), movedAt.getTime());
     assert.equal(
       movedAllocation.occupiedUntil.getTime(),
-      movedBooking.occupiedUntil.getTime(),
+      movedBooking.endsAt.getTime() + 10 * 60_000,
     );
     const movedEnvelope = await prisma.bookingEnvelope.findUniqueOrThrow({
       where: { bookingId: booking.id },

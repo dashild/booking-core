@@ -39,7 +39,11 @@ export async function createBookingFoundation(
     staff: { id: string; firstName: string; lastName: string };
     startsAt: Date;
     endsAt: Date;
+    occupiedFrom: Date;
+    allocationUntil: Date;
     occupiedUntil: Date;
+    bufferBeforeMinutes: number;
+    bufferAfterMinutes: number;
     gapMinutes: number;
     currency: string;
     status: BookingStatus;
@@ -58,8 +62,8 @@ export async function createBookingFoundation(
       originalStartsAt: input.startsAt,
       originalEndsAt: input.endsAt,
       durationMinutes: input.service.durationMinutes,
-      bufferBeforeMinutes: 0,
-      bufferAfterMinutes: input.service.bufferMinutes,
+      bufferBeforeMinutes: input.bufferBeforeMinutes,
+      bufferAfterMinutes: input.bufferAfterMinutes,
       gapMinutes: input.gapMinutes,
       priceCents: input.service.priceCents,
       currency: input.currency,
@@ -77,8 +81,8 @@ export async function createBookingFoundation(
       bookingId: input.bookingId,
       bookingItemId: item.id,
       staffId: input.staff.id,
-      occupiedFrom: input.startsAt,
-      occupiedUntil: input.occupiedUntil,
+      occupiedFrom: input.occupiedFrom,
+      occupiedUntil: input.allocationUntil,
       createdAt: input.now,
       updatedAt: input.now,
     },
@@ -87,7 +91,7 @@ export async function createBookingFoundation(
   const envelope = await tx.bookingEnvelope.create({
     data: {
       bookingId: input.bookingId,
-      envelopeFrom: input.startsAt,
+      envelopeFrom: input.occupiedFrom,
       envelopeUntil: input.occupiedUntil,
       gapMinutes: input.gapMinutes,
       snapshotStatus: "complete",
@@ -109,6 +113,8 @@ export async function updateBookingFoundationTime(
     bookingId: string;
     startsAt: Date;
     endsAt: Date;
+    occupiedFrom: Date;
+    allocationUntil: Date;
     occupiedUntil: Date;
     now: Date;
   },
@@ -124,14 +130,14 @@ export async function updateBookingFoundationTime(
   await tx.staffAllocation.updateMany({
     where: { bookingId: input.bookingId, releasedAt: null },
     data: {
-      occupiedFrom: input.startsAt,
-      occupiedUntil: input.occupiedUntil,
+      occupiedFrom: input.occupiedFrom,
+      occupiedUntil: input.allocationUntil,
     },
   });
   await tx.bookingEnvelope.updateMany({
     where: { bookingId: input.bookingId },
     data: {
-      envelopeFrom: input.startsAt,
+      envelopeFrom: input.occupiedFrom,
       envelopeUntil: input.occupiedUntil,
     },
   });

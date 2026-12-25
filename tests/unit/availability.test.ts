@@ -137,3 +137,97 @@ test("conversión de hora local a UTC y cambio de horario de verano", () => {
     "2026-10-25T02:00:00.000Z",
   ]);
 });
+
+
+test("márgenes Bpre/Bpost/G estrictos: nunca se recortan fuera de la ventana", () => {
+  const slots = calculateAvailability(
+    input({
+      service: {
+        id: "svc",
+        durationMinutes: 30,
+        bufferBeforeMinutes: 10,
+        bufferAfterMinutes: 10,
+      },
+      settings: { ...baseSettings, gapMinutes: 5, minLeadMinutes: 0 },
+    }),
+  );
+  // Ventana 09:00-13:00: 09:00 no cabe porque Bpre=10 saldría a las 08:50.
+  assert.equal(slots[0].startsAt.toISOString(), "2026-07-06T07:15:00.000Z");
+  assert.equal(slots[0].occupiedFrom.toISOString(), "2026-07-06T07:05:00.000Z");
+  assert.equal(slots[0].allocationUntil.toISOString(), "2026-07-06T07:55:00.000Z");
+  assert.equal(slots[0].occupiedUntil.toISOString(), "2026-07-06T08:00:00.000Z");
+  assert.equal(slots.at(-1)?.startsAt.toISOString(), "2026-07-06T10:15:00.000Z");
+  assert.equal(slots.at(-1)?.occupiedUntil.toISOString(), "2026-07-06T11:00:00.000Z");
+  assert.ok(slots.every((slot) => slot.occupiedUntil <= new Date("2026-07-06T11:00:00.000Z")));
+  assert.ok(slots.every((slot) => slot.occupiedFrom >= new Date("2026-07-06T07:00:00.000Z")));
+});
+
+test("valores efectivos por profesional: override de duración/buffers en el motor", () => {
+  const slots = calculateAvailability(
+    input({
+      staff: [
+        staff,
+        {
+          id: "s2",
+          serviceIds: new Set(["svc"]),
+          service: {
+            durationMinutes: 60,
+            bufferBeforeMinutes: 15,
+            bufferAfterMinutes: 0,
+          },
+        },
+      ],
+      settings: { ...baseSettings, minLeadMinutes: 0 },
+    }),
+  );
+  const s2 = slots.filter((slot) => slot.staffId === "s2");
+  assert.ok(s2.length > 0);
+  assert.equal(s2[0].occupiedUntil.getTime() - s2[0].startsAt.getTime(), 60 * 60_000);
+  assert.equal(s2[0].startsAt.getTime() - s2[0].occupiedFrom.getTime(), 15 * 60_000);
+  assert.ok(
+    slots.some(
+      (slot) =>
+        slot.staffId === "s1" &&
+        slot.startsAt.toISOString() === "2026-07-06T07:00:00.000Z",
+    ),
+  );
+});
+
+test("holds y allocations entran en la ocupación del motor", () => {
+  const slot = new Date("2026-07-06T08:00:00Z");
+  const byHold = calculateAvailability(
+    input({
+      holds: [
+        {
+          staffId: null,
+          startsAt: new Date("2026-07-06T08:00:00Z"),
+          endsAt: new Date("2026-07-06T08:45:00Z"),
+        },
+      ],
+    }),
+  );
+  assert.ok(!times(byHold).includes(slot.toISOString()));
+  const byAllocation = calculateAvailability(
+    input({
+      allocations: [
+        {
+          staffId: "s1",
+          startsAt: new Date("2026-07-06T07:45:00Z"),
+          endsAt: new Date("2026-07-06T08:30:00Z"),
+        },
+      ],
+    }),
+  );
+  assert.ok(!times(byAllocation).includes(slot.toISOString()));
+});
+
+test("DST primavera: hora inexistente se desplaza de forma compatible", () => {
+  assert.equal(
+    localTimeToInstant("2026-03-29", 2 * 60 + 30, "Europe/Madrid").toISOString(),
+    "2026-03-29T01:30:00.000Z",
+  );
+  assert.equal(
+    localTimeToInstant("2026-03-29", 3 * 60, "Europe/Madrid").toISOString(),
+    "2026-03-29T01:00:00.000Z",
+  );
+});

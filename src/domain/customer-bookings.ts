@@ -4,6 +4,7 @@ import type { BookingStatus } from "@prisma/client";
 import { enqueueBookingNotification } from "../lib/booking-notifications";
 import { prisma } from "../lib/prisma";
 import { dateInTimeZone, type Slot } from "./availability";
+import { resolveBookingPolicy } from "./booking-policy";
 import {
   applyBookingFoundationStatus,
   updateBookingFoundationTime,
@@ -13,6 +14,10 @@ import {
   availabilitySettingsFrom,
   calculateSlotsForStaff,
 } from "./bookings";
+import { isExclusionViolation } from "./db-errors";
+import { resolveStaffService } from "./effective-service";
+import { expireExpiredHolds } from "./holds";
+import { lockOccupancyScopes } from "./locks";
 
 export interface CustomerBookingPolicySettings {
   allowCancellation: boolean;
@@ -43,6 +48,33 @@ export function describeLeadMinutes(minutes: number): string {
 
 function activeBookingStatus(status: BookingStatus): boolean {
   return status === "pending" || status === "confirmed";
+}
+
+function basePolicy(settings: {
+  allowCancellation?: boolean | null;
+  allowRescheduling?: boolean | null;
+  cancellationMinutes?: number | null;
+  reschedulingMinutes?: number | null;
+} | null): CustomerBookingPolicySettings {
+  return {
+    allowCancellation: settings?.allowCancellation ?? false,
+    allowRescheduling: settings?.allowRescheduling ?? false,
+    cancellationMinutes: settings?.cancellationMinutes ?? 1440,
+    reschedulingMinutes: settings?.reschedulingMinutes ?? 1440,
+  };
+}
+
+function resolvedPolicy(
+  settings: Parameters<typeof basePolicy>[0],
+  resolved: Awaited<ReturnType<typeof resolveStaffService>>,
+): CustomerBookingPolicySettings {
+  return resolveBookingPolicy({
+    settings: basePolicy(settings),
+    overrides: [
+      resolved?.service.policyOverrides,
+      resolved?.staffService?.policyOverrides,
+    ],
+  });
 }
 
 export function getCustomerBookingActions(
@@ -86,10 +118,26 @@ export async function cancelCustomerBooking(input: {
   const reason = input.reason?.trim().slice(0, 1000) || "Cancelada por el cliente";
 
   const cancelled = await prisma.$transaction(async (tx) => {
+    const initial = await tx.booking.findUnique({
+      where: { id: input.bookingId },
+      select: { id: true, customerId: true, staffId: true, serviceId: true },
+    });
+    if (!initial || initial.customerId !== input.customerId) {
+      throw new BookingError("Reserva no encontrada.", "invalid");
+    }
+    await lockOccupancyScopes(tx, [{ type: "Staff", id: initial.staffId }]);
+    await expireExpiredHolds(tx, now);
     const rows = await tx.$queryRaw<
-      Array<{ id: string; customerId: string; status: string; startsAt: Date }>
+      Array<{
+        id: string;
+        customerId: string;
+        status: string;
+        startsAt: Date;
+        staffId: string;
+        serviceId: string;
+      }>
     >`
-      SELECT "id", "customerId", "status"::text AS "status", "startsAt"
+      SELECT "id", "customerId", "status"::text AS "status", "startsAt", "staffId", "serviceId"
       FROM "Booking"
       WHERE "id" = ${input.bookingId} AND "customerId" = ${input.customerId}
       FOR UPDATE
@@ -98,14 +146,14 @@ export async function cancelCustomerBooking(input: {
     if (!booking) throw new BookingError("Reserva no encontrada.", "invalid");
 
     const settings = await tx.businessSettings.findUnique({ where: { id: 1 } });
+    const resolved = await resolveStaffService(tx, {
+      staffId: booking.staffId,
+      serviceId: booking.serviceId,
+    });
+    const policy = resolvedPolicy(settings, resolved);
     const actions = getCustomerBookingActions(
       { status: booking.status as BookingStatus, startsAt: new Date(booking.startsAt) },
-      {
-        allowCancellation: settings?.allowCancellation ?? false,
-        allowRescheduling: settings?.allowRescheduling ?? false,
-        cancellationMinutes: settings?.cancellationMinutes ?? 1440,
-        reschedulingMinutes: settings?.reschedulingMinutes ?? 1440,
-      },
+      policy,
       now,
     );
     if (!actions.canCancel) {
@@ -163,6 +211,23 @@ async function rescheduleBookingCore(input: {
   let updated: { id: string; startsAt: Date; endsAt: Date };
   try {
     updated = await prisma.$transaction(async (tx) => {
+      const initial = await tx.booking.findUnique({
+        where: { id: input.bookingId },
+        select: {
+          id: true,
+          customerId: true,
+          staffId: true,
+          serviceId: true,
+          status: true,
+          startsAt: true,
+        },
+      });
+      if (!initial || (input.customerId && initial.customerId !== input.customerId)) {
+        throw new BookingError("Reserva no encontrada.", "invalid");
+      }
+      // Canonical lock order: scope (Staff) before Booking/Item/Allocation.
+      await lockOccupancyScopes(tx, [{ type: "Staff", id: initial.staffId }]);
+      await expireExpiredHolds(tx, now);
       const rows = await tx.$queryRaw<
         Array<{
           id: string;
@@ -179,29 +244,32 @@ async function rescheduleBookingCore(input: {
         FOR UPDATE
       `;
       const booking = rows[0];
-      if (!booking || (input.customerId && booking.customerId !== input.customerId)) {
-        throw new BookingError("Reserva no encontrada.", "invalid");
-      }
-
-      // Same lock order as createBooking: Staff row first when changing a slot.
-      const staffRows = await tx.$queryRaw<Array<{ id: string; active: boolean }>>`
-        SELECT "id", "active" FROM "Staff" WHERE "id" = ${booking.staffId} FOR UPDATE
-      `;
-      const staff = staffRows[0];
-      if (!staff || !staff.active) {
-        throw new BookingError("El profesional ya no está disponible.", "unavailable");
+      if (!booking) throw new BookingError("Reserva no encontrada.", "invalid");
+      if (
+        booking.customerId !== initial.customerId ||
+        booking.staffId !== initial.staffId ||
+        booking.serviceId !== initial.serviceId ||
+        booking.status !== initial.status ||
+        new Date(booking.startsAt).getTime() !== initial.startsAt.getTime()
+      ) {
+        throw new BookingError(
+          "La reserva cambió mientras se reprogramaba. Recarga e inténtalo de nuevo.",
+          "conflict",
+        );
       }
 
       const settings = await tx.businessSettings.findUnique({ where: { id: 1 } });
+      const resolved = await resolveStaffService(tx, {
+        staffId: booking.staffId,
+        serviceId: booking.serviceId,
+      });
+      if (!resolved || !resolved.staff || !resolved.staff.active || resolved.staff.archivedAt) {
+        throw new BookingError("El profesional ya no está disponible.", "unavailable");
+      }
       if (input.actor === "customer") {
         const actions = getCustomerBookingActions(
           { status: booking.status as BookingStatus, startsAt: new Date(booking.startsAt) },
-          {
-            allowCancellation: settings?.allowCancellation ?? false,
-            allowRescheduling: settings?.allowRescheduling ?? false,
-            cancellationMinutes: settings?.cancellationMinutes ?? 1440,
-            reschedulingMinutes: settings?.reschedulingMinutes ?? 1440,
-          },
+          resolvedPolicy(settings, resolved),
           now,
         );
         if (!actions.canReschedule) {
@@ -217,17 +285,16 @@ async function rescheduleBookingCore(input: {
         throw new BookingError("Elige un horario distinto al actual.", "invalid");
       }
 
-      const service = await tx.service.findUnique({ where: { id: booking.serviceId } });
-      if (!service) throw new BookingError("El servicio ya no está disponible.", "unavailable");
-
       const availabilitySettings = availabilitySettingsFrom(settings);
       const date = dateInTimeZone(input.startsAt, availabilitySettings.timezone);
       const slots = await calculateSlotsForStaff(tx, {
         date,
         service: {
-          id: service.id,
-          durationMinutes: service.durationMinutes,
-          bufferMinutes: service.bufferMinutes,
+          id: resolved.service.id,
+          durationMinutes: resolved.effective.durationMinutes,
+          bufferMinutes: resolved.effective.bufferAfterMinutes,
+          bufferBeforeMinutes: resolved.effective.bufferBeforeMinutes,
+          bufferAfterMinutes: resolved.effective.bufferAfterMinutes,
         },
         staffId: booking.staffId,
         settings: availabilitySettings,
@@ -247,6 +314,8 @@ async function rescheduleBookingCore(input: {
           startsAt: slot.startsAt,
           endsAt: slot.endsAt,
           occupiedUntil: slot.occupiedUntil,
+          bufferMinutes:
+            resolved.effective.bufferAfterMinutes + availabilitySettings.gapMinutes,
           version: { increment: 1 },
         },
         select: {
@@ -260,6 +329,8 @@ async function rescheduleBookingCore(input: {
         bookingId: booking.id,
         startsAt: result.startsAt,
         endsAt: result.endsAt,
+        occupiedFrom: slot.occupiedFrom,
+        allocationUntil: slot.allocationUntil,
         occupiedUntil: result.occupiedUntil,
         now,
       });
@@ -285,11 +356,7 @@ async function rescheduleBookingCore(input: {
     });
   } catch (error) {
     if (error instanceof BookingError) throw error;
-    if (
-      error instanceof Error &&
-      (error.message.includes("Booking_staff_no_overlap") ||
-        error.message.includes("StaffAllocation_staff_no_overlap"))
-    ) {
+    if (isExclusionViolation(error)) {
       throw new BookingError("La franja acaba de ocuparse. Elige otra hora.", "conflict");
     }
     throw error;
@@ -338,23 +405,25 @@ export async function getRescheduleSlots(input: {
   const now = input.now ?? new Date();
   const booking = await prisma.booking.findFirst({
     where: { id: input.bookingId, customerId: input.customerId },
-    include: {
-      service: {
-        select: { id: true, durationMinutes: true, bufferMinutes: true },
-      },
-      staff: { select: { id: true, active: true } },
+    select: {
+      id: true,
+      staffId: true,
+      serviceId: true,
+      status: true,
+      startsAt: true,
+      staff: { select: { id: true, active: true, archivedAt: true } },
     },
   });
-  if (!booking || !booking.staff.active) return [];
+  if (!booking || !booking.staff.active || booking.staff.archivedAt) return [];
   const settings = await prisma.businessSettings.findUnique({ where: { id: 1 } });
+  const resolved = await resolveStaffService(prisma, {
+    staffId: booking.staffId,
+    serviceId: booking.serviceId,
+  });
+  if (!resolved || !resolved.effective.enabled) return [];
   const actions = getCustomerBookingActions(
-    booking,
-    {
-      allowCancellation: settings?.allowCancellation ?? false,
-      allowRescheduling: settings?.allowRescheduling ?? false,
-      cancellationMinutes: settings?.cancellationMinutes ?? 1440,
-      reschedulingMinutes: settings?.reschedulingMinutes ?? 1440,
-    },
+    { status: booking.status, startsAt: booking.startsAt },
+    resolvedPolicy(settings, resolved),
     now,
   );
   if (!actions.canReschedule) return [];
@@ -362,7 +431,13 @@ export async function getRescheduleSlots(input: {
   return prisma.$transaction((tx) =>
     calculateSlotsForStaff(tx, {
       date: input.date,
-      service: booking.service,
+      service: {
+        id: resolved.service.id,
+        durationMinutes: resolved.effective.durationMinutes,
+        bufferMinutes: resolved.effective.bufferAfterMinutes,
+        bufferBeforeMinutes: resolved.effective.bufferBeforeMinutes,
+        bufferAfterMinutes: resolved.effective.bufferAfterMinutes,
+      },
       staffId: booking.staffId,
       settings: availabilitySettingsFrom(settings),
       now,
