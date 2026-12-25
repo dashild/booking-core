@@ -29,6 +29,7 @@ model User {
   customerAccountLinks          CustomerAccountLink[]
   customerIdentityVerifications CustomerIdentityVerification[]
   permissionExceptions          UserPermission[]
+  createdBookings               Booking[] @relation("BookingCreatedBy")
 }
 
 model Role {
@@ -86,6 +87,7 @@ model Service {
   updatedAt       DateTime @updatedAt @db.Timestamptz(3)
   staff           Staff[]
   bookings        Booking[]
+  bookingItems    BookingItem[]
 
   @@index([active, displayOrder])
 }
@@ -108,6 +110,7 @@ model Customer {
   bookings      Booking[]
   contacts      CustomerContact[]
   blockEvents   CustomerBlockEvent[]
+  holds         Hold[]
   identityStatus CustomerIdentityStatus @default(legacy_unverified)
   mergedIntoId  String?
   mergedInto    Customer? @relation("CustomerMergeTombstone", fields: [mergedIntoId], references: [id], onDelete: Restrict)
@@ -293,6 +296,9 @@ model Staff {
   absences         StaffAbsence[]
   blocks           ManualBlock[]
   bookings         Booking[]
+  bookingItems     BookingItem[]
+  allocations      StaffAllocation[]
+  holds            Hold[]
   createdAt        DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
 
@@ -457,12 +463,29 @@ model Booking {
   accessTokens       BookingAccessToken[]
   guestVerifications GuestVerification[]
   identityVerifications CustomerIdentityVerification[]
+  commercialStatus   BookingCommercialStatus?
+  fulfillmentStatus  BookingFulfillmentStatus?
+  snapshotStatus     SnapshotCompleteness @default(legacy_incomplete)
+  currency           String?
+  version            Int @default(1)
+  idempotencyKey     String? @unique
+  createdByUserId    String?
+  createdByUser      User? @relation("BookingCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  items              BookingItem[]
+  allocations        StaffAllocation[]
+  envelope           BookingEnvelope?
+  gaps               BookingGap[]
+  holds              Hold[]
+  auditEvents        AuditEvent[]
 
   @@index([staffId, startsAt])
   @@index([customerId, startsAt])
   @@index([serviceId, startsAt])
   @@index([status, startsAt])
   @@index([startsAt])
+  @@index([commercialStatus, startsAt])
+  @@index([fulfillmentStatus])
+  @@index([createdByUserId])
 }
 
 enum BookingEventType {
@@ -593,6 +616,194 @@ model MediaAsset {
   size      Int
   data      Bytes
   createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+enum BookingCommercialStatus {
+  pending
+  confirmed
+  cancelled
+  expired
+}
+
+enum BookingFulfillmentStatus {
+  scheduled
+  in_progress
+  completed
+  no_show
+  interrupted
+  cancelled
+}
+
+enum SnapshotCompleteness {
+  complete
+  legacy_incomplete
+}
+
+enum HoldKind {
+  general
+  verification
+  approval
+  waitlist_offer
+}
+
+enum HoldStatus {
+  active
+  released
+  expired
+  converted
+}
+
+enum AuditActorType {
+  customer
+  admin
+  staff
+  system
+}
+
+model BookingItem {
+  id                   String                   @id @default(cuid())
+  bookingId            String
+  booking              Booking                  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  serviceId            String
+  service              Service                  @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  staffId              String?
+  staff                Staff?                   @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  order                Int                      @default(1)
+  startsAt             DateTime                 @db.Timestamptz(3)
+  endsAt               DateTime                 @db.Timestamptz(3)
+  originalStartsAt     DateTime?                @db.Timestamptz(3)
+  originalEndsAt       DateTime?                @db.Timestamptz(3)
+  actualStartedAt      DateTime?                @db.Timestamptz(3)
+  actualEndedAt        DateTime?                @db.Timestamptz(3)
+  durationMinutes      Int
+  bufferBeforeMinutes  Int                      @default(0)
+  bufferAfterMinutes   Int                      @default(0)
+  gapMinutes           Int                      @default(0)
+  priceCents           Int
+  currency             String?
+  serviceNameSnapshot  String?
+  staffNameSnapshot    String?
+  policySnapshot       Json?
+  snapshotStatus       SnapshotCompleteness     @default(legacy_incomplete)
+  fulfillment          BookingFulfillmentStatus @default(scheduled)
+  cancelledAt          DateTime?                @db.Timestamptz(3)
+  cancellationReason   String?
+  version              Int                      @default(1)
+  createdAt            DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime                 @updatedAt @db.Timestamptz(3)
+  allocations          StaffAllocation[]
+
+  @@unique([bookingId, order])
+  @@index([staffId, startsAt])
+  @@index([serviceId, startsAt])
+  @@index([fulfillment])
+}
+
+model StaffAllocation {
+  id            String       @id @default(cuid())
+  bookingId     String
+  booking       Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  bookingItemId String?
+  bookingItem   BookingItem? @relation(fields: [bookingItemId], references: [id], onDelete: Cascade)
+  staffId       String
+  staff         Staff        @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  occupiedFrom  DateTime     @db.Timestamptz(3)
+  occupiedUntil DateTime     @db.Timestamptz(3)
+  releasedAt    DateTime?    @db.Timestamptz(3)
+  releaseReason String?
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@index([staffId, occupiedFrom, occupiedUntil])
+  @@index([bookingId])
+  @@index([bookingItemId])
+}
+
+model BookingEnvelope {
+  id             String              @id @default(cuid())
+  bookingId      String              @unique
+  booking        Booking             @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  envelopeFrom   DateTime            @db.Timestamptz(3)
+  envelopeUntil  DateTime            @db.Timestamptz(3)
+  gapMinutes     Int                 @default(0)
+  snapshotStatus SnapshotCompleteness @default(legacy_incomplete)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+
+  @@index([envelopeFrom, envelopeUntil])
+}
+
+model BookingGap {
+  id         String    @id @default(cuid())
+  bookingId  String
+  booking    Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  startsAt   DateTime  @db.Timestamptz(3)
+  endsAt     DateTime  @db.Timestamptz(3)
+  releasedAt DateTime? @db.Timestamptz(3)
+  reason     String?
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([bookingId, startsAt])
+}
+
+model Hold {
+  id          String     @id @default(cuid())
+  bookingId   String?
+  booking     Booking?   @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  customerId  String?
+  customer    Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  staffId     String?
+  staff       Staff?     @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  kind        HoldKind   @default(general)
+  startsAt    DateTime   @db.Timestamptz(3)
+  endsAt      DateTime   @db.Timestamptz(3)
+  expiresAt   DateTime   @db.Timestamptz(3)
+  status      HoldStatus @default(active)
+  releasedAt  DateTime?  @db.Timestamptz(3)
+  convertedAt DateTime?  @db.Timestamptz(3)
+  reason      String?
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+
+  @@index([status, expiresAt])
+  @@index([staffId, startsAt, endsAt])
+  @@index([bookingId])
+}
+
+model IdempotencyRecord {
+  id          String    @id @default(cuid())
+  scope       String
+  key         String
+  actorKey    String?
+  requestHash String
+  resultJson  Json?
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime? @db.Timestamptz(3)
+
+  @@unique([scope, key])
+  @@index([expiresAt])
+}
+
+model AuditEvent {
+  id           String         @id @default(cuid())
+  eventType    String
+  entityType   String
+  entityId     String
+  bookingId    String?
+  booking      Booking?       @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  actorType    AuditActorType @default(system)
+  actorUserId  String?
+  actorStaffId String?
+  requestId    String?
+  reason       String?
+  oldValues    Json?
+  newValues    Json?
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([bookingId, createdAt])
+  @@index([eventType, createdAt])
 }
 
 model Session {

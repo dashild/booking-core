@@ -1,0 +1,171 @@
+import type {
+  BookingCommercialStatus,
+  BookingFulfillmentStatus,
+  BookingStatus,
+  Prisma,
+} from "@prisma/client";
+
+export function bookingStatusesFor(status: BookingStatus): {
+  commercialStatus: BookingCommercialStatus;
+  fulfillmentStatus: BookingFulfillmentStatus;
+} {
+  switch (status) {
+    case "pending":
+      return { commercialStatus: "pending", fulfillmentStatus: "scheduled" };
+    case "confirmed":
+      return { commercialStatus: "confirmed", fulfillmentStatus: "scheduled" };
+    case "in_progress":
+      return { commercialStatus: "confirmed", fulfillmentStatus: "in_progress" };
+    case "completed":
+      return { commercialStatus: "confirmed", fulfillmentStatus: "completed" };
+    case "no_show":
+      return { commercialStatus: "confirmed", fulfillmentStatus: "no_show" };
+    case "cancelled":
+      return { commercialStatus: "cancelled", fulfillmentStatus: "cancelled" };
+  }
+}
+
+export async function createBookingFoundation(
+  tx: Prisma.TransactionClient,
+  input: {
+    bookingId: string;
+    service: {
+      id: string;
+      name: string;
+      durationMinutes: number;
+      bufferMinutes: number;
+      priceCents: number;
+    };
+    staff: { id: string; firstName: string; lastName: string };
+    startsAt: Date;
+    endsAt: Date;
+    occupiedUntil: Date;
+    gapMinutes: number;
+    currency: string;
+    status: BookingStatus;
+    now: Date;
+  },
+): Promise<{ itemId: string; allocationId: string; envelopeId: string }> {
+  const { fulfillmentStatus } = bookingStatusesFor(input.status);
+  const item = await tx.bookingItem.create({
+    data: {
+      bookingId: input.bookingId,
+      serviceId: input.service.id,
+      staffId: input.staff.id,
+      order: 1,
+      startsAt: input.startsAt,
+      endsAt: input.endsAt,
+      originalStartsAt: input.startsAt,
+      originalEndsAt: input.endsAt,
+      durationMinutes: input.service.durationMinutes,
+      bufferBeforeMinutes: 0,
+      bufferAfterMinutes: input.service.bufferMinutes,
+      gapMinutes: input.gapMinutes,
+      priceCents: input.service.priceCents,
+      currency: input.currency,
+      serviceNameSnapshot: input.service.name,
+      staffNameSnapshot: `${input.staff.firstName} ${input.staff.lastName}`.trim(),
+      snapshotStatus: "complete",
+      fulfillment: fulfillmentStatus,
+      createdAt: input.now,
+      updatedAt: input.now,
+    },
+    select: { id: true },
+  });
+  const allocation = await tx.staffAllocation.create({
+    data: {
+      bookingId: input.bookingId,
+      bookingItemId: item.id,
+      staffId: input.staff.id,
+      occupiedFrom: input.startsAt,
+      occupiedUntil: input.occupiedUntil,
+      createdAt: input.now,
+      updatedAt: input.now,
+    },
+    select: { id: true },
+  });
+  const envelope = await tx.bookingEnvelope.create({
+    data: {
+      bookingId: input.bookingId,
+      envelopeFrom: input.startsAt,
+      envelopeUntil: input.occupiedUntil,
+      gapMinutes: input.gapMinutes,
+      snapshotStatus: "complete",
+      createdAt: input.now,
+      updatedAt: input.now,
+    },
+    select: { id: true },
+  });
+  return {
+    itemId: item.id,
+    allocationId: allocation.id,
+    envelopeId: envelope.id,
+  };
+}
+
+export async function updateBookingFoundationTime(
+  tx: Prisma.TransactionClient,
+  input: {
+    bookingId: string;
+    startsAt: Date;
+    endsAt: Date;
+    occupiedUntil: Date;
+    now: Date;
+  },
+): Promise<void> {
+  await tx.bookingItem.updateMany({
+    where: { bookingId: input.bookingId, order: 1 },
+    data: {
+      startsAt: input.startsAt,
+      endsAt: input.endsAt,
+      version: { increment: 1 },
+    },
+  });
+  await tx.staffAllocation.updateMany({
+    where: { bookingId: input.bookingId, releasedAt: null },
+    data: {
+      occupiedFrom: input.startsAt,
+      occupiedUntil: input.occupiedUntil,
+    },
+  });
+  await tx.bookingEnvelope.updateMany({
+    where: { bookingId: input.bookingId },
+    data: {
+      envelopeFrom: input.startsAt,
+      envelopeUntil: input.occupiedUntil,
+    },
+  });
+}
+
+export async function applyBookingFoundationStatus(
+  tx: Prisma.TransactionClient,
+  input: {
+    bookingId: string;
+    status: BookingStatus;
+    now: Date;
+    reason?: string | null;
+  },
+): Promise<void> {
+  const { fulfillmentStatus } = bookingStatusesFor(input.status);
+  await tx.bookingItem.updateMany({
+    where: { bookingId: input.bookingId },
+    data: {
+      fulfillment: fulfillmentStatus,
+      ...(input.status === "cancelled"
+        ? {
+            cancelledAt: input.now,
+            cancellationReason: input.reason?.trim().slice(0, 1000) || null,
+          }
+        : {}),
+    },
+  });
+  if (input.status === "cancelled") {
+    await tx.staffAllocation.updateMany({
+      where: { bookingId: input.bookingId, releasedAt: null },
+      data: {
+        releasedAt: input.now,
+        releaseReason: input.reason?.trim().slice(0, 500) || "cancelled",
+      },
+    });
+  }
+}

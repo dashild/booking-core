@@ -13,6 +13,7 @@ import type {
 
 import { prisma } from "../lib/prisma";
 import { enqueueBookingNotification } from "../lib/booking-notifications";
+import { applyBookingFoundationStatus } from "./booking-foundation";
 import { BookingError } from "./bookings";
 
 export const BOOKING_ACCESS_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000;
@@ -451,6 +452,12 @@ export async function cancelGuestBooking(input: {
         reason,
         createdAt: now,
       },
+    });
+    await applyBookingFoundationStatus(tx, {
+      bookingId: booking.id,
+      status: "cancelled",
+      now,
+      reason,
     });
     await enqueueBookingNotification(tx, booking.id, "booking_cancelled", {
       reason,

@@ -1,6 +1,6 @@
 # ADR-002 — Autorización, identidad, RBAC, auditoría y privacidad
 
-**Estado:** aprobado conceptualmente; detalles técnicos/legales pendientes de validación.  
+**Estado:** aprobado técnicamente por Jaime/BookingCore (2026-12-25); implementado el núcleo P0 (RBAC, identidad, tokens, outbox, guardas). Pendiente validación legal de textos/retención/DPA y firma de Daljomar/legal.  
 **Prioridad:** P0 diseño. **Responsable:** Jaime/BookingCore + Daljomar (decisiones de negocio) + revisión legal.  
 **Referencias:** rondas 1–5.1, 8, actas; `docs/security.md`, `docs/authentication.md`, `TODO.md` (`BC-SEC-*`, `BC-RBAC-01`, `BC-AUD-01`, `BC-CLIENTS-01`, `BC-PRIV-01`, `BC-AUTH-01`).
 
@@ -55,14 +55,23 @@ El modelo actual mezcla `User.role` con `Staff.panelRole`, usa políticas Dashil
 - Migración de `Customer.phone` a `CustomerContact`, `User.role` único, datos legacy marcados; no auto-vincular historial legacy; backfill de roles/permisos/owner.
 - Tests: matrices RBAC/IDOR/campos/roles custom/excepciones; token/OTP/rate limit/proxy; claim/merge dual/identidades/teléfonos compartidos; verificación≠aprobación/holds; MFA/step-up/sesiones; auditoría/redacción/anonimización/restore; export/import; bypass CRUD/relations; ci.
 
+## Decisiones técnicas cerradas e implementadas (2026-12-25)
+
+- **RBAC:** `User.role` (texto con FK a `Role.key`) es la fuente única; `Staff.panelRole` es solo espejo. `Role`/`RolePermission`/`UserPermission` con catálogo de 40 permisos, roles integrados seed y personalizados, excepciones `allow`/`deny` (precedencia deny > allow > rol > `allowStaffOtherAgendas`), evaluador puro `src/domain/rbac.ts` compartido por dominio y adaptador Dashild. Permisos de campo/contacto/notas aplicados en hooks/recursos; UI de gestión de roles/excepciones pendiente con `BC-AUTH-01`.
+- **Identidad y contactos:** `CustomerContact` normalizado sin unicidad global, `CustomerIdentityVerification`, `CustomerAccountLink`, `CustomerMerge`/`mergedIntoId`; registro crea ficha propia; claim por OTP/booking verificado con revisión en ambigüedad; vínculo manual con evidencia verificada; merge con locks/idempotencia y doble confirmación OTP para dos cuentas; `BookingAccessToken`/`GuestVerification` con hash, TTL, intentos atómicos y revocación.
+- **Red/abuso:** `getClientIp` con `TRUST_PROXY`/redes confiables, rate limit compartido PostgreSQL (Better Auth y formularios), OTP con límite atómico, `SCHEDULER_MODE`/`SCHEDULER_SECRET` con endpoint externo autenticado e idempotencia.
+- **Outbox e integridad de escrituras:** `NotificationMessage` transaccional con claim `SKIP LOCKED`, lease, backoff, DLQ/alerta, supersesión/versión, tokens fuera del outbox y semántica at-least-once; guardas `write-guards` fail-closed para CRUD/CSV/relaciones Dashild sobre modelos críticos y allowlists de campos/relaciones; hooks/casos de uso autorizan por el mismo RBAC.
+- **Auditoría base:** `AuditEvent` (eventType/entityType/entityId/bookingId/actor/tipo/IDs/reason/old-new/timestamp) creada en `BC-FND-01`; inmutabilidad append-only, redacción con tombstone/hash y vistas completas se implementan en `BC-AUD-01`; `BookingEvent` legacy se mantiene.
+- **Privacidad/derechos:** pendientes `BC-PRIV-01` (export/rectificación/PrivacyRequest/anonimización/retención/consentimientos versionados), dependiente de `BC-AUD-01`/`BC-CLIENTS-01`.
+
 ## Decisiones técnicas pendientes de validar
 
-- Mecanismo concreto MFA (plugin Better Auth TOTP/passkeys/WebAuthn, recuperación/almacenamiento), política de step-up y sesiones (TTL/límite) y almacén compartido de rate limit (PostgreSQL vs Redis).
-- Modelo exacto de roles personalizados/excepciones y migración de enum `User.role`/`Staff.panelRole`; granularidad de permisos de campo/custom fields.
-- Formato de auditoría (JSON diff vs tablas de revisión), hash chain/crypto-shredding si se requiere, permisos DB para inmutabilidad y proceso de redacción/restore.
-- Algoritmo/evidencia de claim legacy y plazos/disputas; política legal de retención/anonimización/plazos por jurisdicción.
+- Mecanismo concreto MFA (plugin Better Auth TOTP/passkeys/WebAuthn, recuperación/almacenamiento), política de step-up y sesiones (TTL/límite) (`BC-AUTH-01`).
+- Formato definitivo de auditoría append-only (triggers/permisos/hash chain/crypto-shredding), redacción y reaplicación tras restore (`BC-AUD-01`).
+- Algoritmo/evidencia de claim legacy en casos límite y plazos/disputas; política legal de retención/anonimización/plazos por jurisdicción.
 - Política de MFA obligatoria por negocio y acceso a historial de terceros/beneficiarios; consentimiento de menores.
 - Alcance exacto de exportación de notas internas/documentos y uso de proveedores externos.
+- Encargo de UI de gestión de roles/excepciones y sesiones/MFA (`BC-AUTH-01`).
 
 ## Consecuencias y criterios de aceptación
 
@@ -71,4 +80,4 @@ El modelo actual mezcla `User.role` con `Staff.panelRole`, usa políticas Dashil
 
 ## Estado de implementación
 
-Parcial: auth Better Auth, vinculación básica, roles enum, `Customer.active`, eventos 4 tipos y rate limit PG de formularios existen en `docs/authentication.md`/`docs/quality.md`; el resto está pendiente. Los P0 actuales se mitigan en H1 sin esperar refactor.
+Núcleo P0 implementado en H1: auth Better Auth, RBAC canónico, contactos compartidos, identidad/claim/merge, tokens/OTP/rate limit/proxy, outbox transaccional, guardas de escritura Dashild, `AuditEvent` base y `Booking`/`BookingItem`/`StaffAllocation` fundacionales. Pendientes de H2/H4: MFA/step-up/sesiones (`BC-AUTH-01`), auditoría append-only/redactable (`BC-AUD-01`), privacidad/derechos/retención (`BC-PRIV-01`), UI de roles/excepciones y validación legal/firma.

@@ -6,6 +6,7 @@ import type { BookingStatus, PrismaClient } from "@prisma/client";
 
 import { localTimeToInstant } from "../../domain/availability";
 import { canTransitionBooking } from "../../domain/booking-status";
+import { applyBookingFoundationStatus } from "../../domain/booking-foundation";
 import { BookingError } from "../../domain/bookings";
 import { rescheduleBookingAsAdmin } from "../../domain/customer-bookings";
 import { parseTimeInput } from "../../domain/settings";
@@ -52,6 +53,12 @@ function handlerFor(actionName: string): ActionHandler<CurrentUser> {
             ? { cancelledAt: now, cancellationReason }
             : {}),
         },
+      });
+      await applyBookingFoundationStatus(tx, {
+        bookingId: booking.id,
+        status: target,
+        now,
+        reason: target === "cancelled" ? cancellationReason : undefined,
       });
       if (target === "confirmed" || target === "cancelled") {
         await tx.bookingEvent.create({

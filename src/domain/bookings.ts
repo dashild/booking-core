@@ -5,6 +5,10 @@ import type { BookingSource, Prisma, PrismaClient } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
 import { enqueueBookingNotification } from "../lib/booking-notifications";
+import {
+  bookingStatusesFor,
+  createBookingFoundation,
+} from "./booking-foundation";
 import { isCustomerOnlineBlocked } from "./customer-contacts";
 import {
   calculateAvailability,
@@ -223,6 +227,21 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
         throw new BookingError("La franja seleccionada ya no está disponible.", "unavailable");
       }
 
+      const bookingStatus = input.guestVerificationRequired
+        ? ("pending" as const)
+        : settings?.autoConfirm
+          ? ("confirmed" as const)
+          : ("pending" as const);
+      const statuses = bookingStatusesFor(bookingStatus);
+      const currency = settings?.currency ?? "EUR";
+      const actorUserId = input.actor?.userId
+        ? (
+            await tx.user.findUnique({
+              where: { id: input.actor.userId },
+              select: { id: true },
+            })
+          )?.id ?? null
+        : null;
       const created = await tx.booking.create({
         data: {
           reference: `BK-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`,
@@ -235,16 +254,40 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
           durationMinutes: service.durationMinutes,
           priceCents: service.priceCents,
           bufferMinutes: service.bufferMinutes + availabilitySettings.gapMinutes,
-          status: input.guestVerificationRequired
-            ? "pending"
-            : settings?.autoConfirm
-              ? "confirmed"
-              : "pending",
+          status: bookingStatus,
+          commercialStatus: statuses.commercialStatus,
+          fulfillmentStatus: statuses.fulfillmentStatus,
+          snapshotStatus: "complete",
+          currency,
+          version: 1,
           guestVerificationRequired: input.guestVerificationRequired ?? false,
           source: input.source as BookingSource,
           customerNotes: input.customerNotes,
           internalNotes: input.internalNotes,
+          createdByUserId: actorUserId,
         },
+      });
+      await createBookingFoundation(tx, {
+        bookingId: created.id,
+        service: {
+          id: service.id,
+          name: service.name,
+          durationMinutes: service.durationMinutes,
+          bufferMinutes: service.bufferMinutes,
+          priceCents: service.priceCents,
+        },
+        staff: {
+          id: staff.id,
+          firstName: staff.firstName,
+          lastName: staff.lastName,
+        },
+        startsAt: slot.startsAt,
+        endsAt: slot.endsAt,
+        occupiedUntil: slot.occupiedUntil,
+        gapMinutes: availabilitySettings.gapMinutes,
+        currency,
+        status: bookingStatus,
+        now,
       });
       await tx.bookingEvent.create({
         data: {
@@ -263,7 +306,11 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
     });
   } catch (error) {
     if (error instanceof BookingError) throw error;
-    if (error instanceof Error && error.message.includes("Booking_staff_no_overlap")) {
+    if (
+      error instanceof Error &&
+      (error.message.includes("Booking_staff_no_overlap") ||
+        error.message.includes("StaffAllocation_staff_no_overlap"))
+    ) {
       throw new BookingError("La franja acaba de ocuparse. Elige otra hora.", "conflict");
     }
     throw error;

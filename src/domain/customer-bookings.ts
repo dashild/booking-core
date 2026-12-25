@@ -5,6 +5,10 @@ import { enqueueBookingNotification } from "../lib/booking-notifications";
 import { prisma } from "../lib/prisma";
 import { dateInTimeZone, type Slot } from "./availability";
 import {
+  applyBookingFoundationStatus,
+  updateBookingFoundationTime,
+} from "./booking-foundation";
+import {
   BookingError,
   availabilitySettingsFrom,
   calculateSlotsForStaff,
@@ -127,6 +131,12 @@ export async function cancelCustomerBooking(input: {
         createdAt: now,
       },
     });
+    await applyBookingFoundationStatus(tx, {
+      bookingId: booking.id,
+      status: "cancelled",
+      now,
+      reason,
+    });
     await enqueueBookingNotification(tx, booking.id, "booking_cancelled", {
       reason,
       now,
@@ -237,8 +247,21 @@ async function rescheduleBookingCore(input: {
           startsAt: slot.startsAt,
           endsAt: slot.endsAt,
           occupiedUntil: slot.occupiedUntil,
+          version: { increment: 1 },
         },
-        select: { id: true, startsAt: true, endsAt: true },
+        select: {
+          id: true,
+          startsAt: true,
+          endsAt: true,
+          occupiedUntil: true,
+        },
+      });
+      await updateBookingFoundationTime(tx, {
+        bookingId: booking.id,
+        startsAt: result.startsAt,
+        endsAt: result.endsAt,
+        occupiedUntil: result.occupiedUntil,
+        now,
       });
       await tx.bookingEvent.create({
         data: {
@@ -262,7 +285,11 @@ async function rescheduleBookingCore(input: {
     });
   } catch (error) {
     if (error instanceof BookingError) throw error;
-    if (error instanceof Error && error.message.includes("Booking_staff_no_overlap")) {
+    if (
+      error instanceof Error &&
+      (error.message.includes("Booking_staff_no_overlap") ||
+        error.message.includes("StaffAllocation_staff_no_overlap"))
+    ) {
       throw new BookingError("La franja acaba de ocuparse. Elige otra hora.", "conflict");
     }
     throw error;

@@ -1,6 +1,6 @@
 # ADR-001 — Ocupaciones, recursos, capacidad, horarios, estados, snapshots, márgenes y concurrencia
 
-**Estado:** aprobado conceptualmente; detalles técnicos pendientes de validación durante la implementación.  
+**Estado:** aprobado y firmado por Jaime/BookingCore (2026-12-25); esquema base de `BC-FND-01` implementado y migrado. Las decisiones de motor de H3 se resolverán en sus tareas sin alterar este contrato.  
 **Prioridad:** P0 diseño. **Responsable:** Jaime/BookingCore.  
 **Referencias:** rondas 1–4.1, 5.1, 6, actas de cierre; `docs/booking-engine.md`, `docs/database.md`, `docs/quality.md`, `TODO.md` (BC-FND-01/03/04, BC-LIFECYCLE-01, BC-AVL-01, BC-BOOK-01, BC-PARTIAL-01, BC-RES-01, BC-GRP-01, BC-REC-01, BC-WL-01, BC-ICS-01).
 
@@ -77,14 +77,24 @@ El modelo actual es `Booking` 1:1 con un servicio/profesional, disponibilidad se
 - `GroupSession`: capacityMax 1–500 (recomendado ≤200), seats/enrollment ≤capacityMax, máx. plazas por cliente configurable (p. ej. 10, tope 50); waitlist máx. 10 activas/cliente/servicio, barrido por lotes 100.
 - `slotMinutes` 5/10/15/30; transacciones por debajo de límites; errores de límite validados en servidor.
 
+## Decisiones técnicas cerradas para el esquema base (2026-12-25)
+
+- **Estado separado en `Booking`:** `commercialStatus` (`pending|confirmed|cancelled|expired`) y `fulfillmentStatus` (`scheduled|in_progress|completed|no_show|interrupted|cancelled`) conviven con el `status` legacy durante la fase expand. Un trigger sincroniza los estados nuevos desde `status` mientras dure la compatibilidad; `Booking.status` se contrata cuando `BC-FND-03` use las nuevas columnas como fuente. `BookingItem.fulfillment` replica el fulfillment del item.
+- **Snapshots:** `Booking.snapshotStatus` y `BookingItem.snapshotStatus` (`complete|legacy_incomplete`), `version`, `currency` nullable, snapshots por item (`serviceNameSnapshot`, `staffNameSnapshot`, `priceCents`, `durationMinutes`, `bufferBeforeMinutes`, `bufferAfterMinutes`, `gapMinutes`, `policySnapshot`); `Booking.version` se incrementa en reprogramaciones.
+- **Ocupación:** `StaffAllocation` es tabla separada con FK reales a `Booking`, `BookingItem` y `Staff`, rango `[occupiedFrom, occupiedUntil)`, `releasedAt`/`releaseReason` y exclusión GiST parcial `StaffAllocation_staff_no_overlap` para allocation activa (`releasedAt IS NULL`). `ResourceExclusiveAllocation`, `ResourceSharedUsage`, `SessionAllocation` serán tablas separadas equivalentes cuando se creen `Resource`/`GroupSession` en sus tareas; nunca una tabla polimórfica. `Hold` es tabla propia (`kind`, `startsAt`, `endsAt`, `expiresAt`, `status`, `releasedAt`, `convertedAt`) con FK a booking/customer/staff y CHECK de rango.
+- **Envelope/gaps:** `BookingEnvelope` 1:1 con booking (`envelopeFrom`, `envelopeUntil`, `gapMinutes`, `snapshotStatus`); `BookingGap` con FK a booking y rango `[startsAt, endsAt)` para huecos internos gestionados explícitamente. La fórmula de liberación de huecos y el intercalado de reservas independientes se resolverán en `BC-PARTIAL-01` respetando que solo se libera un hueco compatible con todas las ocupaciones/reglas y sin gap suelto indefinido.
+- **Idempotencia y auditoría base:** `IdempotencyRecord` (`scope`, `key` único, `actorKey`, `requestHash`, `resultJson`, `expiresAt`) y `AuditEvent` (`eventType`, `entityType`, `entityId`, `bookingId`, actor/tipo/IDs, `requestId`, `reason`, `oldValues/newValues`, `createdAt`). La inmutabilidad append-only, redacción y vistas completas se implementan en `BC-AUD-01`; `AuditEvent` es la base sin cascadas destructivas (`bookingId` SET NULL).
+- **Migración legacy honesta:** reservas existentes → `BookingItem` con `snapshotStatus=legacy_incomplete`, `priceCents`/`durationMinutes`/`bufferBefore=0`/`bufferAfter=bufferMinutes`/`gapMinutes=0` de hechos existentes, `currency`/`serviceNameSnapshot`/`staffNameSnapshot`/`policySnapshot`/instantes reales `null`; `BookingEnvelope` con el rango `startsAt..occupiedUntil` y `gapMinutes=0`; `StaffAllocation` con `occupiedFrom=startsAt`, `occupiedUntil=occupiedUntil` y `releasedAt` para canceladas. No se copian nombres actuales como históricos. La fase contract eliminará columnas legacy cuando el motor use items/allocations.
+- **Límites iniciales acordados:** 20 items/reserva, 5 requisitos/item (10 totales), 10 recursos/reserva, 50 recursos/grupo, ~1.000 combinaciones; recurrencia 60 ocurrencias/1 año; `GroupSession` capacityMax 1–500, plazas ≤ capacityMax, máx. plazas/cliente configurable 10 (tope 50), waitlist 10 activas/cliente/servicio; `slotMinutes` 5/10/15/30. Se validan en servidor en las tareas que los consumen.
+- **Schedules** seguirán tablas separadas (`ScheduleRule`, `ScheduleSeason`, `ScheduleException`, `Block`, `StaffAbsence`) con ámbito y precedencia; `StaffAbsence` ya existe como base y se ampliará en `BC-AVL-01`.
+
 ## Decisiones técnicas pendientes de validar (no cerradas como esquema)
 
-- Fórmula exacta de interacción `G`/envolvente cuando se libere hueco interno (`splitBooking`) y política de intercalado de reservas independientes en span de otra (recomendación: solo mediante split explícito).
-- Elección de tablas separadas vs columnas nullable+CHECK para `ScheduleRule/Exception/Block`; allocations siempre tablas separadas; nombres finales/estructura de segmentos para futuras tramos de procesamiento.
-- Límites definitivos y umbrales de rendimiento; forma de auditoría append-only (permisos/triggers/cadena hash) y crypto-shredding futuro.
-- Política exacta de conversión legacy de `bufferMinutes`/`occupiedUntil` y de reservas legadas en agenda; confirmar migración de estados legados y fallback de política.
-- Semántica de corrección de estados finales (matriz exacta) y tratamiento de precios/interrumpidos sin pagos.
-- Estrategia de expansión de role/staff y convivencia con Dashild metadata.
+- Fórmula exacta de interacción `G`/envolvente al liberar hueco interno (`splitBooking`) y política de intercalado de reservas independientes (se resolverá en `BC-PARTIAL-01`: solo split explícito).
+- Estructura final de segmentos/tramos de procesamiento y nombres de allocations de recursos/sesiones (se fijarán con `BC-RES-01`/`BC-GRP-01` manteniendo tablas separadas y GiST/contadores).
+- Forma definitiva de auditoría append-only/redactable/hash chain/crypto-shredding (`BC-AUD-01`).
+- Matriz exacta de corrección de estados finales y precios/interrumpidos sin pagos (`BC-LIFE-01`/`BC-BOOK-01`).
+- Umbrales de rendimiento y ampliación de límites tras pruebas de carga.
 
 ## Consecuencias y criterios de aceptación
 
@@ -97,4 +107,4 @@ El modelo actual es `Booking` 1:1 con un servicio/profesional, disponibilidad se
 
 ## Estado de implementación
 
-No implementado en el modelo actual; controles existentes (GiST/lock/snapshot básico) en `docs/booking-engine.md` y `BASE-03/04` de `TODO.md`. Toda decisión marcada como pendiente debe validarse antes de codificar el esquema definitivo.
+`BC-FND-01` implementado en migración `20261225220000_foundation_schema`: `BookingItem`, `StaffAllocation` (GiST), `BookingEnvelope`, `BookingGap`, `Hold`, `IdempotencyRecord` y `AuditEvent`, campos de estado/snapshot/versión/currency en `Booking`, backfill legacy honesto y sincronización dual con `Booking.status` mediante triggers. `createBooking`, reprogramación y cancelación mantienen sincronizados item/allocation/envelope; la disponibilidad actual sigue leyendo `Booking` (equivalencia legacy) hasta `BC-FND-03`. El contract de columnas legacy queda planificado con la migración del motor. Verificado en `tests/integration/foundation.integration.test.ts`.
