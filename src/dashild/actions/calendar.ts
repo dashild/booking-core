@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { BookingError, createBooking } from "../../domain/bookings";
 import { localTimeToInstant } from "../../domain/availability";
+import { syncPrimaryContacts } from "../../domain/customer-contacts";
 import {
   canViewCalendar,
   getCalendarEvents,
@@ -198,26 +199,23 @@ export async function createCustomerQuick(
   }
   const email = normalizeOptionalEmail(parsed.data.email ?? "") as string | null;
   try {
-    const customer = await prisma.customer.create({
-      data: {
-        firstName: parsed.data.firstName,
-        lastName: parsed.data.lastName,
-        phone,
-        email,
-        internalNotes: parsed.data.internalNotes || null,
-      },
-      select: { id: true, firstName: true, lastName: true },
+    const customer = await prisma.$transaction(async (tx) => {
+      const created = await tx.customer.create({
+        data: {
+          firstName: parsed.data.firstName,
+          lastName: parsed.data.lastName,
+          phone,
+          email,
+          internalNotes: parsed.data.internalNotes || null,
+        },
+        select: { id: true, firstName: true, lastName: true },
+      });
+      await syncPrimaryContacts(tx, created.id, { phone, email });
+      return created;
     });
     revalidatePath("/dashboard/customers");
     return { ok: true, customer };
   } catch (error) {
-    if ((error as { code?: string }).code === "P2002") {
-      return {
-        ok: false,
-        message: "Ya existe un cliente con ese teléfono.",
-        fieldErrors: { phone: ["Ya existe un cliente con ese teléfono."] },
-      };
-    }
     console.error("No se pudo crear el cliente rápido", {
       userId: user.id,
       error: error instanceof Error ? error.message : String(error),

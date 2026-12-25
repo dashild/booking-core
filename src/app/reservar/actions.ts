@@ -6,6 +6,10 @@ import { z } from "zod";
 import { localTimeToInstant } from "../../domain/availability";
 import { BookingError, createBooking } from "../../domain/bookings";
 import { createGuestBookingArtifacts } from "../../domain/guest-access";
+import {
+  createCustomerWithContacts,
+  isCustomerOnlineBlocked,
+} from "../../domain/customer-contacts";
 import { linkCustomerForVerifiedUser } from "../../domain/customer-accounts";
 import { normalizeOptionalEmail, normalizePhone } from "../../domain/phone";
 import { parseTimeInput } from "../../domain/settings";
@@ -99,30 +103,38 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
       const phone = normalizePhone(input.phone);
       if (!phone) back(selection, "Introduce un teléfono válido.");
       guestName = `${input.firstName} ${input.lastName}`.trim();
-      const existing = await prisma.customer.findUnique({ where: { phone }, select: { id: true, active: true } });
-      if (existing) {
-        if (!existing.active) back(selection, "El cliente no está activo.");
-        customerId = existing.id;
-      } else {
-        const created = await prisma.customer.create({
-          data: {
-            firstName: input.firstName,
-            lastName: input.lastName,
-            phone,
-            email: normalizeOptionalEmail(input.email) as string | null,
-          },
-          select: { id: true },
-        });
-        customerId = created.id;
-      }
+      const email = normalizeOptionalEmail(input.email) as string | null;
+      // Nunca reutilizar una ficha existente solo por teléfono: un número puede
+      // ser compartido y no prueba identidad. Se crea una ficha nueva para este
+      // invitado y el acceso queda acotado por token/verificación.
+      const created = await prisma.$transaction((tx) =>
+        createCustomerWithContacts(tx, {
+          firstName: input.firstName,
+          lastName: input.lastName,
+          phone,
+          email,
+        }),
+      );
+      customerId = created.id;
     } else {
       await linkCustomerForVerifiedUser(user.id);
       const linked = await prisma.customer.findUnique({
         where: { userId: user.id },
-        select: { id: true, active: true },
+        select: {
+          id: true,
+          active: true,
+          onlineBookingBlocked: true,
+          onlineBookingBlockedUntil: true,
+        },
       });
       if (linked) {
         if (!linked.active) back(selection, "El cliente no está activo.");
+        if (isCustomerOnlineBlocked(linked)) {
+          back(
+            selection,
+            "No se pueden realizar nuevas reservas online con este perfil. Contacta con el negocio.",
+          );
+        }
         customerId = linked.id;
       } else {
         if (!input.phone) back(selection, "Añade un teléfono para completar tu perfil de cliente.");
@@ -131,20 +143,20 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
         const [fallbackFirst, ...rest] = user.name.trim().split(/\s+/);
         const firstName = input.firstName || fallbackFirst || "Cliente";
         const lastName = input.lastName || rest.join(" ") || ".";
+        const email = input.email || user.email?.toLowerCase() || null;
         try {
-          const created = await prisma.customer.create({
-            data: {
+          const created = await prisma.$transaction((tx) =>
+            createCustomerWithContacts(tx, {
               firstName,
               lastName,
               phone,
-              email: input.email || user.email?.toLowerCase() || null,
+              email,
               userId: user.id,
-            },
-            select: { id: true },
-          });
+            }),
+          );
           customerId = created.id;
         } catch {
-          back(selection, "No se pudo crear el perfil: el teléfono ya existe en otro cliente. Contacta con el negocio.");
+          back(selection, "No se pudo crear el perfil de cliente. Contacta con el negocio.");
         }
       }
     }

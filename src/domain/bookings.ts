@@ -5,6 +5,7 @@ import type { BookingSource, Prisma, PrismaClient } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
 import { notifyBookingCreated } from "../lib/booking-notifications";
+import { isCustomerOnlineBlocked } from "./customer-contacts";
 import {
   calculateAvailability,
   dateInTimeZone,
@@ -189,6 +190,12 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
       if (!service || !service.active) throw new BookingError("El servicio no está disponible.", "invalid");
       if (!staff || !staff.active) throw new BookingError("El profesional no está disponible.", "invalid");
       if (!customer || !customer.active) throw new BookingError("El cliente no está activo.", "invalid");
+      if (input.source === "online" && isCustomerOnlineBlocked(customer, now)) {
+        throw new BookingError(
+          "El cliente no puede realizar nuevas reservas online. Contacta con el negocio.",
+          "unavailable",
+        );
+      }
       if (!staff.services.some((entry) => entry.id === service.id)) {
         throw new BookingError("El profesional no realiza ese servicio.", "unavailable");
       }

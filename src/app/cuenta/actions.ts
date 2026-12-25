@@ -19,6 +19,7 @@ import {
   InvitationError,
   acceptCustomerInvitation,
 } from "../../domain/customer-invitations";
+import { syncPrimaryContacts } from "../../domain/customer-contacts";
 import { normalizePhone } from "../../domain/phone";
 import type { AccountActionState } from "../../lib/account-action-types";
 import { sendCustomerVerificationEmail } from "../../lib/account-emails";
@@ -28,7 +29,7 @@ import { isRateLimited } from "../../lib/rate-limit";
 import { getCurrentUser } from "../../lib/session";
 
 class RegistrationConflict extends Error {
-  constructor(readonly reason: "existing" | "ambiguous" | "phone") {
+  constructor(readonly reason: "existing" | "ambiguous") {
     super(reason);
   }
 }
@@ -166,12 +167,9 @@ export async function registerCustomerAction(
       });
 
       if (!guestMatch) {
-        const phoneOwner = await tx.customer.findUnique({
-          where: { phone },
-          select: { id: true },
-        });
-        if (phoneOwner) throw new RegistrationConflict("phone");
-        await tx.customer.create({
+        // Un teléfono puede compartirse entre varias personas: no es una clave
+        // única ni prueba de identidad.
+        const customer = await tx.customer.create({
           data: {
             firstName: input.firstName,
             lastName: input.lastName,
@@ -179,7 +177,9 @@ export async function registerCustomerAction(
             email,
             userId,
           },
+          select: { id: true },
         });
+        await syncPrimaryContacts(tx, customer.id, { phone, email });
       }
       return { userId: user.id, name: user.name, email: user.email };
     });
@@ -192,13 +192,6 @@ export async function registerCustomerAction(
             "Si ese correo se puede registrar, recibirás un enlace de verificación en unos minutos. Revisa también la carpeta de spam.",
         };
       }
-      if (error.reason === "phone") {
-        return {
-          status: "error",
-          message:
-            "Ese teléfono ya está asociado a otro cliente. Contacta con el negocio para vincular tu cuenta.",
-        };
-      }
       return {
         status: "error",
         message: "No pudimos crear la cuenta con esos datos. Contacta con el negocio.",
@@ -206,14 +199,6 @@ export async function registerCustomerAction(
     }
     const code = (error as { code?: string }).code;
     if (code === "P2002") {
-      const target = JSON.stringify((error as { meta?: unknown }).meta ?? "");
-      if (target.includes("phone")) {
-        return {
-          status: "error",
-          message:
-            "Ese teléfono ya está asociado a otro cliente. Contacta con el negocio para vincular tu cuenta.",
-        };
-      }
       return {
         status: "success",
         message:
@@ -336,41 +321,39 @@ export async function updateCustomerProfileAction(
         where: { userId: user.id },
         select: { id: true },
       });
+      const email = user.email.toLowerCase();
+      let customerId: string;
       if (existing) {
+        customerId = existing.id;
         await tx.customer.update({
           where: { id: existing.id },
           data: {
             firstName: parsed.data.firstName,
             lastName: parsed.data.lastName,
             phone,
-            email: user.email.toLowerCase(),
+            email,
           },
         });
       } else {
-        await tx.customer.create({
+        const customer = await tx.customer.create({
           data: {
             firstName: parsed.data.firstName,
             lastName: parsed.data.lastName,
             phone,
-            email: user.email.toLowerCase(),
+            email,
             userId: user.id,
           },
+          select: { id: true },
         });
+        customerId = customer.id;
       }
+      await syncPrimaryContacts(tx, customerId, { phone, email });
       await tx.user.update({
         where: { id: user.id },
         data: { name: fullName },
       });
     });
   } catch (error) {
-    const code = (error as { code?: string }).code;
-    if (code === "P2002") {
-      return {
-        status: "error",
-        message:
-          "Ese teléfono ya está asociado a otro cliente. Usa otro número o contacta con el negocio.",
-      };
-    }
     console.error("No se pudo actualizar el perfil del cliente", {
       userId: user.id,
       error: error instanceof Error ? error.message : String(error),

@@ -1,0 +1,249 @@
+import type { Prisma, PrismaClient } from "@prisma/client";
+
+import { prisma } from "../lib/prisma";
+import { normalizePhone } from "./phone";
+
+type DbClient = Prisma.TransactionClient | PrismaClient;
+
+export class CustomerBlockError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CustomerBlockError";
+  }
+}
+
+export function canBlockCustomerOnline(
+  roles: readonly string[] | null | undefined,
+): boolean {
+  return Boolean(roles?.some((role) => role === "owner" || role === "receptionist"));
+}
+
+export async function createCustomerWithContacts(
+  db: DbClient,
+  input: {
+    firstName: string;
+    lastName: string;
+    phone: string;
+    email?: string | null;
+    userId?: string | null;
+    internalNotes?: string | null;
+  },
+): Promise<{ id: string }> {
+  const phone = normalizePhone(input.phone);
+  if (!phone) throw new Error("Teléfono no válido.");
+  const email = input.email?.trim().toLowerCase() || null;
+  const customer = await db.customer.create({
+    data: {
+      firstName: input.firstName,
+      lastName: input.lastName,
+      phone,
+      email,
+      ...(input.userId ? { userId: input.userId } : {}),
+      ...(input.internalNotes !== undefined ? { internalNotes: input.internalNotes } : {}),
+    },
+    select: { id: true },
+  });
+  await syncPrimaryContacts(db, customer.id, { phone, email });
+  return customer;
+}
+
+/**
+ * Mantiene la caché legacy Customer.phone/email y la tabla normalizada
+ * CustomerContact sincronizadas. Los contactos permiten compartir teléfonos
+ * entre clientes y distinguen valor explícito de ausencia.
+ */
+export async function syncPrimaryContacts(
+  db: DbClient,
+  customerId: string,
+  contacts: { phone?: string | null; email?: string | null },
+): Promise<void> {
+  if (contacts.phone !== undefined) {
+    const phone = contacts.phone ? normalizePhone(contacts.phone) : null;
+    if (phone) {
+      await db.customerContact.updateMany({
+        where: { customerId, type: "phone", isPrimary: true },
+        data: { isPrimary: false },
+      });
+      await db.customerContact.upsert({
+        where: {
+          customerId_type_value: { customerId, type: "phone", value: phone },
+        },
+        update: { isPrimary: true },
+        create: { customerId, type: "phone", value: phone, isPrimary: true },
+      });
+    } else {
+      await db.customerContact.updateMany({
+        where: { customerId, type: "phone", isPrimary: true },
+        data: { isPrimary: false },
+      });
+    }
+  }
+
+  if (contacts.email !== undefined) {
+    const email = contacts.email?.trim().toLowerCase() || "";
+    if (email) {
+      await db.customerContact.updateMany({
+        where: { customerId, type: "email", isPrimary: true },
+        data: { isPrimary: false },
+      });
+      await db.customerContact.upsert({
+        where: {
+          customerId_type_value: { customerId, type: "email", value: email },
+        },
+        update: { isPrimary: true },
+        create: { customerId, type: "email", value: email, isPrimary: true },
+      });
+    } else {
+      await db.customerContact.updateMany({
+        where: { customerId, type: "email", isPrimary: true },
+        data: { isPrimary: false },
+      });
+    }
+  }
+}
+
+export function isCustomerOnlineBlocked(
+  customer: {
+    onlineBookingBlocked: boolean;
+    onlineBookingBlockedUntil: Date | null;
+  },
+  now = new Date(),
+): boolean {
+  if (!customer.onlineBookingBlocked) return false;
+  if (!customer.onlineBookingBlockedUntil) return true;
+  return customer.onlineBookingBlockedUntil.getTime() > now.getTime();
+}
+
+export async function blockCustomerOnline(input: {
+  customerId: string;
+  reason: string;
+  until?: Date | null;
+  actorUserId?: string | null;
+  now?: Date;
+}): Promise<void> {
+  const now = input.now ?? new Date();
+  const reason = input.reason.trim().slice(0, 500);
+  if (!reason) {
+    throw new CustomerBlockError("Indica un motivo para bloquear reservas online.");
+  }
+  if (input.until && input.until.getTime() <= now.getTime()) {
+    throw new CustomerBlockError("La fecha de fin del bloqueo debe ser futura.");
+  }
+  await prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "Customer" WHERE "id" = ${input.customerId} FOR UPDATE
+    `;
+    if (rows.length === 0) throw new CustomerBlockError("Cliente no encontrado.");
+    await tx.customer.update({
+      where: { id: input.customerId },
+      data: {
+        onlineBookingBlocked: true,
+        onlineBookingBlockedUntil: input.until ?? null,
+        onlineBookingBlockReason: reason,
+        onlineBookingBlockedAt: now,
+        onlineBookingBlockedById: input.actorUserId ?? null,
+      },
+    });
+    await tx.customerBlockEvent.create({
+      data: {
+        customerId: input.customerId,
+        action: "blocked",
+        reason,
+        until: input.until ?? null,
+        actorUserId: input.actorUserId ?? null,
+        createdAt: now,
+      },
+    });
+  });
+}
+
+export async function unblockCustomerOnline(input: {
+  customerId: string;
+  reason?: string | null;
+  actorUserId?: string | null;
+  now?: Date;
+}): Promise<void> {
+  const now = input.now ?? new Date();
+  await prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<
+      Array<{ id: string; onlineBookingBlocked: boolean }>
+    >`
+      SELECT "id", "onlineBookingBlocked" FROM "Customer"
+      WHERE "id" = ${input.customerId} FOR UPDATE
+    `;
+    const customer = rows[0];
+    if (!customer) throw new CustomerBlockError("Cliente no encontrado.");
+    if (!customer.onlineBookingBlocked) return;
+    await tx.customer.update({
+      where: { id: input.customerId },
+      data: {
+        onlineBookingBlocked: false,
+        onlineBookingBlockedUntil: null,
+        onlineBookingBlockReason: null,
+        onlineBookingBlockedAt: null,
+        onlineBookingBlockedById: null,
+      },
+    });
+    await tx.customerBlockEvent.create({
+      data: {
+        customerId: input.customerId,
+        action: "unblocked",
+        reason: input.reason?.trim().slice(0, 500) || null,
+        actorUserId: input.actorUserId ?? null,
+        createdAt: now,
+      },
+    });
+  });
+}
+
+/**
+ * Detección heurística de posibles duplicados; nunca fusiona automáticamente.
+ * Un teléfono puede compartirse, por lo que solo es una pista junto con nombre
+ * o email.
+ */
+export async function detectCustomerDuplicates(input: {
+  phone?: string | null;
+  email?: string | null;
+  excludeCustomerId?: string;
+  limit?: number;
+}): Promise<Array<{ customerId: string; reasons: string[] }>> {
+  const phone = input.phone ? normalizePhone(input.phone) : null;
+  const email = input.email?.trim().toLowerCase() || null;
+  if (!phone && !email) return [];
+  const matches = new Map<string, Set<string>>();
+  const add = (customerId: string, reason: string) => {
+    const existing = matches.get(customerId) ?? new Set<string>();
+    existing.add(reason);
+    matches.set(customerId, existing);
+  };
+
+  if (phone) {
+    const contacts = await prisma.customerContact.findMany({
+      where: { type: "phone", value: phone },
+      select: { customerId: true },
+    });
+    for (const row of contacts) add(row.customerId, "phone");
+    const legacy = await prisma.customer.findMany({
+      where: { phone },
+      select: { id: true },
+    });
+    for (const row of legacy) add(row.id, "phone");
+  }
+  if (email) {
+    const contacts = await prisma.customerContact.findMany({
+      where: { type: "email", value: email },
+      select: { customerId: true },
+    });
+    for (const row of contacts) add(row.customerId, "email");
+    const legacy = await prisma.customer.findMany({
+      where: { email: { equals: email, mode: "insensitive" } },
+      select: { id: true },
+    });
+    for (const row of legacy) add(row.id, "email");
+  }
+
+  return Array.from(matches.entries())
+    .filter(([customerId]) => customerId !== input.excludeCustomerId)
+    .slice(0, input.limit ?? 10)
+    .map(([customerId, reasons]) => ({ customerId, reasons: Array.from(reasons) }));
+}

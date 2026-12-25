@@ -19,6 +19,7 @@ export const policies = definePolicies<CurrentUser>({
         update: (ctx) => hasRole(ctx, "owner", "receptionist"),
         delete: () => false,
         manageCustomerAccounts: (ctx) => hasRole(ctx, "owner", "receptionist"),
+        blockCustomerOnline: (ctx) => hasRole(ctx, "owner", "receptionist"),
       },
     },
     Staff: {

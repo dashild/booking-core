@@ -74,7 +74,9 @@ async function emailOwnerCount(client: PrismaClient): Promise<number> {
  */
 export const writeHooks: WriteHooks<CurrentUser> = {
   Customer: {
-    beforeSave: ({ values }) => normalizeContact(values, { requirePhone: true }),
+    beforeSave: async ({ values }) => {
+      return normalizeContact(values, { requirePhone: true });
+    },
   },
   Staff: {
     beforeSave: async ({ db, values, mode, id, user }) => {

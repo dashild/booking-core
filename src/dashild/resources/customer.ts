@@ -15,7 +15,7 @@ export const customerResource = defineResource({
     pageSize: 25,
     mobileCards: {
       primary: "firstName",
-      secondary: ["lastName", "phone", "email", "user", "active"],
+      secondary: ["lastName", "phone", "email", "user", "onlineBookingBlocked", "active"],
     },
     columns: [
       { field: "firstName", label: "Nombre", sortable: true },
@@ -28,10 +28,20 @@ export const customerResource = defineResource({
         display: "emailVerified",
         cell: "customer-account-status",
       },
+      {
+        field: "onlineBookingBlocked",
+        label: "Reservas online",
+        format: "badge",
+        labels: { true: "Bloqueadas", false: "Permitidas" },
+        tone: { true: "danger", false: "success" },
+      },
       { field: "active", label: "Activo", format: "badge", labels: { true: "Activo", false: "Inactivo" }, tone: { true: "success", false: "neutral" } },
       { field: "createdAt", label: "Alta", sortable: true, format: "date" },
     ],
-    filters: [{ field: "active", type: "boolean", label: "Activo" }],
+    filters: [
+      { field: "active", type: "boolean", label: "Activo" },
+      { field: "onlineBookingBlocked", type: "boolean", label: "Reservas online bloqueadas" },
+    ],
     actions: [
       { name: "view" },
       { name: "edit" },
@@ -68,6 +78,46 @@ export const customerResource = defineResource({
         requires: "manageCustomerAccounts",
         icon: "send",
         variant: "outline",
+      },
+      {
+        name: "blockCustomerOnline",
+        label: "Bloquear reservas online",
+        placement: "row",
+        requires: "blockCustomerOnline",
+        icon: "lock",
+        variant: "destructive",
+        confirm:
+          "Se bloquearán solo las nuevas reservas online. El cliente conserva su cuenta, acceso e historial y el personal podrá seguir creando reservas manuales.",
+        form: [
+          {
+            field: "reason",
+            type: "textarea",
+            label: "Motivo del bloqueo",
+            rules: { required: true, max: 500 },
+          },
+          {
+            field: "until",
+            type: "date",
+            label: "Bloquear hasta (incluido, opcional)",
+            rules: { required: false },
+          },
+        ],
+      },
+      {
+        name: "unblockCustomerOnline",
+        label: "Reactivar reservas online",
+        placement: "row",
+        requires: "blockCustomerOnline",
+        icon: "unlock",
+        variant: "outline",
+        form: [
+          {
+            field: "reason",
+            type: "textarea",
+            label: "Motivo (opcional)",
+            rules: { required: false, max: 500 },
+          },
+        ],
       },
       {
         name: "unlinkCustomerAccount",

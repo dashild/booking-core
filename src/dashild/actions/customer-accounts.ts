@@ -15,6 +15,17 @@ import {
   sendCustomerVerificationEmail,
 } from "../../lib/account-emails";
 
+import {
+  CustomerBlockError,
+  blockCustomerOnline,
+  canBlockCustomerOnline,
+  unblockCustomerOnline,
+} from "../../domain/customer-contacts";
+import { localTimeToInstant } from "../../domain/availability";
+import { nextLocalDate } from "../../domain/bookings";
+import { Temporal } from "@js-temporal/polyfill";
+import { prisma } from "../../lib/prisma";
+
 function clientFrom(db: unknown): PrismaClient {
   return db as PrismaClient;
 }
@@ -30,6 +41,31 @@ function errorMessage(error: unknown): string {
 const linkSchema = z.object({
   email: z.string().trim().toLowerCase().email("Introduce un correo válido.").max(254),
 });
+
+const blockSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(1, "Indica un motivo para bloquear las reservas online.")
+    .max(500, "El motivo no puede superar los 500 caracteres."),
+  until: z
+    .string()
+    .trim()
+    .optional()
+    .default("")
+    .refine(
+      (value) => value === "" || /^\d{4}-\d{2}-\d{2}$/.test(value),
+      "La fecha de fin no es válida.",
+    ),
+});
+
+function blockErrorMessage(error: unknown): string {
+  if (error instanceof CustomerBlockError) return error.message;
+  console.error("Error en acción de bloqueo de cliente", {
+    error: error instanceof Error ? error.message : String(error),
+  });
+  return "No se pudo completar la acción. Inténtalo de nuevo.";
+}
 
 export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> = {
   inviteCustomer: async ({ db, id }) => {
@@ -128,6 +164,73 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
       };
     } catch (error) {
       return { ok: false, message: errorMessage(error) };
+    }
+  },
+
+  blockCustomerOnline: async ({ id, values, user, roles }) => {
+    if (!canBlockCustomerOnline(roles ?? user.roles)) {
+      return { ok: false, message: "No tienes permiso para bloquear reservas online." };
+    }
+    if (!id) return { ok: false, message: "Cliente no válido." };
+    const parsed = blockSchema.safeParse(values ?? {});
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: parsed.error.issues[0]?.message ?? "Revisa los datos del bloqueo.",
+      };
+    }
+    let until: Date | null = null;
+    if (parsed.data.until) {
+      try {
+        Temporal.PlainDate.from(parsed.data.until);
+        const settings = await prisma.businessSettings.findUnique({
+          where: { id: 1 },
+          select: { timezone: true },
+        });
+        const timezone = settings?.timezone ?? "Europe/Madrid";
+        until = localTimeToInstant(
+          nextLocalDate(parsed.data.until),
+          0,
+          timezone,
+        );
+      } catch {
+        return { ok: false, message: "La fecha de fin no es válida." };
+      }
+    }
+    try {
+      await blockCustomerOnline({
+        customerId: id,
+        reason: parsed.data.reason,
+        until,
+        actorUserId: user.id,
+      });
+      return {
+        ok: true,
+        message: until
+          ? `Reservas online bloqueadas hasta el ${parsed.data.until} (incluido).`
+          : "Reservas online bloqueadas. El historial y el acceso web se conservan.",
+      };
+    } catch (error) {
+      return { ok: false, message: blockErrorMessage(error) };
+    }
+  },
+
+  unblockCustomerOnline: async ({ id, values, user, roles }) => {
+    if (!canBlockCustomerOnline(roles ?? user.roles)) {
+      return { ok: false, message: "No tienes permiso para desbloquear reservas online." };
+    }
+    if (!id) return { ok: false, message: "Cliente no válido." };
+    const reason =
+      typeof values?.reason === "string" ? values.reason.trim().slice(0, 500) : "";
+    try {
+      await unblockCustomerOnline({
+        customerId: id,
+        reason: reason || null,
+        actorUserId: user.id,
+      });
+      return { ok: true, message: "Reservas online reactivadas." };
+    } catch (error) {
+      return { ok: false, message: blockErrorMessage(error) };
     }
   },
 };

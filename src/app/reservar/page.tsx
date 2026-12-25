@@ -11,6 +11,7 @@ import { createPublicBooking } from "./actions";
 import { dateInTimeZone } from "../../domain/availability";
 import { dayName, formatCalendarDate, formatTime, parseCalendarDate } from "../../domain/calendar";
 import { linkCustomerForVerifiedUser } from "../../domain/customer-accounts";
+import { isCustomerOnlineBlocked } from "../../domain/customer-contacts";
 import { getPublicAvailability } from "../../domain/public-availability";
 import { safeImageUrl } from "../../lib/media-url";
 import { prisma } from "../../lib/prisma";
@@ -110,9 +111,17 @@ export default async function PublicBookingPage({
   const linkedCustomer = user
     ? await prisma.customer.findUnique({
         where: { userId: user.id },
-        select: { firstName: true, lastName: true, phone: true, email: true },
+        select: {
+          firstName: true,
+          lastName: true,
+          phone: true,
+          email: true,
+          onlineBookingBlocked: true,
+          onlineBookingBlockedUntil: true,
+        },
       })
     : null;
+  const onlineBlocked = linkedCustomer ? isCustomerOnlineBlocked(linkedCustomer) : false;
   const queryFor = (overrides: Record<string, string | undefined>) => {
     const query = new URLSearchParams();
     const values: Record<string, string | undefined> = {
@@ -329,6 +338,11 @@ export default async function PublicBookingPage({
                 <p className="rounded-xl border border-dashed border-white/15 p-3 text-sm text-[#e7e1d6]/65">
                   Para reservar necesitas iniciar sesión con una cuenta existente.
                 </p>
+              ) : onlineBlocked ? (
+                <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+                  No se pueden realizar nuevas reservas online con este perfil. Contacta con el
+                  negocio.
+                </p>
               ) : (
                 <>
                 {!user ? (
@@ -393,9 +407,11 @@ export default async function PublicBookingPage({
                 </form>
                 </>
               )}
-              <p className="text-xs text-[#e7e1d6]/65">
-                La disponibilidad se comprueba de nuevo en el servidor al confirmar.
-              </p>
+              {onlineBlocked ? null : (
+                <p className="text-xs text-[#e7e1d6]/65">
+                  La disponibilidad se comprueba de nuevo en el servidor al confirmar.
+                </p>
+              )}
             </section>
           )}
         </>

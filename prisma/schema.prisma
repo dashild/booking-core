@@ -58,15 +58,64 @@ model Customer {
   id            String    @id @default(cuid())
   firstName     String
   lastName      String
-  phone         String    @unique
+  phone         String
   email         String?
   internalNotes String?
   active        Boolean   @default(true)
+  onlineBookingBlocked        Boolean   @default(false)
+  onlineBookingBlockedUntil   DateTime? @db.Timestamptz(3)
+  onlineBookingBlockReason    String?
+  onlineBookingBlockedAt      DateTime? @db.Timestamptz(3)
+  onlineBookingBlockedById    String?
   userId        String?   @unique
   user          User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
   bookings      Booking[]
+  contacts      CustomerContact[]
+  blockEvents   CustomerBlockEvent[]
   createdAt     DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([phone])
+  @@index([email])
+}
+
+enum CustomerContactType {
+  phone
+  email
+}
+
+model CustomerContact {
+  id                String              @id @default(cuid())
+  customerId        String
+  customer          Customer            @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  type              CustomerContactType
+  value             String
+  isPrimary         Boolean             @default(false)
+  verifiedAt        DateTime?           @db.Timestamptz(3)
+  verificationSource String?
+  createdAt         DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @db.Timestamptz(3)
+
+  @@unique([customerId, type, value])
+  @@index([type, value])
+}
+
+enum CustomerBlockAction {
+  blocked
+  unblocked
+}
+
+model CustomerBlockEvent {
+  id          String              @id @default(cuid())
+  customerId  String
+  customer    Customer            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  action      CustomerBlockAction
+  reason      String?
+  until       DateTime?           @db.Timestamptz(3)
+  actorUserId String?
+  createdAt   DateTime            @default(now()) @db.Timestamptz(3)
+
+  @@index([customerId, createdAt])
 }
 
 model Staff {

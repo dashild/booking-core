@@ -8,6 +8,8 @@ import {
   Check,
   CheckCheck,
   Link2,
+  Lock,
+  LockOpen,
   Play,
   Plus,
   Send,
@@ -36,6 +38,8 @@ export const icons: Record<string, ElementType> = {
   "user-plus": UserPlus,
   link: Link2,
   unlink: Unlink,
+  lock: Lock,
+  unlock: LockOpen,
   send: Send,
 };
 

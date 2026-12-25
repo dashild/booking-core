@@ -10,6 +10,10 @@ import { prisma } from "../lib/prisma";
 import { seedDemoData } from "./demo-seed";
 
 const DEMO_TABLES = [
+  '"CustomerBlockEvent"',
+  '"CustomerContact"',
+  '"GuestVerification"',
+  '"BookingAccessToken"',
   '"BookingEvent"',
   '"BookingNotification"',
   '"Booking"',
