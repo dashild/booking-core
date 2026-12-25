@@ -43,11 +43,13 @@ pg_restore --clean --if-exists --no-owner --no-privileges \
 DATABASE_URL="$SCRATCH_DATABASE_URL" DIRECT_URL="$SCRATCH_DATABASE_URL" pnpm prisma migrate deploy
 
 # 4. Verifica datos y que la aplicación arranca contra esa base antes de apuntar producción.
+# 4b. Ejecuta la verificación de integridad H2 (conteos, importes legacy, constraints/triggers).
+DATABASE_URL="$SCRATCH_DATABASE_URL" DIRECT_URL="$SCRATCH_DATABASE_URL" pnpm db:verify
 ```
 
 Para Neon, si la restauración es puntual, crea una rama desde el punto PITR deseado, valida y cambia `DATABASE_URL`/`DIRECT_URL` a esa rama o restaura desde un backup lógico en una rama nueva.
 
-El procedimiento `pg_dump`/`pg_restore` se probó con la base de pruebas local: copia completa, restauración en una base temporal y comprobación de tablas y migraciones. Repite el simulacro mensualmente o antes de cada release.
+El procedimiento `pg_dump`/`pg_restore` se probó con la base de pruebas local: copia completa, restauración en una base temporal y comprobación de tablas y migraciones. La suite `tests/integration/foundation-regression.integration.test.ts` automatiza un simulacro completo con fixture legacy: migración H2, verificación `pnpm db:verify`, restore post-migración y rollback a la copia previa. Repite el simulacro mensualmente o antes de cada release.
 
 ## Monitorización y alertas
 

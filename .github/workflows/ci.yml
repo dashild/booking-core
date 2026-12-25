@@ -51,6 +51,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm prisma migrate deploy
+      - run: pnpm db:verify
       - run: pnpm owner:create
       - run: pnpm dashild doctor
       - run: pnpm lint

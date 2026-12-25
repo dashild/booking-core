@@ -1,0 +1,338 @@
+export interface MigrationVerificationQueryable {
+  query(
+    text: string,
+    params?: unknown[],
+  ): Promise<{ rows: Array<Record<string, unknown>> }>;
+}
+
+export interface MigrationVerificationIssue {
+  code: string;
+  count: number;
+}
+
+export interface MigrationVerificationReport {
+  ok: boolean;
+  checkedAt: string;
+  counts: Record<string, number>;
+  sums: Record<string, number>;
+  constraints: {
+    missingConstraints: string[];
+    missingIndexes: string[];
+    missingTriggers: string[];
+  };
+  issues: MigrationVerificationIssue[];
+}
+
+const COUNTED_TABLES = [
+  "Booking",
+  "BookingItem",
+  "StaffAllocation",
+  "BookingEnvelope",
+  "BookingGap",
+  "Hold",
+  "IdempotencyRecord",
+  "AuditEvent",
+  "BookingEvent",
+  "NotificationMessage",
+  "Service",
+  "Staff",
+  "Customer",
+  "CustomerContact",
+  "StaffService",
+  "ServiceVariant",
+  "Pack",
+  "Resource",
+] as const;
+
+const REQUIRED_CONSTRAINTS = [
+  "Booking_valid_values",
+  "Booking_staff_no_overlap",
+  "BookingItem_valid_values",
+  "StaffAllocation_valid_range",
+  "StaffAllocation_staff_no_overlap",
+  "BookingEnvelope_valid_range",
+  "BookingGap_valid_range",
+  "Hold_valid_range",
+  "Service_valid_numbers",
+  "Service_valid_extra",
+  "ServiceVariant_valid_values",
+  "StaffService_valid_overrides",
+  "StaffServiceVariant_valid_overrides",
+  "Pack_valid_pricing",
+  "PackItem_valid_values",
+  "Resource_valid_capacity",
+  "ResourceGroup_valid_extra",
+  "ServiceResourceRequirement_valid_target",
+  "BusinessHour_valid_period",
+  "StaffHour_valid_period",
+] as const;
+
+const REQUIRED_INDEXES = [
+  "Booking_idempotencyKey_key",
+  "BookingItem_bookingId_order_key",
+  "BookingEnvelope_bookingId_key",
+  "IdempotencyRecord_scope_key_key",
+  "Service_slug_key",
+  "StaffService_staffId_serviceId_key",
+  "StaffServiceVariant_staffServiceId_variantId_key",
+  "Pack_slug_key",
+  "Resource_slug_key",
+];
+
+const REQUIRED_TRIGGERS = [
+  "booking_sync_foundation_statuses",
+  "booking_release_allocations_on_cancel",
+  "legacy_staff_services_sync",
+  "customer_primary_contacts_sync",
+] as const;
+
+const DATA_CHECKS: Array<{ code: string; sql: string }> = [
+  {
+    code: "bookingWithoutItem",
+    sql: `
+      SELECT count(*)::int AS count
+      FROM "Booking" b
+      WHERE NOT EXISTS (
+        SELECT 1 FROM "BookingItem" i WHERE i."bookingId" = b."id"
+      )
+    `,
+  },
+  {
+    code: "bookingWithoutEnvelope",
+    sql: `
+      SELECT count(*)::int AS count
+      FROM "Booking" b
+      WHERE NOT EXISTS (
+        SELECT 1 FROM "BookingEnvelope" e WHERE e."bookingId" = b."id"
+      )
+    `,
+  },
+  {
+    code: "nonCancelledBookingWithoutActiveAllocation",
+    sql: `
+      SELECT count(*)::int AS count
+      FROM "Booking" b
+      WHERE b."status" <> 'cancelled'
+        AND NOT EXISTS (
+          SELECT 1 FROM "StaffAllocation" a
+          WHERE a."bookingId" = b."id" AND a."releasedAt" IS NULL
+        )
+    `,
+  },
+  {
+    code: "cancelledBookingWithActiveAllocation",
+    sql: `
+      SELECT count(*)::int AS count
+      FROM "Booking" b
+      WHERE b."status" = 'cancelled'
+        AND EXISTS (
+          SELECT 1 FROM "StaffAllocation" a
+          WHERE a."bookingId" = b."id" AND a."releasedAt" IS NULL
+        )
+    `,
+  },
+  {
+    code: "legacyItemMismatch",
+    sql: `
+      SELECT count(*)::int AS count
+      FROM "Booking" b
+      JOIN "BookingItem" i ON i."bookingId" = b."id" AND i."order" = 1
+      WHERE b."snapshotStatus" = 'legacy_incomplete'
+        AND (
+          i."priceCents" <> b."priceCents"
+          OR i."durationMinutes" <> b."durationMinutes"
+          OR i."bufferBeforeMinutes" <> 0
+          OR i."bufferAfterMinutes" <> b."bufferMinutes"
+          OR i."gapMinutes" <> 0
+          OR i."startsAt" <> b."startsAt"
+          OR i."endsAt" <> b."endsAt"
+          OR i."snapshotStatus" <> 'legacy_incomplete'
+        )
+    `,
+  },
+  {
+    code: "legacyEnvelopeMismatch",
+    sql: `
+      SELECT count(*)::int AS count
+      FROM "Booking" b
+      JOIN "BookingEnvelope" e ON e."bookingId" = b."id"
+      WHERE b."snapshotStatus" = 'legacy_incomplete'
+        AND (
+          e."envelopeFrom" <> b."startsAt"
+          OR e."envelopeUntil" <> b."occupiedUntil"
+          OR e."gapMinutes" <> 0
+          OR e."snapshotStatus" <> 'legacy_incomplete'
+        )
+    `,
+  },
+  {
+    code: "legacyAllocationMismatch",
+    sql: `
+      SELECT count(*)::int AS count
+      FROM "Booking" b
+      WHERE b."snapshotStatus" = 'legacy_incomplete'
+        AND (
+          NOT EXISTS (
+            SELECT 1 FROM "StaffAllocation" a
+            WHERE a."bookingId" = b."id"
+          )
+          OR EXISTS (
+            SELECT 1 FROM "StaffAllocation" a
+            WHERE a."bookingId" = b."id"
+              AND (
+                a."occupiedFrom" <> b."startsAt"
+                OR a."occupiedUntil" <> b."occupiedUntil"
+              )
+          )
+        )
+    `,
+  },
+  {
+    code: "legacyStaffServiceDrift",
+    sql: `
+      SELECT count(*)::int AS count
+      FROM "_ServiceToStaff" l
+      WHERE NOT EXISTS (
+        SELECT 1 FROM "StaffService" s
+        WHERE s."staffId" = l."B" AND s."serviceId" = l."A"
+      )
+    `,
+  },
+  {
+    code: "customerMissingPrimaryPhoneContact",
+    sql: `
+      SELECT count(*)::int AS count
+      FROM "Customer" c
+      WHERE btrim(c."phone") <> ''
+        AND NOT EXISTS (
+          SELECT 1 FROM "CustomerContact" cc
+          WHERE cc."customerId" = c."id"
+            AND cc."type" = 'phone'
+            AND cc."isPrimary" = true
+        )
+    `,
+  },
+];
+
+async function numberOf(
+  db: MigrationVerificationQueryable,
+  sql: string,
+  params?: unknown[],
+): Promise<number> {
+  const result = await db.query(sql, params);
+  return Number(result.rows[0]?.count ?? 0);
+}
+
+async function existingNames(
+  db: MigrationVerificationQueryable,
+  sql: string,
+): Promise<Set<string>> {
+  const result = await db.query(sql);
+  return new Set(result.rows.map((row) => String(Object.values(row)[0])));
+}
+
+/**
+ * Verifica invariantes posteriores a las migraciones H2 sobre cualquier
+ * conexión PostgreSQL con el esquema aplicado. No lee ni imprime PII.
+ */
+export async function verifyMigrationData(
+  db: MigrationVerificationQueryable,
+): Promise<MigrationVerificationReport> {
+  const counts: Record<string, number> = {};
+  for (const table of COUNTED_TABLES) {
+    counts[table] = await numberOf(
+      db,
+      `SELECT count(*)::int AS count FROM "${table}"`,
+    );
+  }
+
+  const sums: Record<string, number> = {
+    bookingPriceCents: Number(
+      (
+        await db.query(
+          `SELECT COALESCE(SUM("priceCents"), 0)::bigint AS sum FROM "Booking"`,
+        )
+      ).rows[0]?.sum ?? 0,
+    ),
+    legacyBookingPriceCents: Number(
+      (
+        await db.query(
+          `SELECT COALESCE(SUM("priceCents"), 0)::bigint AS sum
+           FROM "Booking" WHERE "snapshotStatus" = 'legacy_incomplete'`,
+        )
+      ).rows[0]?.sum ?? 0,
+    ),
+    legacyBookingItemPriceCents: Number(
+      (
+        await db.query(
+          `SELECT COALESCE(SUM(i."priceCents"), 0)::bigint AS sum
+           FROM "Booking" b
+           JOIN "BookingItem" i ON i."bookingId" = b."id" AND i."order" = 1
+           WHERE b."snapshotStatus" = 'legacy_incomplete'`,
+        )
+      ).rows[0]?.sum ?? 0,
+    ),
+  };
+
+  const constraintNames = await existingNames(
+    db,
+    `SELECT c.conname
+     FROM pg_constraint c
+     JOIN pg_namespace n ON n.oid = c.connamespace
+     WHERE n.nspname = current_schema()`,
+  );
+  const indexNames = await existingNames(
+    db,
+    `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()`,
+  );
+  const triggerNames = await existingNames(
+    db,
+    `SELECT t.tgname
+     FROM pg_trigger t
+     JOIN pg_class c ON c.oid = t.tgrelid
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = current_schema() AND NOT t.tgisinternal`,
+  );
+
+  const constraints = {
+    missingConstraints: REQUIRED_CONSTRAINTS.filter(
+      (name) => !constraintNames.has(name),
+    ),
+    missingIndexes: REQUIRED_INDEXES.filter((name) => !indexNames.has(name)),
+    missingTriggers: REQUIRED_TRIGGERS.filter((name) => !triggerNames.has(name)),
+  };
+
+  const issues: MigrationVerificationIssue[] = [];
+  for (const check of DATA_CHECKS) {
+    const count = await numberOf(db, check.sql);
+    if (count > 0) issues.push({ code: check.code, count });
+  }
+  if (
+    sums.legacyBookingPriceCents !== sums.legacyBookingItemPriceCents
+  ) {
+    issues.push({
+      code: "legacyPriceCentsMismatch",
+      count: Math.abs(
+        sums.legacyBookingPriceCents - sums.legacyBookingItemPriceCents,
+      ),
+    });
+  }
+  for (const name of constraints.missingConstraints) {
+    issues.push({ code: `missingConstraint:${name}`, count: 1 });
+  }
+  for (const name of constraints.missingIndexes) {
+    issues.push({ code: `missingIndex:${name}`, count: 1 });
+  }
+  for (const name of constraints.missingTriggers) {
+    issues.push({ code: `missingTrigger:${name}`, count: 1 });
+  }
+
+  return {
+    ok: issues.length === 0,
+    checkedAt: new Date().toISOString(),
+    counts,
+    sums,
+    constraints,
+    issues,
+  };
+}

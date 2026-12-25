@@ -8,6 +8,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
+    "db:verify": "tsx scripts/verify-migration.ts",
     "owner:create": "tsx scripts/create-owner.ts",
     "demo:seed": "tsx scripts/seed-demo.ts",
     "demo:cleanup": "tsx scripts/cleanup-demo.ts",
