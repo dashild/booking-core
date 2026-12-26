@@ -11,7 +11,7 @@ export interface CustomerBookingCardData {
   endsAt: Date;
   priceCents: number;
   service: { name: string };
-  staff: { firstName: string; lastName: string };
+  staff: { firstName: string; lastName: string } | null;
 }
 
 export function CustomerBookingCard({
@@ -67,7 +67,9 @@ export function CustomerBookingCard({
         <div>
           <dt className="inline text-[#e7e1d6]/65">Profesional: </dt>
           <dd className="inline">
-            {booking.staff.firstName} {booking.staff.lastName}
+            {booking.staff
+              ? `${booking.staff.firstName} ${booking.staff.lastName}`
+              : "Sin profesional asignado"}
           </dd>
         </div>
         <div>
