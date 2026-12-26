@@ -1,0 +1,922 @@
+import type {
+  BookingSource,
+  Prisma,
+  PrismaClient,
+  Series,
+  SeriesFrequency,
+  SeriesMonthMissingPolicy,
+} from "@prisma/client";
+import { Temporal } from "@js-temporal/polyfill";
+
+import { prisma } from "../lib/prisma";
+import {
+  AUDIT_EVENT_TYPES,
+  resolveAuditActor,
+  writeAuditEvent,
+} from "./audit";
+import { BookingError } from "./booking-error";
+import {
+  assertQuoteAvailability,
+  buildBookingQuote,
+  confirmBookingQuoteInTx,
+  rescheduleQuoteBookingInTx,
+  type BookingQuoteRequest,
+  type QuoteItemRequest,
+} from "./booking-quote";
+import { resolveEffectiveService } from "./catalog";
+import { loadEffectiveScheduleWindows } from "./h3-schedules";
+import { hashIdempotencyRequest, IDEMPOTENCY_TTL_MS } from "./idempotency";
+import { cancelBookingInTransaction } from "./booking-lifecycle";
+import { requireUserPermission } from "./rbac";
+import {
+  createResourceOnlyBookingInTx,
+  getResourceAvailability,
+} from "./resources";
+import { dateInTimeZone, localTimeToInstant } from "./time";
+
+type DbClient = Prisma.TransactionClient | PrismaClient;
+
+export const SERIES_HARD_MAX_OCCURRENCES = 60;
+
+export interface SeriesOccurrencePlanInput {
+  frequency: SeriesFrequency;
+  intervalCount?: number;
+  startDate: string;
+  endDate?: string | null;
+  count?: number | null;
+  monthMissingPolicy?: SeriesMonthMissingPolicy;
+  maxOccurrences?: number;
+}
+
+export interface SeriesOccurrencePlan {
+  dates: string[];
+  /** Meses omitidos (formato YYYY-MM) cuando la política mensual es `omit`. */
+  skipped: string[];
+  maxOccurrences: number;
+}
+
+function parseDate(value: string, label: string): Temporal.PlainDate {
+  try {
+    return Temporal.PlainDate.from(value);
+  } catch {
+    throw new BookingError(`${label} no es válida.`, "invalid");
+  }
+}
+
+/**
+ * Plan determinista de ocurrencias de una serie. Aplica límites (máximo
+ * configurable, tope duro 60 y ventana máxima de 1 año) y la política de días
+ * inexistentes 29-31 en frecuencia mensual (`omit` o `adjust`).
+ */
+export function planSeriesOccurrences(
+  input: SeriesOccurrencePlanInput,
+  limits: { maxOccurrences: number; now?: Date } = { maxOccurrences: 60 },
+): SeriesOccurrencePlan {
+  const hardCap = Math.min(SERIES_HARD_MAX_OCCURRENCES, limits.maxOccurrences);
+  const maxOccurrences = input.maxOccurrences ?? hardCap;
+  if (
+    !Number.isInteger(maxOccurrences) ||
+    maxOccurrences < 1 ||
+    maxOccurrences > hardCap
+  ) {
+    throw new BookingError(
+      `El máximo de ocurrencias debe estar entre 1 y ${hardCap}.`,
+      "invalid",
+    );
+  }
+  const intervalCount = input.intervalCount ?? 1;
+  if (!Number.isInteger(intervalCount) || intervalCount < 1) {
+    throw new BookingError("El intervalo de la serie no es válido.", "invalid");
+  }
+  if (!input.endDate && !input.count) {
+    throw new BookingError(
+      "La serie necesita una fecha de fin o un número de ocurrencias.",
+      "invalid",
+    );
+  }
+  if (input.count !== undefined && input.count !== null) {
+    if (
+      !Number.isInteger(input.count) ||
+      input.count < 1 ||
+      input.count > maxOccurrences
+    ) {
+      throw new BookingError(
+        `El número de ocurrencias debe estar entre 1 y ${maxOccurrences}.`,
+        "invalid",
+      );
+    }
+  }
+  const start = parseDate(input.startDate, "La fecha de inicio");
+  const limitDate = start.add({ years: 1 });
+  let end: Temporal.PlainDate | null = null;
+  if (input.endDate) {
+    end = parseDate(input.endDate, "La fecha de fin");
+    if (Temporal.PlainDate.compare(end, start) < 0) {
+      throw new BookingError(
+        "La fecha de fin no puede ser anterior al inicio.",
+        "invalid",
+      );
+    }
+    if (Temporal.PlainDate.compare(end, limitDate) > 0) {
+      throw new BookingError(
+        "La serie no puede superar un año de duración.",
+        "invalid",
+      );
+    }
+  }
+  const monthMissingPolicy = input.monthMissingPolicy ?? "omit";
+  const dates: string[] = [];
+  const skipped: string[] = [];
+  const guard = 1000;
+  if (input.frequency === "monthly") {
+    for (let step = 0; step < guard; step += 1) {
+      if (input.count && dates.length >= input.count) break;
+      if (dates.length >= maxOccurrences) break;
+      const monthDate = start.add({ months: step * intervalCount });
+      const year = monthDate.year;
+      const month = monthDate.month;
+      const daysInMonth = monthDate.daysInMonth;
+      let candidate: Temporal.PlainDate;
+      if (start.day > daysInMonth) {
+        if (monthMissingPolicy === "adjust") {
+          candidate = Temporal.PlainDate.from({
+            year,
+            month,
+            day: daysInMonth,
+          });
+        } else {
+          skipped.push(
+            `${year}-${String(month).padStart(2, "0")}`,
+          );
+          if (Temporal.PlainDate.compare(monthDate.with({ day: 1 }), limitDate) > 0) {
+            break;
+          }
+          continue;
+        }
+      } else {
+        candidate = Temporal.PlainDate.from({ year, month, day: start.day });
+      }
+      if (Temporal.PlainDate.compare(candidate, limitDate) > 0) {
+        if (input.count && dates.length < input.count) {
+          throw new BookingError(
+            "La serie no puede superar un año de duración.",
+            "invalid",
+          );
+        }
+        break;
+      }
+      if (end && Temporal.PlainDate.compare(candidate, end) > 0) break;
+      dates.push(candidate.toString());
+    }
+  } else {
+    const stepDays =
+      input.frequency === "daily"
+        ? intervalCount
+        : input.frequency === "weekly"
+          ? intervalCount * 7
+          : intervalCount * 14;
+    for (let step = 0; step < guard; step += 1) {
+      if (input.count && dates.length >= input.count) break;
+      if (dates.length >= maxOccurrences) break;
+      const candidate = start.add({ days: step * stepDays });
+      if (Temporal.PlainDate.compare(candidate, limitDate) > 0) {
+        if (input.count && dates.length < input.count) {
+          throw new BookingError(
+            "La serie no puede superar un año de duración.",
+            "invalid",
+          );
+        }
+        break;
+      }
+      if (end && Temporal.PlainDate.compare(candidate, end) > 0) break;
+      dates.push(candidate.toString());
+    }
+  }
+  if (dates.length === 0) {
+    throw new BookingError(
+      "La serie no genera ninguna ocurrencia válida.",
+      "invalid",
+    );
+  }
+  return { dates, skipped, maxOccurrences };
+}
+
+export interface SeriesRequestInput {
+  customerId: string;
+  serviceId: string;
+  variantId?: string | null;
+  staffId?: string | null;
+  resourceId?: string | null;
+  packId?: string | null;
+  items?: readonly QuoteItemRequest[] | null;
+  frequency: SeriesFrequency;
+  intervalCount?: number;
+  startDate: string;
+  endDate?: string | null;
+  count?: number | null;
+  monthMissingPolicy?: SeriesMonthMissingPolicy;
+  timeOfDayMinute: number;
+  durationMinutes?: number | null;
+  source?: BookingSource;
+  customerNotes?: string | null;
+  internalNotes?: string | null;
+  name?: string | null;
+  maxOccurrences?: number;
+  skipDates?: readonly string[];
+  idempotencyKey?: string | null;
+  now?: Date;
+}
+
+async function loadSeriesSettings(db: DbClient) {
+  const settings = await db.businessSettings.findUnique({ where: { id: 1 } });
+  return {
+    timezone: settings?.timezone ?? "Europe/Madrid",
+    maxOccurrences: Math.min(
+      SERIES_HARD_MAX_OCCURRENCES,
+      settings?.seriesMaxOccurrences ?? SERIES_HARD_MAX_OCCURRENCES,
+    ),
+    currency: settings?.currency ?? "EUR",
+  };
+}
+
+function seriesQuoteItems(input: SeriesRequestInput): QuoteItemRequest[] {
+  if (input.items && input.items.length > 0) return [...input.items];
+  return [
+    {
+      serviceId: input.serviceId,
+      variantId: input.variantId ?? null,
+      quantity: 1,
+    },
+  ];
+}
+
+function isResourceOnly(input: SeriesRequestInput): boolean {
+  return !input.staffId && Boolean(input.resourceId);
+}
+
+export interface SeriesPreviewOccurrence {
+  date: string;
+  startsAt: string;
+  endsAt: string;
+  status: "available" | "conflict";
+  reason?: string;
+  priceCents?: number;
+}
+
+export async function previewSeries(
+  input: SeriesRequestInput,
+): Promise<{
+  timezone: string;
+  frequency: SeriesFrequency;
+  maxOccurrences: number;
+  skippedMonths: string[];
+  occurrences: SeriesPreviewOccurrence[];
+  available: number;
+  conflicts: number;
+}> {
+  const now = input.now ?? new Date();
+  const settings = await loadSeriesSettings(prisma);
+  if (
+    !Number.isInteger(input.timeOfDayMinute) ||
+    input.timeOfDayMinute < 0 ||
+    input.timeOfDayMinute > 1439
+  ) {
+    throw new BookingError("La hora de la serie no es válida.", "invalid");
+  }
+  const plan = planSeriesOccurrences(input, {
+    maxOccurrences: settings.maxOccurrences,
+  });
+  const occurrences: SeriesPreviewOccurrence[] = [];
+  for (const date of plan.dates) {
+    const startsAt = localTimeToInstant(
+      date,
+      input.timeOfDayMinute,
+      settings.timezone,
+    );
+    if (isResourceOnly(input)) {
+      const service = await prisma.service.findUnique({
+        where: { id: input.serviceId },
+        select: {
+          id: true,
+          active: true,
+          archivedAt: true,
+          priceCents: true,
+          durationMinutes: true,
+          bufferMinutes: true,
+          bufferBeforeMinutes: true,
+          bookableOnline: true,
+        },
+      });
+      if (!service || !service.active || service.archivedAt) {
+        throw new BookingError("El servicio no está disponible.", "unavailable");
+      }
+      const variant = input.variantId
+        ? await prisma.serviceVariant.findFirst({
+            where: { id: input.variantId, serviceId: service.id },
+            select: {
+              id: true,
+              active: true,
+              archivedAt: true,
+              priceCents: true,
+              durationMinutes: true,
+              bufferBeforeMinutes: true,
+              bufferAfterMinutes: true,
+            },
+          })
+        : null;
+      const effective = resolveEffectiveService({
+        service: {
+          priceCents: service.priceCents,
+          durationMinutes: service.durationMinutes,
+          bufferBeforeMinutes: service.bufferBeforeMinutes,
+          bufferAfterMinutes: service.bufferMinutes,
+          bookableOnline: service.bookableOnline,
+          active: service.active,
+          archivedAt: service.archivedAt,
+        },
+        variant,
+      });
+      const duration = input.durationMinutes ?? effective.durationMinutes;
+      const endsAt = new Date(startsAt.getTime() + duration * 60_000);
+      let conflictReason: string | undefined;
+      if (startsAt.getTime() <= now.getTime()) {
+        conflictReason = "La ocurrencia está en el pasado.";
+      } else {
+        const windows = await loadEffectiveScheduleWindows(prisma, {
+          date,
+          timezone: settings.timezone,
+          resourceId: input.resourceId,
+        });
+        const occupiedFrom = new Date(
+          startsAt.getTime() - effective.bufferBeforeMinutes * 60_000,
+        );
+        const occupiedUntil = new Date(
+          endsAt.getTime() + effective.bufferAfterMinutes * 60_000,
+        );
+        const fitsSchedule = windows.some(
+          (window) =>
+            window.start.getTime() <= occupiedFrom.getTime() &&
+            window.end.getTime() >= occupiedUntil.getTime(),
+        );
+        if (!fitsSchedule) {
+          conflictReason = "El recurso está fuera de su horario efectivo.";
+        } else {
+          const availability = await getResourceAvailability({
+            resourceId: input.resourceId!,
+            startsAt: occupiedFrom,
+            endsAt: occupiedUntil,
+            quantity: 1,
+          });
+          if (!availability.available) {
+            conflictReason =
+              availability.reason === "capacity"
+                ? "La capacidad compartida del recurso está llena."
+                : "El recurso no está disponible en ese horario.";
+          }
+        }
+      }
+      occurrences.push({
+        date,
+        startsAt: startsAt.toISOString(),
+        endsAt: endsAt.toISOString(),
+        status: conflictReason ? "conflict" : "available",
+        ...(conflictReason ? { reason: conflictReason } : {}),
+        priceCents: effective.priceCents,
+      });
+      continue;
+    }
+    if (!input.staffId) {
+      throw new BookingError(
+        "La serie necesita un profesional o un recurso.",
+        "invalid",
+      );
+    }
+    try {
+      const request: BookingQuoteRequest = {
+        customerId: input.customerId,
+        staffId: input.staffId,
+        ...(input.packId
+          ? { packId: input.packId }
+          : { items: seriesQuoteItems(input) }),
+        startsAt: startsAt.toISOString(),
+        source: input.source ?? "manual",
+        customerNotes: input.customerNotes ?? null,
+        internalNotes: input.internalNotes ?? null,
+      };
+      const quote = await buildBookingQuote(prisma, request);
+      if (startsAt.getTime() <= now.getTime()) {
+        throw new BookingError(
+          "La ocurrencia está en el pasado.",
+          "unavailable",
+        );
+      }
+      await assertQuoteAvailability(prisma, quote, now);
+      occurrences.push({
+        date,
+        startsAt: new Date(quote.startsAt).toISOString(),
+        endsAt: new Date(quote.endsAt).toISOString(),
+        status: "available",
+        priceCents: quote.priceCents,
+      });
+    } catch (error) {
+      if (error instanceof BookingError) {
+        occurrences.push({
+          date,
+          startsAt: startsAt.toISOString(),
+          endsAt: new Date(
+            startsAt.getTime() + (input.durationMinutes ?? 30) * 60_000,
+          ).toISOString(),
+          status: "conflict",
+          reason: error.message,
+        });
+      } else {
+        throw error;
+      }
+    }
+  }
+  return {
+    timezone: settings.timezone,
+    frequency: input.frequency,
+    maxOccurrences: plan.maxOccurrences,
+    skippedMonths: plan.skipped,
+    occurrences,
+    available: occurrences.filter((row) => row.status === "available").length,
+    conflicts: occurrences.filter((row) => row.status === "conflict").length,
+  };
+}
+
+export async function createSeries(input: SeriesRequestInput & {
+  actorUserId: string;
+  actorRole?: string | null;
+}) {
+  const now = input.now ?? new Date();
+  const skipDates = new Set(input.skipDates ?? []);
+  const settings = await loadSeriesSettings(prisma);
+  if (
+    !Number.isInteger(input.timeOfDayMinute) ||
+    input.timeOfDayMinute < 0 ||
+    input.timeOfDayMinute > 1439
+  ) {
+    throw new BookingError("La hora de la serie no es válida.", "invalid");
+  }
+  const plan = planSeriesOccurrences(input, {
+    maxOccurrences: settings.maxOccurrences,
+  });
+  for (const date of skipDates) {
+    if (!plan.dates.includes(date)) {
+      throw new BookingError(
+        `La fecha excluida ${date} no pertenece a la serie.`,
+        "invalid",
+      );
+    }
+  }
+  const items = seriesQuoteItems(input);
+  const config: Record<string, unknown> = {
+    items,
+    variantId: input.variantId ?? null,
+    resourceId: input.resourceId ?? null,
+    timeOfDayMinute: input.timeOfDayMinute,
+    skippedMonths: plan.skipped,
+  };
+  if (input.packId) {
+    config.packId = input.packId;
+    delete config.items;
+  }
+  const requestHash = input.idempotencyKey
+    ? hashIdempotencyRequest({
+        customerId: input.customerId,
+        serviceId: input.serviceId,
+        staffId: input.staffId ?? null,
+        resourceId: input.resourceId ?? null,
+        packId: input.packId ?? null,
+        frequency: input.frequency,
+        intervalCount: input.intervalCount ?? 1,
+        startDate: input.startDate,
+        endDate: input.endDate ?? null,
+        count: input.count ?? null,
+        timeOfDayMinute: input.timeOfDayMinute,
+        skipDates: [...skipDates].sort(),
+      })
+    : null;
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await requireUserPermission(tx, input.actorUserId, "booking.manage");
+      if (input.idempotencyKey) {
+        const existing = await tx.idempotencyRecord.findUnique({
+          where: {
+            scope_key: { scope: "series.create", key: input.idempotencyKey },
+          },
+          select: { requestHash: true, resultJson: true },
+        });
+        if (existing) {
+          if (existing.requestHash !== requestHash) {
+            throw new BookingError(
+              "La clave de idempotencia ya se usó con otra serie.",
+              "conflict",
+            );
+          }
+          const seriesId = (existing.resultJson as { seriesId?: string } | null)
+            ?.seriesId;
+          const series = seriesId
+            ? await tx.series.findUnique({ where: { id: seriesId } })
+            : null;
+          if (!series) {
+            throw new BookingError("Serie idempotente no encontrada.", "conflict");
+          }
+          const bookings = await tx.booking.findMany({
+            where: { seriesId: series.id },
+            select: { id: true },
+          });
+          return {
+            series,
+            bookingIds: bookings.map((row) => row.id),
+            skippedDates: [...skipDates].sort(),
+          };
+        }
+      }
+      const actor = await resolveAuditActor(tx, {
+        actorUserId: input.actorUserId,
+        actorRole: input.actorRole ?? null,
+        channel: "panel",
+      });
+      const series = await tx.series.create({
+        data: {
+          name: input.name?.trim().slice(0, 160) || null,
+          customerId: input.customerId,
+          serviceId: input.serviceId,
+          staffId: input.staffId ?? null,
+          resourceId: input.resourceId ?? null,
+          packId: input.packId ?? null,
+          frequency: input.frequency,
+          intervalCount: input.intervalCount ?? 1,
+          startDate: new Date(`${input.startDate}T00:00:00.000Z`),
+          endDate: input.endDate
+            ? new Date(`${input.endDate}T00:00:00.000Z`)
+            : null,
+          count: input.count ?? null,
+          monthMissingPolicy: input.monthMissingPolicy ?? "omit",
+          timeOfDayMinute: input.timeOfDayMinute,
+          durationMinutes: input.durationMinutes ?? null,
+          source: input.source ?? "manual",
+          customerNotes: input.customerNotes?.trim().slice(0, 2000) || null,
+          internalNotes: input.internalNotes?.trim().slice(0, 2000) || null,
+          status: "active",
+          maxOccurrences: plan.maxOccurrences,
+          config: config as Prisma.InputJsonValue,
+        },
+      });
+      const bookingIds: string[] = [];
+      for (const date of plan.dates) {
+        if (skipDates.has(date)) continue;
+        const startsAt = localTimeToInstant(
+          date,
+          input.timeOfDayMinute,
+          settings.timezone,
+        );
+        if (startsAt.getTime() <= now.getTime()) {
+          throw new BookingError(
+            "La serie incluye ocurrencias en el pasado; elige una fecha de inicio futura.",
+            "invalid",
+          );
+        }
+        const occurrenceKey = `${series.id}:${date}`;
+        try {
+          if (isResourceOnly(input)) {
+            const created = await createResourceOnlyBookingInTx(tx, {
+              customerId: input.customerId,
+              serviceId: input.serviceId,
+              variantId: input.variantId ?? null,
+              startsAt,
+              source: input.source ?? "manual",
+              customerNotes: input.customerNotes ?? null,
+              internalNotes: input.internalNotes ?? null,
+              seriesId: series.id,
+              occurrenceKey,
+              actor,
+              now,
+            });
+            bookingIds.push(created.id);
+          } else {
+            const request: BookingQuoteRequest = {
+              customerId: input.customerId,
+              staffId: input.staffId!,
+              ...(input.packId
+                ? { packId: input.packId }
+                : { items }),
+              startsAt: startsAt.toISOString(),
+              source: input.source ?? "manual",
+              customerNotes: input.customerNotes ?? null,
+              internalNotes: input.internalNotes ?? null,
+            };
+            const quote = await buildBookingQuote(tx, request);
+            const created = await confirmBookingQuoteInTx(tx, {
+              quote,
+              actor,
+              seriesId: series.id,
+              occurrenceKey,
+              now,
+            });
+            bookingIds.push(created.id);
+          }
+        } catch (error) {
+          if (error instanceof BookingError) {
+            if (skipDates.has(date)) continue;
+            throw new BookingError(
+              `La ocurrencia ${date} no está disponible: ${error.message} Exclúyela explícitamente o cambia la serie.`,
+              error.kind === "invalid" ? "invalid" : "conflict",
+            );
+          }
+          throw error;
+        }
+      }
+      if (bookingIds.length === 0) {
+        throw new BookingError(
+          "La serie no ha podido materializar ninguna ocurrencia.",
+          "invalid",
+        );
+      }
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.seriesCreated,
+        entityType: "Series",
+        entityId: series.id,
+        actor,
+        reason: "Serie recurrente creada",
+        newValues: {
+          frequency: series.frequency,
+          startsOn: input.startDate,
+          occurrences: bookingIds.length,
+          skippedDates: [...skipDates],
+          staffId: series.staffId,
+          resourceId: series.resourceId,
+        },
+        customerVisible: true,
+        createdAt: now,
+      });
+      if (input.idempotencyKey && requestHash) {
+        await tx.idempotencyRecord.create({
+          data: {
+            scope: "series.create",
+            key: input.idempotencyKey,
+            actorKey: input.actorUserId,
+            requestHash,
+            resultJson: { seriesId: series.id, bookingIds },
+            expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
+          },
+        });
+      }
+      return {
+        series,
+        bookingIds,
+        skippedDates: [...skipDates].sort(),
+      };
+    });
+  } catch (error) {
+    if (error instanceof BookingError) throw error;
+    throw error;
+  }
+}
+
+export async function cancelSeriesOccurrences(input: {
+  seriesId: string;
+  mode: "this" | "following" | "all";
+  bookingId?: string | null;
+  occurrenceDate?: string | null;
+  actorUserId: string;
+  actorRole?: string | null;
+  reason: string;
+  now?: Date;
+}) {
+  const now = input.now ?? new Date();
+  const reason = input.reason.trim().slice(0, 1000);
+  if (!reason) {
+    throw new BookingError("Indica el motivo de la cancelación de la serie.", "invalid");
+  }
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "booking.change_status");
+    await tx.$queryRaw`SELECT "id" FROM "Series" WHERE "id" = ${input.seriesId} FOR UPDATE`;
+    const series = await tx.series.findUnique({ where: { id: input.seriesId } });
+    if (!series) throw new BookingError("Serie no encontrada.", "invalid");
+    const actor = await resolveAuditActor(tx, {
+      actorUserId: input.actorUserId,
+      actorRole: input.actorRole ?? null,
+      channel: "panel",
+    });
+    const bookings = await tx.booking.findMany({
+      where: { seriesId: series.id },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+    });
+    let targetReference: (typeof bookings)[number] | undefined;
+    if (input.mode !== "all") {
+      if (input.bookingId) {
+        targetReference = bookings.find((row) => row.id === input.bookingId);
+      } else if (input.occurrenceDate) {
+        targetReference = bookings.find((row) =>
+          row.occurrenceKey?.endsWith(`:${input.occurrenceDate}`),
+        );
+      }
+      if (!targetReference) {
+        throw new BookingError(
+          "Indica la ocurrencia concreta de la serie.",
+          "invalid",
+        );
+      }
+      if (targetReference.startsAt.getTime() <= now.getTime()) {
+        throw new BookingError(
+          "No se pueden cancelar ocurrencias pasadas de una serie.",
+          "invalid",
+        );
+      }
+    }
+    const targets = bookings.filter((booking) => {
+      if (booking.status === "cancelled" || booking.status === "expired") {
+        return false;
+      }
+      if (booking.startsAt.getTime() <= now.getTime()) {
+        // El pasado es inmutable: nunca se cancela ni se reprograma.
+        return false;
+      }
+      if (input.mode === "all") return true;
+      if (input.mode === "this") return booking.id === targetReference!.id;
+      return booking.startsAt.getTime() >= targetReference!.startsAt.getTime();
+    });
+    if (targets.length === 0) {
+      throw new BookingError(
+        "No hay ocurrencias futuras que cancelar.",
+        "invalid",
+      );
+    }
+    const cancelledIds: string[] = [];
+    for (const target of targets) {
+      await cancelBookingInTransaction(tx, {
+        bookingId: target.id,
+        actor,
+        reason,
+        now,
+      });
+      cancelledIds.push(target.id);
+    }
+    const remaining = await tx.booking.findMany({
+      where: { seriesId: series.id },
+      select: { status: true, startsAt: true },
+    });
+    const remainingActive = remaining.filter(
+      (row) => row.status !== "cancelled" && row.status !== "expired",
+    );
+    const hasFuture = remainingActive.some(
+      (row) => row.startsAt.getTime() > now.getTime(),
+    );
+    const existingConfig =
+      series.config && typeof series.config === "object"
+        ? (series.config as Record<string, unknown>)
+        : {};
+    const nextConfig = {
+      ...existingConfig,
+      lastSplit:
+        input.mode === "this"
+          ? {
+              mode: "this",
+              bookingId: targetReference!.id,
+              at: now.toISOString(),
+            }
+          : {
+              mode: input.mode === "all" ? "all" : "following",
+              occurrenceDate: targetReference
+                ? targetReference.occurrenceKey
+                : null,
+              at: now.toISOString(),
+              cancelledIds,
+            },
+    };
+    const nextStatus = hasFuture
+      ? series.status
+      : remainingActive.length > 0
+        ? "completed"
+        : "cancelled";
+    const updated = await tx.series.update({
+      where: { id: series.id },
+      data: {
+        status: nextStatus,
+        ...(input.mode === "following" && targetReference
+          ? {
+              endDate: new Date(
+                new Date(
+                  targetReference.startsAt.getTime() - 86_400_000,
+                )
+                  .toISOString()
+                  .slice(0, 10) + "T00:00:00.000Z",
+              ),
+            }
+          : {}),
+        config: nextConfig as Prisma.InputJsonValue,
+      },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.seriesCancelled,
+      entityType: "Series",
+      entityId: series.id,
+      actor,
+      reason,
+      oldValues: {
+        status: series.status,
+        endDate: series.endDate,
+      },
+      newValues: {
+        status: updated.status,
+        mode: input.mode,
+        cancelledBookings: cancelledIds.length,
+        cancelledIds,
+      },
+      customerVisible: true,
+      createdAt: now,
+    });
+    return { series: updated, cancelledBookingIds: cancelledIds };
+  });
+}
+
+export async function rescheduleSeriesOccurrence(input: {
+  bookingId: string;
+  startsAt: Date;
+  actorUserId: string;
+  actorRole?: string | null;
+  now?: Date;
+}) {
+  const now = input.now ?? new Date();
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "booking.reschedule");
+    const booking = await tx.booking.findUnique({
+      where: { id: input.bookingId },
+      select: {
+        id: true,
+        seriesId: true,
+        startsAt: true,
+        occurrenceKey: true,
+      },
+    });
+    if (!booking || !booking.seriesId) {
+      throw new BookingError("La reserva no pertenece a una serie.", "invalid");
+    }
+    if (booking.startsAt.getTime() <= now.getTime()) {
+      throw new BookingError(
+        "No se pueden modificar ocurrencias pasadas de una serie.",
+        "invalid",
+      );
+    }
+    const actor = await resolveAuditActor(tx, {
+      actorUserId: input.actorUserId,
+      actorRole: input.actorRole ?? null,
+      channel: "panel",
+    });
+    const settings = await tx.businessSettings.findUnique({
+      where: { id: 1 },
+      select: { timezone: true },
+    });
+    const timezone = settings?.timezone ?? "Europe/Madrid";
+    const updated = await rescheduleQuoteBookingInTx(tx, {
+      bookingId: booking.id,
+      startsAt: input.startsAt,
+      actor,
+      now,
+    });
+    const newDate = dateInTimeZone(updated.startsAt, timezone);
+    const occurrenceKey = `${booking.seriesId}:${newDate}`;
+    if (occurrenceKey !== booking.occurrenceKey) {
+      const clash = await tx.booking.findFirst({
+        where: { occurrenceKey, id: { not: booking.id } },
+        select: { id: true },
+      });
+      if (clash) {
+        throw new BookingError(
+          "Ya existe otra ocurrencia de la serie en esa fecha.",
+          "conflict",
+        );
+      }
+      await tx.booking.update({
+        where: { id: booking.id },
+        data: { occurrenceKey },
+      });
+    }
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.seriesUpdated,
+      entityType: "Series",
+      entityId: booking.seriesId,
+      actor,
+      reason: "Ocurrencia reprogramada",
+      oldValues: {
+        bookingId: booking.id,
+        startsAt: booking.startsAt,
+        occurrenceKey: booking.occurrenceKey,
+      },
+      newValues: {
+        bookingId: booking.id,
+        startsAt: updated.startsAt,
+        occurrenceKey,
+      },
+      customerVisible: true,
+      createdAt: now,
+    });
+    return updated;
+  });
+}
+
+export type { Series };

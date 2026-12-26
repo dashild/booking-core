@@ -19,6 +19,8 @@ export interface StaffSchedule {
   serviceIds: ReadonlySet<string>;
   /** When present and non-empty, replaces the business weekly template. */
   weeklyHours?: WeeklyRange[];
+  /** Effective windows resolved by the advanced schedule engine for one day. */
+  windowsForDay?: Array<{ start: Date; end: Date }>;
   /** Effective service values for this staff member (catalog overrides). */
   service?: {
     durationMinutes: number;
@@ -34,6 +36,7 @@ export interface AvailabilitySettings {
   minLeadMinutes: number;
   maxLeadDays: number;
   gapMinutes: number;
+  marginOverflowPolicy?: "strict" | "before" | "after" | "both" | null;
 }
 
 export interface OccupiedInterval {
@@ -48,7 +51,7 @@ export interface AvailabilityInput {
   businessHours: WeeklyRange[];
   settings: AvailabilitySettings;
   now: Date;
-  bookings: Array<OccupiedInterval & { staffId: string; status: string }>;
+  bookings: Array<OccupiedInterval & { staffId: string | null; status: string }>;
   allocations?: Array<OccupiedInterval & { staffId: string }>;
   envelopes?: Array<OccupiedInterval & { staffId: string }>;
   holds?: Array<OccupiedInterval & { staffId: string | null }>;
@@ -115,12 +118,17 @@ export function calculateAvailability(input: AvailabilityInput): Slot[] {
     const gapMs = settings.gapMinutes * 60_000;
     const windows =
       windowsByStaff.get(member.id) ??
-      resolveScheduleWindows({
-        date,
-        timezone: settings.timezone,
-        businessHours,
-        scopeHours: member.weeklyHours,
-      });
+      (member.windowsForDay
+        ? member.windowsForDay.map((window) => ({
+            start: window.start.getTime(),
+            end: window.end.getTime(),
+          }))
+        : resolveScheduleWindows({
+            date,
+            timezone: settings.timezone,
+            businessHours,
+            scopeHours: member.weeklyHours,
+          }));
     windowsByStaff.set(member.id, windows);
     if (windows.length === 0) continue;
 
@@ -174,9 +182,21 @@ export function calculateAvailability(input: AvailabilityInput): Slot[] {
         const end = start + durationMs;
         const allocationUntil = end + afterMs;
         const occupiedUntil = allocationUntil + gapMs;
-        // Márgenes estrictos: no se recorta Bpre/Bpost/G fuera de la ventana.
-        if (occupiedFrom < window.start) continue;
-        if (occupiedUntil > window.end) continue;
+        // Márgenes estrictos por defecto; overflow configurable antes/después.
+        if (
+          occupiedFrom < window.start &&
+          settings.marginOverflowPolicy !== "before" &&
+          settings.marginOverflowPolicy !== "both"
+        ) {
+          continue;
+        }
+        if (
+          occupiedUntil > window.end &&
+          settings.marginOverflowPolicy !== "after" &&
+          settings.marginOverflowPolicy !== "both"
+        ) {
+          continue;
+        }
         if (start < earliest || start > latest) continue;
         if (occupied.some((busy) => overlaps(occupiedFrom, occupiedUntil, busy.start, busy.end))) {
           continue;

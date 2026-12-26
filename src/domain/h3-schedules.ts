@@ -1,0 +1,616 @@
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { Temporal } from "@js-temporal/polyfill";
+
+import { prisma } from "../lib/prisma";
+import {
+  AUDIT_EVENT_TYPES,
+  resolveAuditActor,
+  writeAuditEvent,
+} from "./audit";
+import { BookingError } from "./booking-error";
+import { requireUserPermission } from "./rbac";
+import { localTimeToInstant, nextLocalDate } from "./time";
+
+type DbClient = Prisma.TransactionClient | PrismaClient;
+
+export interface WeeklyRangeLike {
+  dayOfWeek: number;
+  opensMinute: number;
+  closesMinute: number;
+}
+
+export interface ScheduleRuleLike {
+  scopeType: "BUSINESS" | "STAFF" | "RESOURCE" | string;
+  staffId?: string | null;
+  resourceId?: string | null;
+  dayOfWeek: number;
+  opensMinute: number;
+  closesMinute: number;
+  active?: boolean;
+}
+
+export interface ScheduleSeasonLike {
+  scopeType: string;
+  staffId?: string | null;
+  resourceId?: string | null;
+  startsOn: Date | string;
+  endsOn: Date | string;
+  weekly: unknown;
+  active?: boolean;
+}
+
+export interface ScheduleExceptionLike {
+  scopeType: string;
+  staffId?: string | null;
+  resourceId?: string | null;
+  date: Date | string;
+  kind: string;
+  opensMinute?: number | null;
+  closesMinute?: number | null;
+  active?: boolean;
+}
+
+export interface ClosureLike {
+  startsAt: Date;
+  endsAt: Date;
+}
+
+export interface MarginOverflowSettings {
+  marginOverflowPolicy?: "strict" | "before" | "after" | "both" | null;
+}
+
+export function allowsMarginOverflow(
+  policy: string | null | undefined,
+  side: "before" | "after",
+): boolean {
+  if (policy === "both") return true;
+  if (side === "before") return policy === "before";
+  return policy === "after";
+}
+
+function dateKey(value: Date | string): string {
+  return typeof value === "string" ? value.slice(0, 10) : value.toISOString().slice(0, 10);
+}
+
+function weeklyFromSeason(value: unknown): WeeklyRangeLike[] {
+  if (!Array.isArray(value)) return [];
+  const result: WeeklyRangeLike[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
+    const row = entry as Record<string, unknown>;
+    const dayOfWeek = Number(row.dayOfWeek);
+    const opensMinute = Number(row.opensMinute);
+    const closesMinute = Number(row.closesMinute);
+    if (
+      Number.isInteger(dayOfWeek) &&
+      dayOfWeek >= 0 &&
+      dayOfWeek <= 6 &&
+      Number.isInteger(opensMinute) &&
+      Number.isInteger(closesMinute) &&
+      opensMinute >= 0 &&
+      closesMinute <= 1440 &&
+      opensMinute < closesMinute
+    ) {
+      result.push({ dayOfWeek, opensMinute, closesMinute });
+    }
+  }
+  return result;
+}
+
+function toInstantWindows(
+  date: string,
+  timezone: string,
+  ranges: readonly WeeklyRangeLike[],
+): { start: Date; end: Date }[] {
+  return ranges.map((range) => ({
+    start: localTimeToInstant(date, range.opensMinute, timezone),
+    end: localTimeToInstant(date, range.closesMinute, timezone),
+  }));
+}
+
+function subtractInterval(
+  windows: { start: Date; end: Date }[],
+  cut: { start: Date; end: Date },
+): { start: Date; end: Date }[] {
+  const result: { start: Date; end: Date }[] = [];
+  for (const window of windows) {
+    if (cut.end <= window.start || cut.start >= window.end) {
+      result.push(window);
+      continue;
+    }
+    if (cut.start > window.start) {
+      result.push({ start: window.start, end: new Date(Math.min(cut.start.getTime(), window.end.getTime())) });
+    }
+    if (cut.end < window.end) {
+      result.push({ start: new Date(Math.max(cut.end.getTime(), window.start.getTime())), end: window.end });
+    }
+  }
+  return result
+    .filter((window) => window.start.getTime() < window.end.getTime())
+    .sort((left, right) => left.start.getTime() - right.start.getTime());
+}
+
+function intersectWindows(
+  ...sets: { start: Date; end: Date }[][]
+): { start: Date; end: Date }[] {
+  if (sets.length === 0) return [];
+  let current = sets[0];
+  for (const next of sets.slice(1)) {
+    const merged: { start: Date; end: Date }[] = [];
+    for (const left of current) {
+      for (const right of next) {
+        const start = new Date(Math.max(left.start.getTime(), right.start.getTime()));
+        const end = new Date(Math.min(left.end.getTime(), right.end.getTime()));
+        if (start.getTime() < end.getTime()) merged.push({ start, end });
+      }
+    }
+    const unique = new Map<string, { start: Date; end: Date }>();
+    for (const window of merged) {
+      unique.set(`${window.start.getTime()}-${window.end.getTime()}`, window);
+    }
+    current = [...unique.values()];
+  }
+  return current.sort((left, right) => left.start.getTime() - right.start.getTime());
+}
+
+function scopeMatches(
+  entry: { scopeType: string; staffId?: string | null; resourceId?: string | null },
+  scopeType: string,
+  staffId?: string | null,
+  resourceId?: string | null,
+): boolean {
+  if (entry.scopeType !== scopeType) return false;
+  if (scopeType === "STAFF") return Boolean(staffId) && entry.staffId === staffId && !entry.resourceId;
+  if (scopeType === "RESOURCE") return Boolean(resourceId) && entry.resourceId === resourceId && !entry.staffId;
+  return !entry.staffId && !entry.resourceId;
+}
+
+export interface EffectiveScheduleInput {
+  date: string;
+  timezone: string;
+  businessHours: readonly WeeklyRangeLike[];
+  staffHoursByStaff?: ReadonlyMap<string, readonly WeeklyRangeLike[]>;
+  resourceHoursByResource?: ReadonlyMap<string, readonly WeeklyRangeLike[]>;
+  rules?: readonly ScheduleRuleLike[];
+  seasons?: readonly ScheduleSeasonLike[];
+  exceptions?: readonly ScheduleExceptionLike[];
+  closures?: readonly ClosureLike[];
+  staffId?: string | null;
+  resourceId?: string | null;
+}
+
+/**
+ * Resolver determinista de ventanas efectivas: excepción de fecha > temporada
+ * activa > regla semanal del ámbito > horario base heredado. Cierres/festivos
+ * restan del negocio salvo excepción positiva expresa; ausencias/bloqueos se
+ * restan en el motor de disponibilidad. Todos los ámbitos se intersectan.
+ */
+export function resolveEffectiveScheduleWindows(
+  input: EffectiveScheduleInput,
+): { start: Date; end: Date }[] {
+  const rules = input.rules ?? [];
+  const seasons = input.seasons ?? [];
+  const exceptions = input.exceptions ?? [];
+  const closures = input.closures ?? [];
+  const weekday = Temporal.PlainDate.from(input.date).dayOfWeek % 7;
+
+  const windowsForScope = (
+    scopeType: "BUSINESS" | "STAFF" | "RESOURCE",
+    staffId?: string | null,
+    resourceId?: string | null,
+    fallback: readonly WeeklyRangeLike[] = [],
+  ): { windows: { start: Date; end: Date }[]; hadOpenException: boolean } => {
+    const dateExceptions = exceptions.filter(
+      (entry) =>
+        entry.active !== false &&
+        dateKey(entry.date) === input.date &&
+        scopeMatches(entry, scopeType, staffId, resourceId),
+    );
+    if (dateExceptions.length > 0) {
+      // Un cierre explícito de fecha tiene prioridad determinista sobre
+      // aperturas puntuales coexistentes para el mismo ámbito y día.
+      if (dateExceptions.some((entry) => entry.kind === "closed")) {
+        return { windows: [], hadOpenException: false };
+      }
+      const open = dateExceptions.filter(
+        (entry) =>
+          entry.kind === "open" &&
+          typeof entry.opensMinute === "number" &&
+          typeof entry.closesMinute === "number" &&
+          entry.opensMinute < entry.closesMinute,
+      );
+      if (open.length > 0) {
+        return {
+          windows: toInstantWindows(
+            input.date,
+            input.timezone,
+            open.map((entry) => ({
+              dayOfWeek: weekday,
+              opensMinute: entry.opensMinute as number,
+              closesMinute: entry.closesMinute as number,
+            })),
+          ),
+          hadOpenException: true,
+        };
+      }
+      return { windows: [], hadOpenException: false };
+    }
+    const activeSeason = seasons.find(
+      (entry) =>
+        entry.active !== false &&
+        scopeMatches(entry, scopeType, staffId, resourceId) &&
+        dateKey(entry.startsOn) <= input.date &&
+        dateKey(entry.endsOn) >= input.date,
+    );
+    if (activeSeason) {
+      const ranges = weeklyFromSeason(activeSeason.weekly).filter(
+        (range) => range.dayOfWeek === weekday,
+      );
+      return {
+        windows: toInstantWindows(input.date, input.timezone, ranges),
+        hadOpenException: false,
+      };
+    }
+    const scopeRules = rules.filter(
+      (entry) =>
+        entry.active !== false &&
+        entry.dayOfWeek === weekday &&
+        scopeMatches(entry, scopeType, staffId, resourceId),
+    );
+    if (scopeRules.length > 0) {
+      return {
+        windows: toInstantWindows(input.date, input.timezone, scopeRules),
+        hadOpenException: false,
+      };
+    }
+    const fallbackDay = fallback.filter((range) => range.dayOfWeek === weekday);
+    return {
+      windows: toInstantWindows(input.date, input.timezone, fallbackDay),
+      hadOpenException: false,
+    };
+  };
+
+  const business = windowsForScope("BUSINESS", null, null, input.businessHours);
+  let businessWindows = business.windows;
+  if (businessWindows.length > 0 && !business.hadOpenException) {
+    const dayStart = localTimeToInstant(input.date, 0, input.timezone);
+    const dayEnd = localTimeToInstant(nextLocalDate(input.date), 0, input.timezone);
+    for (const closure of closures) {
+      if (closure.endsAt <= dayStart || closure.startsAt >= dayEnd) continue;
+      businessWindows = subtractInterval(businessWindows, {
+        start: closure.startsAt,
+        end: closure.endsAt,
+      });
+    }
+  }
+  if (businessWindows.length === 0) return [];
+
+  const rawStaffFallback =
+    input.staffId && input.staffHoursByStaff?.has(input.staffId)
+      ? input.staffHoursByStaff.get(input.staffId) ?? []
+      : [];
+  const staffFallback =
+    rawStaffFallback.length > 0 ? rawStaffFallback : input.businessHours;
+  const staff = input.staffId
+    ? windowsForScope("STAFF", input.staffId, null, staffFallback)
+    : { windows: businessWindows, hadOpenException: false };
+  const staffWindows = staff.windows.length > 0 ? staff.windows : [];
+
+  const rawResourceFallback =
+    input.resourceId && input.resourceHoursByResource?.has(input.resourceId)
+      ? input.resourceHoursByResource.get(input.resourceId) ?? []
+      : [];
+  const resourceFallback =
+    rawResourceFallback.length > 0
+      ? rawResourceFallback
+      : input.businessHours;
+  const resource = input.resourceId
+    ? windowsForScope("RESOURCE", null, input.resourceId, resourceFallback)
+    : { windows: businessWindows, hadOpenException: false };
+
+  const sets = [businessWindows];
+  if (input.staffId) sets.push(staffWindows);
+  if (input.resourceId) sets.push(resource.windows);
+  return intersectWindows(...sets);
+}
+
+export async function loadEffectiveScheduleWindows(
+  db: DbClient,
+  input: {
+    date: string;
+    timezone: string;
+    staffId?: string | null;
+    resourceId?: string | null;
+  },
+): Promise<{ start: Date; end: Date }[]> {
+  const dateValue = new Date(`${input.date}T00:00:00.000Z`);
+  const nextDateValue = new Date(`${nextLocalDate(input.date)}T00:00:00.000Z`);
+  const dayStart = localTimeToInstant(input.date, 0, input.timezone);
+  const dayEnd = localTimeToInstant(nextLocalDate(input.date), 0, input.timezone);
+  const [businessRows, staffRows, ruleRows, seasonRows, exceptionRows, closureRows] =
+    await Promise.all([
+      db.businessHour.findMany({
+        orderBy: [{ dayOfWeek: "asc" }, { opensMinute: "asc" }],
+      }),
+      input.staffId
+        ? db.staffHour.findMany({
+            where: { staffId: input.staffId },
+            orderBy: [{ dayOfWeek: "asc" }, { opensMinute: "asc" }],
+          })
+        : Promise.resolve([]),
+      db.scheduleRule.findMany({
+        where: {
+          active: true,
+          OR: [
+            { scopeType: "BUSINESS" },
+            ...(input.staffId
+              ? [{ scopeType: "STAFF" as const, staffId: input.staffId }]
+              : []),
+            ...(input.resourceId
+              ? [{ scopeType: "RESOURCE" as const, resourceId: input.resourceId }]
+              : []),
+          ],
+        },
+      }),
+      db.scheduleSeason.findMany({
+        where: {
+          active: true,
+          startsOn: { lte: dateValue },
+          endsOn: { gte: dateValue },
+          OR: [
+            { scopeType: "BUSINESS" },
+            ...(input.staffId
+              ? [{ scopeType: "STAFF" as const, staffId: input.staffId }]
+              : []),
+            ...(input.resourceId
+              ? [{ scopeType: "RESOURCE" as const, resourceId: input.resourceId }]
+              : []),
+          ],
+        },
+      }),
+      db.scheduleException.findMany({
+        where: {
+          active: true,
+          date: { gte: dateValue, lt: nextDateValue },
+          OR: [
+            { scopeType: "BUSINESS" },
+            ...(input.staffId
+              ? [{ scopeType: "STAFF" as const, staffId: input.staffId }]
+              : []),
+            ...(input.resourceId
+              ? [{ scopeType: "RESOURCE" as const, resourceId: input.resourceId }]
+              : []),
+          ],
+        },
+      }),
+      db.businessClosure.findMany({
+        where: { startsAt: { lt: dayEnd }, endsAt: { gt: dayStart } },
+      }),
+    ]);
+  const staffHoursByStaff = new Map<string, WeeklyRangeLike[]>();
+  if (input.staffId) {
+    staffHoursByStaff.set(
+      input.staffId,
+      staffRows.map((row) => ({
+        dayOfWeek: row.dayOfWeek,
+        opensMinute: row.opensMinute,
+        closesMinute: row.closesMinute,
+      })),
+    );
+  }
+  return resolveEffectiveScheduleWindows({
+    date: input.date,
+    timezone: input.timezone,
+    businessHours: businessRows,
+    staffHoursByStaff,
+    rules: ruleRows,
+    seasons: seasonRows,
+    exceptions: exceptionRows,
+    closures: closureRows,
+    staffId: input.staffId ?? null,
+    resourceId: input.resourceId ?? null,
+  });
+}
+
+export async function createScheduleRule(
+  input: {
+    scopeType: "BUSINESS" | "STAFF" | "RESOURCE";
+    staffId?: string | null;
+    resourceId?: string | null;
+    dayOfWeek: number;
+    opensMinute: number;
+    closesMinute: number;
+    actorUserId: string;
+  },
+) {
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "availability.manage");
+    const row = await tx.scheduleRule.create({
+      data: {
+        scopeType: input.scopeType,
+        staffId: input.scopeType === "STAFF" ? input.staffId ?? null : null,
+        resourceId: input.scopeType === "RESOURCE" ? input.resourceId ?? null : null,
+        dayOfWeek: input.dayOfWeek,
+        opensMinute: input.opensMinute,
+        closesMinute: input.closesMinute,
+        active: true,
+      },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.scheduleUpdated,
+      entityType: "ScheduleRule",
+      entityId: row.id,
+      actor: await resolveAuditActor(tx, {
+        actorUserId: input.actorUserId,
+        channel: "panel",
+      }),
+      reason: "Regla semanal de horario creada",
+      newValues: {
+        scopeType: row.scopeType,
+        dayOfWeek: row.dayOfWeek,
+        opensMinute: row.opensMinute,
+        closesMinute: row.closesMinute,
+      },
+    });
+    return row;
+  });
+}
+
+export async function createScheduleException(
+  input: {
+    scopeType: "BUSINESS" | "STAFF" | "RESOURCE";
+    staffId?: string | null;
+    resourceId?: string | null;
+    date: string;
+    kind: "closed" | "open";
+    opensMinute?: number | null;
+    closesMinute?: number | null;
+    reason: string;
+    actorUserId: string;
+  },
+) {
+  const reason = input.reason.trim();
+  if (!reason) throw new BookingError("El motivo de la excepción es obligatorio.", "invalid");
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "availability.manage");
+    const row = await tx.scheduleException.create({
+      data: {
+        scopeType: input.scopeType,
+        staffId: input.scopeType === "STAFF" ? input.staffId ?? null : null,
+        resourceId: input.scopeType === "RESOURCE" ? input.resourceId ?? null : null,
+        date: new Date(`${input.date}T00:00:00.000Z`),
+        kind: input.kind,
+        opensMinute: input.kind === "open" ? input.opensMinute ?? null : null,
+        closesMinute: input.kind === "open" ? input.closesMinute ?? null : null,
+        reason: reason.slice(0, 500),
+        authorizedByUserId: input.actorUserId,
+      },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.scheduleUpdated,
+      entityType: "ScheduleException",
+      entityId: row.id,
+      actor: await resolveAuditActor(tx, {
+        actorUserId: input.actorUserId,
+        channel: "panel",
+      }),
+      reason,
+      newValues: {
+        scopeType: row.scopeType,
+        kind: row.kind,
+        opensMinute: row.opensMinute,
+        closesMinute: row.closesMinute,
+      },
+    });
+    return row;
+  });
+}
+
+export async function createScheduleSeason(input: {
+  name: string;
+  scopeType: "BUSINESS" | "STAFF" | "RESOURCE";
+  staffId?: string | null;
+  resourceId?: string | null;
+  startsOn: string;
+  endsOn: string;
+  weekly: readonly WeeklyRangeLike[];
+  actorUserId: string;
+}) {
+  const name = input.name.trim().slice(0, 160);
+  if (!name) throw new BookingError("El nombre de la temporada es obligatorio.", "invalid");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startsOn) || !/^\d{4}-\d{2}-\d{2}$/.test(input.endsOn)) {
+    throw new BookingError("El rango de fechas de la temporada no es válido.", "invalid");
+  }
+  if (input.startsOn > input.endsOn) {
+    throw new BookingError("La temporada no puede terminar antes de empezar.", "invalid");
+  }
+  const weekly = weeklyFromSeason(input.weekly);
+  if (weekly.length !== input.weekly.length || weekly.length === 0) {
+    throw new BookingError("Las franjas semanales de la temporada no son válidas.", "invalid");
+  }
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "availability.manage");
+    const row = await tx.scheduleSeason.create({
+      data: {
+        name,
+        scopeType: input.scopeType,
+        staffId: input.scopeType === "STAFF" ? input.staffId ?? null : null,
+        resourceId:
+          input.scopeType === "RESOURCE" ? input.resourceId ?? null : null,
+        startsOn: new Date(`${input.startsOn}T00:00:00.000Z`),
+        endsOn: new Date(`${input.endsOn}T00:00:00.000Z`),
+        weekly: weekly as unknown as Prisma.InputJsonValue,
+        active: true,
+      },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.scheduleUpdated,
+      entityType: "ScheduleSeason",
+      entityId: row.id,
+      actor: await resolveAuditActor(tx, {
+        actorUserId: input.actorUserId,
+        channel: "panel",
+      }),
+      reason: "Temporada de horario creada",
+      newValues: {
+        name: row.name,
+        scopeType: row.scopeType,
+        startsOn: input.startsOn,
+        endsOn: input.endsOn,
+        weekly,
+      },
+    });
+    return row;
+  });
+}
+
+export async function analyzeScheduleImpact(input: {
+  staffId?: string | null;
+  date: string;
+  timezone: string;
+  now?: Date;
+}) {
+  const now = input.now ?? new Date();
+  const dayStart = localTimeToInstant(input.date, 0, input.timezone);
+  const dayEnd = localTimeToInstant(nextLocalDate(input.date), 0, input.timezone);
+  const bookings = await prisma.booking.findMany({
+    where: {
+      ...(input.staffId ? { staffId: input.staffId } : {}),
+      status: { notIn: ["cancelled", "expired"] },
+      startsAt: { lt: dayEnd },
+      occupiedUntil: { gt: dayStart },
+    },
+    select: {
+      id: true,
+      reference: true,
+      staffId: true,
+      startsAt: true,
+      occupiedUntil: true,
+    },
+  });
+  const impact: Array<{
+    bookingId: string;
+    reference: string;
+    reason: string;
+  }> = [];
+  for (const booking of bookings) {
+    const windows = await loadEffectiveScheduleWindows(prisma, {
+      date: input.date,
+      timezone: input.timezone,
+      staffId: booking.staffId,
+    });
+    const fits = windows.some(
+      (window) =>
+        window.start.getTime() <= booking.startsAt.getTime() &&
+        window.end.getTime() >= booking.occupiedUntil.getTime(),
+    );
+    if (!fits) {
+      impact.push({
+        bookingId: booking.id,
+        reference: booking.reference,
+        reason: "La reserva queda fuera del horario efectivo tras el cambio.",
+      });
+    }
+  }
+  return { checkedAt: now, date: input.date, impacted: impact };
+}

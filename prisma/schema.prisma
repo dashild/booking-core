@@ -115,6 +115,9 @@ model Service {
   resourceRequirements ServiceResourceRequirement[]
   bookings           Booking[]
   bookingItems       BookingItem[]
+  groupSessions      GroupSession[]
+  series             Series[]
+  waitlistEntries    WaitlistEntry[]
 
   @@index([active, displayOrder])
   @@index([categoryId, displayOrder])
@@ -139,12 +142,14 @@ model ServiceVariant {
   active              Boolean   @default(true)
   archivedAt          DateTime? @db.Timestamptz(3)
   displayOrder        Int       @default(0)
+  groupKey            String    @default("default")
   translations        Json      @default("{}")
   createdAt           DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime  @updatedAt @db.Timestamptz(3)
   staffServiceVariants StaffServiceVariant[]
   packItems           PackItem[]
   resourceRequirements ServiceResourceRequirement[]
+  bookingItems        BookingItem[]
 
   @@unique([serviceId, slug])
   @@index([serviceId, displayOrder])
@@ -206,6 +211,8 @@ model Pack {
   createdAt       DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime        @updatedAt @db.Timestamptz(3)
   items           PackItem[]
+  bookings        Booking[]
+  series          Series[]
 
   @@index([active, displayOrder])
 }
@@ -247,6 +254,16 @@ model Resource {
   updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
   groupMembers    ResourceGroupMember[]
   requirements    ServiceResourceRequirement[]
+  exclusiveAllocations ResourceExclusiveAllocation[]
+  sharedUsages    ResourceSharedUsage[]
+  blocks          ResourceBlock[]
+  scheduleRules   ScheduleRule[]
+  scheduleSeasons ScheduleSeason[]
+  scheduleExceptions ScheduleException[]
+  groupSessions   GroupSession[]
+  series          Series[]
+  waitlistEntries WaitlistEntry[]
+  waitlistOffers  WaitlistOffer[]
 
   @@index([active, displayOrder])
 }
@@ -325,6 +342,9 @@ model Customer {
   identityVerifications CustomerIdentityVerification[]
   mergeSources  CustomerMerge[] @relation("CustomerMergeSource")
   mergeTargets  CustomerMerge[] @relation("CustomerMergeTarget")
+  series        Series[]
+  groupSessionEnrollments GroupSessionEnrollment[]
+  waitlistEntries WaitlistEntry[]
   createdAt     DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -506,6 +526,13 @@ model Staff {
   bookingItems     BookingItem[]
   allocations      StaffAllocation[]
   holds            Hold[]
+  scheduleRules    ScheduleRule[]
+  scheduleSeasons  ScheduleSeason[]
+  scheduleExceptions ScheduleException[]
+  groupSessions    GroupSession[]
+  series           Series[]
+  waitlistEntries  WaitlistEntry[]
+  waitlistOffers   WaitlistOffer[]
   createdAt        DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
 
@@ -557,6 +584,9 @@ model BusinessSettings {
   gapMinutes           Int      @default(0)
   noShowToleranceMinutes Int    @default(15)
   pendingExpiryMinutes Int      @default(30)
+  marginOverflowPolicy MarginOverflowPolicy @default(strict)
+  seriesMaxOccurrences Int     @default(60)
+  waitlistOfferMinutes Int      @default(30)
   confirmationMessage  String   @default("")
   seo                  Json     @default("{}")
   legal                Json     @default("{}")
@@ -648,8 +678,8 @@ model Booking {
   reference          String        @unique
   customerId         String
   customer           Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  staffId            String
-  staff              Staff         @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  staffId            String?
+  staff              Staff?        @relation(fields: [staffId], references: [id], onDelete: Restrict)
   serviceId          String
   service            Service       @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   startsAt           DateTime      @db.Timestamptz(3)
@@ -674,6 +704,17 @@ model Booking {
   pendingExpiresAt    DateTime?     @db.Timestamptz(3)
   expiredAt           DateTime?     @db.Timestamptz(3)
   policySnapshot      Json?
+  packId             String?
+  pack               Pack?         @relation(fields: [packId], references: [id], onDelete: SetNull)
+  seriesId           String?
+  series             Series?       @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  occurrenceKey      String?       @unique
+  quoteHash          String?
+  quoteVersion       Int           @default(1)
+  occupancyExempt    Boolean       @default(false)
+  resourceExclusiveAllocations ResourceExclusiveAllocation[]
+  resourceSharedUsages ResourceSharedUsage[]
+  waitlistConversions WaitlistEntry[] @relation("WaitlistConvertedBooking")
   createdAt          DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
   notifications      NotificationMessage[]
@@ -872,6 +913,94 @@ enum HoldStatus {
   converted
 }
 
+
+enum ScheduleScopeType {
+  BUSINESS
+  STAFF
+  RESOURCE
+}
+
+enum ScheduleExceptionKind {
+  closed
+  open
+}
+
+enum MarginOverflowPolicy {
+  strict
+  before
+  after
+  both
+}
+
+enum ResourceBlockKind {
+  block
+  maintenance
+}
+
+enum GroupSessionPriceMode {
+  per_place
+  fixed
+}
+
+enum GroupSessionVisibility {
+  open
+  private
+}
+
+enum GroupSessionEnrollmentStatus {
+  pending
+  confirmed
+  cancelled
+}
+
+enum GroupSessionSeatStatus {
+  held
+  booked
+  attended
+  no_show
+  cancelled
+}
+
+enum SeriesFrequency {
+  daily
+  weekly
+  biweekly
+  monthly
+}
+
+enum SeriesMonthMissingPolicy {
+  omit
+  adjust
+}
+
+enum SeriesStatus {
+  active
+  cancelled
+  completed
+}
+
+enum WaitlistTargetType {
+  service
+  resource
+  group_session
+}
+
+enum WaitlistEntryStatus {
+  waiting
+  offered
+  converted
+  expired
+  cancelled
+}
+
+enum WaitlistOfferStatus {
+  active
+  accepted
+  declined
+  expired
+  cancelled
+}
+
 enum AuditActorType {
   customer
   admin
@@ -885,6 +1014,8 @@ model BookingItem {
   booking              Booking                  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   serviceId            String
   service              Service                  @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  variantId            String?
+  variant              ServiceVariant?          @relation(fields: [variantId], references: [id], onDelete: SetNull)
   staffId              String?
   staff                Staff?                   @relation(fields: [staffId], references: [id], onDelete: SetNull)
   order                Int                      @default(1)
@@ -911,6 +1042,8 @@ model BookingItem {
   createdAt            DateTime                 @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime                 @updatedAt @db.Timestamptz(3)
   allocations          StaffAllocation[]
+  resourceExclusiveAllocations ResourceExclusiveAllocation[]
+  resourceSharedUsages ResourceSharedUsage[]
 
   @@unique([bookingId, order])
   @@index([staffId, startsAt])
@@ -1092,4 +1225,276 @@ model Verification {
   updatedAt  DateTime @updatedAt
 
   @@index([identifier])
+}
+
+model ScheduleRule {
+  id          String            @id @default(cuid())
+  scopeType   ScheduleScopeType
+  staffId     String?
+  staff       Staff?            @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  resourceId  String?
+  resource    Resource?         @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  dayOfWeek   Int
+  opensMinute Int
+  closesMinute Int
+  active      Boolean           @default(true)
+  createdAt   DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime          @updatedAt @db.Timestamptz(3)
+
+  @@index([scopeType, staffId, dayOfWeek])
+  @@index([scopeType, resourceId, dayOfWeek])
+}
+
+model ScheduleSeason {
+  id          String            @id @default(cuid())
+  name        String
+  scopeType   ScheduleScopeType
+  staffId     String?
+  staff       Staff?            @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  resourceId  String?
+  resource    Resource?         @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  startsOn    DateTime          @db.Date
+  endsOn      DateTime          @db.Date
+  weekly      Json              @default("[]")
+  active      Boolean           @default(true)
+  createdAt   DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime          @updatedAt @db.Timestamptz(3)
+
+  @@index([scopeType, staffId, startsOn, endsOn])
+  @@index([scopeType, resourceId, startsOn, endsOn])
+}
+
+model ScheduleException {
+  id                 String               @id @default(cuid())
+  scopeType          ScheduleScopeType
+  staffId            String?
+  staff              Staff?               @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  resourceId         String?
+  resource           Resource?            @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  date               DateTime             @db.Date
+  kind               ScheduleExceptionKind
+  opensMinute        Int?
+  closesMinute       Int?
+  reason             String
+  authorizedByUserId String?
+  active             Boolean              @default(true)
+  createdAt          DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime             @updatedAt @db.Timestamptz(3)
+
+  @@index([scopeType, staffId, date])
+  @@index([scopeType, resourceId, date])
+}
+
+model ResourceBlock {
+  id          String            @id @default(cuid())
+  resourceId  String
+  resource    Resource          @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  kind        ResourceBlockKind @default(block)
+  startsAt    DateTime          @db.Timestamptz(3)
+  endsAt      DateTime          @db.Timestamptz(3)
+  reason      String?
+  createdAt   DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime          @updatedAt @db.Timestamptz(3)
+
+  @@index([resourceId, startsAt, endsAt])
+}
+
+model ResourceExclusiveAllocation {
+  id             String    @id @default(cuid())
+  resourceId     String
+  resource       Resource  @relation(fields: [resourceId], references: [id], onDelete: Restrict)
+  bookingId      String
+  booking        Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  bookingItemId  String?
+  bookingItem    BookingItem? @relation(fields: [bookingItemId], references: [id], onDelete: Cascade)
+  occupiedFrom   DateTime  @db.Timestamptz(3)
+  occupiedUntil  DateTime  @db.Timestamptz(3)
+  releasedAt     DateTime? @db.Timestamptz(3)
+  releaseReason  String?
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([resourceId, occupiedFrom, occupiedUntil])
+  @@index([bookingId])
+  @@index([bookingItemId])
+}
+
+model ResourceSharedUsage {
+  id             String    @id @default(cuid())
+  resourceId     String
+  resource       Resource  @relation(fields: [resourceId], references: [id], onDelete: Restrict)
+  bookingId      String
+  booking        Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  bookingItemId  String?
+  bookingItem    BookingItem? @relation(fields: [bookingItemId], references: [id], onDelete: Cascade)
+  startsAt       DateTime  @db.Timestamptz(3)
+  endsAt         DateTime  @db.Timestamptz(3)
+  quantity       Int       @default(1)
+  releasedAt     DateTime? @db.Timestamptz(3)
+  releaseReason  String?
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([resourceId, startsAt, endsAt])
+  @@index([bookingId])
+  @@index([bookingItemId])
+}
+
+model GroupSession {
+  id               String                  @id @default(cuid())
+  name             String
+  description      String?
+  serviceId        String?
+  service          Service?                @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  staffId          String?
+  staff            Staff?                  @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  resourceId       String?
+  resource         Resource?               @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  startsAt         DateTime                @db.Timestamptz(3)
+  endsAt           DateTime                @db.Timestamptz(3)
+  capacityMin      Int?
+  capacityMax      Int
+  priceMode        GroupSessionPriceMode   @default(per_place)
+  priceCents       Int
+  currency         String                  @default("EUR")
+  visibility       GroupSessionVisibility  @default(open)
+  active           Boolean                 @default(true)
+  archivedAt       DateTime?               @db.Timestamptz(3)
+  createdAt        DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                @updatedAt @db.Timestamptz(3)
+  enrollments      GroupSessionEnrollment[]
+  seats            GroupSessionSeat[]
+  waitlistEntries  WaitlistEntry[]
+  waitlistOffers   WaitlistOffer[]
+
+  @@index([startsAt, active])
+}
+
+model GroupSessionEnrollment {
+  id               String                        @id @default(cuid())
+  sessionId        String
+  session          GroupSession                  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  customerId       String
+  customer         Customer                      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  status           GroupSessionEnrollmentStatus  @default(pending)
+  seatsCount       Int                           @default(1)
+  totalPriceCents  Int
+  holdExpiresAt    DateTime?                     @db.Timestamptz(3)
+  idempotencyKey   String?                       @unique
+  notes            String?
+  createdAt        DateTime                      @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                      @updatedAt @db.Timestamptz(3)
+  seats            GroupSessionSeat[]
+
+  @@index([sessionId, status])
+  @@index([customerId, createdAt])
+}
+
+model GroupSessionSeat {
+  id               String                    @id @default(cuid())
+  sessionId        String
+  session          GroupSession              @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  enrollmentId     String
+  enrollment       GroupSessionEnrollment    @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  seatNumber       Int
+  participantName  String?
+  status           GroupSessionSeatStatus    @default(held)
+  createdAt        DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                  @updatedAt @db.Timestamptz(3)
+
+  @@unique([sessionId, seatNumber])
+  @@index([enrollmentId, status])
+}
+
+model Series {
+  id                 String                    @id @default(cuid())
+  name               String?
+  customerId         String
+  customer           Customer                  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  serviceId          String
+  service            Service                   @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  staffId            String?
+  staff              Staff?                    @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  resourceId         String?
+  resource           Resource?                 @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  packId             String?
+  pack               Pack?                     @relation(fields: [packId], references: [id], onDelete: SetNull)
+  frequency          SeriesFrequency
+  intervalCount      Int                       @default(1)
+  startDate          DateTime                  @db.Date
+  endDate            DateTime?                 @db.Date
+  count              Int?
+  monthMissingPolicy SeriesMonthMissingPolicy   @default(omit)
+  timeOfDayMinute    Int
+  durationMinutes    Int?
+  source             BookingSource             @default(manual)
+  customerNotes      String?
+  internalNotes      String?
+  status             SeriesStatus              @default(active)
+  maxOccurrences     Int                       @default(60)
+  config             Json                      @default("{}")
+  createdAt          DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                  @updatedAt @db.Timestamptz(3)
+  bookings           Booking[]
+
+  @@index([customerId, status])
+  @@index([staffId, startDate])
+}
+
+model WaitlistEntry {
+  id                 String                 @id @default(cuid())
+  customerId         String?
+  customer           Customer?              @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  guestName          String?
+  guestPhone         String?
+  guestEmail         String?
+  targetType         WaitlistTargetType
+  serviceId          String?
+  service            Service?               @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  resourceId         String?
+  resource           Resource?              @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  sessionId          String?
+  session            GroupSession?          @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  staffId            String?
+  staff              Staff?                 @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  preferredDateFrom  DateTime?              @db.Date
+  preferredDateTo    DateTime?              @db.Date
+  preferredTimeFrom  Int?
+  preferredTimeTo    Int?
+  partySize          Int                    @default(1)
+  status             WaitlistEntryStatus    @default(waiting)
+  offerExpiresAt     DateTime?              @db.Timestamptz(3)
+  convertedBookingId String?
+  convertedBooking   Booking?               @relation("WaitlistConvertedBooking", fields: [convertedBookingId], references: [id], onDelete: SetNull)
+  notes              String?
+  createdAt          DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime               @updatedAt @db.Timestamptz(3)
+  offers             WaitlistOffer[]
+
+  @@index([targetType, status, createdAt])
+  @@index([customerId, status])
+  @@index([serviceId, status, createdAt])
+  @@index([resourceId, status, createdAt])
+  @@index([sessionId, status, createdAt])
+}
+
+model WaitlistOffer {
+  id          String             @id @default(cuid())
+  entryId     String
+  entry       WaitlistEntry      @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  startsAt    DateTime           @db.Timestamptz(3)
+  endsAt      DateTime           @db.Timestamptz(3)
+  staffId     String?
+  staff       Staff?             @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  resourceId  String?
+  resource    Resource?          @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  sessionId   String?
+  session     GroupSession?      @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  expiresAt   DateTime           @db.Timestamptz(3)
+  status      WaitlistOfferStatus @default(active)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime           @updatedAt @db.Timestamptz(3)
+
+  @@index([entryId, status, expiresAt])
+  @@index([sessionId, status])
 }

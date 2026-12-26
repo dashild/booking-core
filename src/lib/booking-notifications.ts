@@ -167,7 +167,7 @@ function buildContent(
   const reference = booking.reference;
   const customerName = `${booking.customer.firstName} ${booking.customer.lastName}`.trim();
   const staffName =
-    `${booking.staff.firstName} ${booking.staff.lastName}`.trim();
+    `${(booking.staff?.firstName ?? "Sin profesional")} ${(booking.staff?.lastName ?? "")}`.trim();
 
   let subject: string;
   let title: string;

@@ -1,5 +1,8 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 
+import { expireExpiredGroupSessionEnrollments } from "../domain/group-sessions";
+import { expireExpiredWaitlistOffers } from "../domain/waitlist";
+import { prisma } from "./prisma";
 import {
   processDueBookingReminders,
   processNotificationOutbox,
@@ -42,6 +45,8 @@ export interface SchedulerResult {
   delivered: number;
   failed: number;
   deadLettered: number;
+  expiredGroupEnrollments: number;
+  expiredWaitlistOffers: number;
 }
 
 const EMPTY_RESULT = {
@@ -51,6 +56,8 @@ const EMPTY_RESULT = {
   delivered: 0,
   failed: 0,
   deadLettered: 0,
+  expiredGroupEnrollments: 0,
+  expiredWaitlistOffers: 0,
 };
 
 export async function runScheduler(input: {
@@ -73,10 +80,17 @@ export async function runScheduler(input: {
     workerId: input.workerId ?? `scheduler-${randomUUID()}`,
     ...(input.limit ? { limit: input.limit } : {}),
   });
+  const expiredGroupEnrollments = await expireExpiredGroupSessionEnrollments(
+    prisma,
+    now,
+  );
+  const expiredWaitlistOffers = await expireExpiredWaitlistOffers(prisma, now);
   const summary: SchedulerResult = {
     ok: true,
     ...reminders,
     ...outbox,
+    expiredGroupEnrollments,
+    expiredWaitlistOffers,
   };
   console.log("scheduler-notifications", {
     mode: input.mode,

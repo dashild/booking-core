@@ -87,12 +87,14 @@ type CalendarBookingRow = {
   status: BookingStatus;
   customer: { firstName: string; lastName: string };
   service: { name: string };
-  staff: { firstName: string; lastName: string };
+  staff: { firstName: string; lastName: string } | null;
 };
 
 function toEventDto(booking: CalendarBookingRow): CalendarEventDto {
   const customerName = `${booking.customer.firstName} ${booking.customer.lastName}`.trim();
-  const staffName = `${booking.staff.firstName} ${booking.staff.lastName}`.trim();
+  const staffName = booking.staff
+    ? `${booking.staff.firstName} ${booking.staff.lastName}`.trim()
+    : "Sin profesional";
   return {
     id: booking.id,
     title: `${customerName} · ${booking.service.name}`,

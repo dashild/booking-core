@@ -43,6 +43,18 @@ const COUNTED_TABLES = [
   "ServiceVariant",
   "Pack",
   "Resource",
+  "ScheduleRule",
+  "ScheduleSeason",
+  "ScheduleException",
+  "ResourceBlock",
+  "ResourceExclusiveAllocation",
+  "ResourceSharedUsage",
+  "GroupSession",
+  "GroupSessionEnrollment",
+  "GroupSessionSeat",
+  "Series",
+  "WaitlistEntry",
+  "WaitlistOffer",
 ] as const;
 
 const REQUIRED_CONSTRAINTS = [
@@ -70,6 +82,20 @@ const REQUIRED_CONSTRAINTS = [
   "AuditRedaction_valid",
   "Booking_lifecycle_values",
   "BusinessSettings_lifecycle_values",
+  "BusinessSettings_h3_values",
+  "ScheduleRule_valid_values",
+  "ScheduleSeason_valid_values",
+  "ScheduleException_valid_values",
+  "ResourceBlock_valid_range",
+  "ResourceExclusiveAllocation_valid_range",
+  "ResourceExclusiveAllocation_resource_no_overlap",
+  "ResourceSharedUsage_valid_values",
+  "GroupSession_valid_values",
+  "GroupSessionEnrollment_valid_values",
+  "GroupSessionSeat_valid_values",
+  "Series_valid_values",
+  "WaitlistEntry_valid_values",
+  "WaitlistOffer_valid_range",
 ] as const;
 
 const REQUIRED_INDEXES = [
@@ -124,6 +150,8 @@ const DATA_CHECKS: Array<{ code: string; sql: string }> = [
       SELECT count(*)::int AS count
       FROM "Booking" b
       WHERE b."status" <> 'cancelled'
+        AND b."status" <> 'expired'
+        AND b."staffId" IS NOT NULL
         AND NOT EXISTS (
           SELECT 1 FROM "StaffAllocation" a
           WHERE a."bookingId" = b."id" AND a."releasedAt" IS NULL

@@ -28,7 +28,9 @@ import { isExclusionViolation } from "./db-errors";
 import { expireExpiredHolds } from "./holds";
 import { lockOccupancyScopes } from "./locks";
 import { requireUserPermission } from "./rbac";
+import { releaseResourcesForBooking } from "./resources";
 import { resolveScheduleWindows, type WeeklyRange } from "./schedule";
+import { notifyWaitlistBestEffort } from "./waitlist";
 import { dateInTimeZone, nextLocalDate } from "./time";
 
 type DbClient = Prisma.TransactionClient | PrismaClient;
@@ -57,7 +59,9 @@ export async function lockBookingState(
     select: { id: true, staffId: true },
   });
   if (!initial) throw new BookingError("Reserva no encontrada.", "invalid");
-  await lockOccupancyScopes(tx, [{ type: "Staff", id: initial.staffId }]);
+  if (initial.staffId) {
+    await lockOccupancyScopes(tx, [{ type: "Staff", id: initial.staffId }]);
+  }
   await expireExpiredHolds(tx, now);
   const locked = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT "id" FROM "Booking" WHERE "id" = ${bookingId} FOR UPDATE
@@ -80,6 +84,7 @@ export async function lockBookingState(
       id: "",
       bookingId: booking.id,
       serviceId: booking.serviceId,
+      variantId: null,
       staffId: booking.staffId,
       order: 1,
       startsAt: booking.startsAt,
@@ -470,15 +475,47 @@ async function applyBookingStatusCore(
     input.releaseAllocations === true ||
     input.releaseAllocationsForCorrection === true;
   if (release) {
+    const releaseReason =
+      input.releaseReason?.trim().slice(0, 500) ||
+      input.reason?.trim().slice(0, 500) ||
+      (input.target === "expired" ? "expired" : "cancelled");
+    const resourceRows = await Promise.all([
+      tx.resourceExclusiveAllocation.findMany({
+        where: { bookingId: booking.id, releasedAt: null },
+        select: { resourceId: true },
+      }),
+      tx.resourceSharedUsage.findMany({
+        where: { bookingId: booking.id, releasedAt: null },
+        select: { resourceId: true },
+      }),
+    ]);
+    const resourceIds = [
+      ...new Set(
+        resourceRows.flat().map((row) => row.resourceId),
+      ),
+    ];
     await tx.staffAllocation.updateMany({
       where: { bookingId: booking.id, releasedAt: null },
       data: {
         releasedAt: input.now,
-        releaseReason:
-          input.releaseReason?.trim().slice(0, 500) ||
-          input.reason?.trim().slice(0, 500) ||
-          (input.target === "expired" ? "expired" : "cancelled"),
+        releaseReason,
       },
+    });
+    if (resourceIds.length > 0 || booking.staffId === null) {
+      await releaseResourcesForBooking(tx, {
+        bookingId: booking.id,
+        now: input.now,
+        reason: releaseReason,
+      });
+    }
+    await notifyWaitlistBestEffort(tx, {
+      startsAt: booking.startsAt,
+      endsAt: booking.occupiedUntil,
+      staffId: booking.staffId,
+      serviceId: booking.serviceId,
+      resourceIds,
+      now: input.now,
+      actorUserId: input.actor.userId ?? null,
     });
   }
 
@@ -597,6 +634,12 @@ async function performTransitionLocked(
       throw new BookingError(
         "La cita ya ha finalizado y no se puede iniciar.",
         "unavailable",
+      );
+    }
+    if (!booking.staffId) {
+      throw new BookingError(
+        "Una reserva sin profesional no usa el inicio por agenda de personal.",
+        "invalid",
       );
     }
     if (!allocation || allocation.releasedAt !== null) {
@@ -1186,6 +1229,32 @@ export async function releaseBookingEarly(input: {
         data: { envelopeUntil: newOccupiedUntil },
       });
     }
+    if (shrinksAllocation) {
+      await tx.resourceExclusiveAllocation.updateMany({
+        where: {
+          bookingId: booking.id,
+          releasedAt: null,
+          occupiedUntil: { gt: newAllocationUntil },
+        },
+        data: { occupiedUntil: newAllocationUntil },
+      });
+      await tx.resourceSharedUsage.updateMany({
+        where: {
+          bookingId: booking.id,
+          releasedAt: null,
+          endsAt: { gt: newAllocationUntil },
+        },
+        data: { endsAt: newAllocationUntil },
+      });
+    }
+    await notifyWaitlistBestEffort(tx, {
+      startsAt: newOccupiedUntil,
+      endsAt: currentOccupiedUntil,
+      staffId: booking.staffId,
+      serviceId: booking.serviceId,
+      now,
+      actorUserId: input.actorUserId,
+    });
     await writeAuditEvent(tx, {
       eventType: AUDIT_EVENT_TYPES.bookingReleasedEarly,
       entityType: "Booking",
@@ -1309,7 +1378,7 @@ export async function correctBookingStatus(
           ? rangeForCorrection(booking, item, input.toStatus, now)
           : null;
 
-      if (targetRange) {
+      if (targetRange && booking.staffId) {
         await assertRangeFreeForStaff(tx, {
           bookingId: booking.id,
           staffId: booking.staffId,
@@ -1414,6 +1483,12 @@ export async function correctBookingStatus(
           }
         } else {
           const itemId = item.id || null;
+          if (!booking.staffId) {
+            throw new BookingError(
+              "La reserva sin profesional no tiene allocation de personal.",
+              "invalid",
+            );
+          }
           await tx.staffAllocation.create({
             data: {
               bookingId: booking.id,

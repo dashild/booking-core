@@ -9,6 +9,9 @@ import {
 } from "./availability";
 import { dayBounds } from "./time";
 import { resolveEffectiveForStaffIds } from "./effective-service";
+import { fitsSharedCapacity } from "./capacity";
+import { loadEffectiveScheduleWindows } from "./h3-schedules";
+import { loadRequirementsForService } from "./resources";
 
 type DbClient = Prisma.TransactionClient | PrismaClient;
 
@@ -80,6 +83,7 @@ export async function calculateAvailabilityForStaff(
       status: { notIn: ["cancelled", "expired"] },
       startsAt: { lt: bounds.end },
       occupiedUntil: { gt: bounds.start },
+      occupancyExempt: false,
       ...(input.excludeBookingId ? { id: { not: input.excludeBookingId } } : {}),
     },
     select: { staffId: true, startsAt: true, occupiedUntil: true, status: true },
@@ -99,6 +103,7 @@ export async function calculateAvailabilityForStaff(
       booking: {
         staffId: { in: eligibleStaff },
         status: { notIn: ["cancelled", "expired"] },
+        occupancyExempt: false,
       },
       envelopeFrom: { lt: bounds.end },
       envelopeUntil: { gt: bounds.start },
@@ -138,14 +143,42 @@ export async function calculateAvailabilityForStaff(
     },
     select: { staffId: true, startsAt: true, endsAt: true },
   });
+  const unreleasedGaps = await db.bookingGap.findMany({
+    where: {
+      releasedAt: null,
+      startsAt: { lt: bounds.end },
+      endsAt: { gt: bounds.start },
+      booking: { staffId: { in: eligibleStaff } },
+    },
+    select: {
+      startsAt: true,
+      endsAt: true,
+      booking: { select: { staffId: true } },
+    },
+  });
   const closures = await db.businessClosure.findMany({
     where: { startsAt: { lt: bounds.end }, endsAt: { gt: bounds.start } },
     select: { startsAt: true, endsAt: true },
   });
 
+  const businessSettings = await db.businessSettings.findUnique({
+    where: { id: 1 },
+    select: { marginOverflowPolicy: true },
+  });
+  const windowsByStaff = new Map<string, Array<{ start: Date; end: Date }>>();
+  await Promise.all(
+    eligibleStaff.map(async (staffId) => {
+      const windows = await loadEffectiveScheduleWindows(db, {
+        date: input.date,
+        timezone,
+        staffId,
+      });
+      windowsByStaff.set(staffId, windows);
+    }),
+  );
   const baseService = { id: input.serviceId, ...input.service };
   const baseBuffers = serviceBuffers(baseService);
-  return calculateAvailability({
+  const slots = calculateAvailability({
     date: input.date,
     service: {
       id: input.serviceId,
@@ -158,6 +191,7 @@ export async function calculateAvailabilityForStaff(
         id: staffId,
         serviceIds: new Set([input.serviceId]),
         weeklyHours: staffHoursMap.get(staffId),
+        windowsForDay: windowsByStaff.get(staffId),
         service: {
           durationMinutes: effective.durationMinutes,
           bufferBeforeMinutes: effective.bufferBeforeMinutes,
@@ -170,7 +204,13 @@ export async function calculateAvailabilityForStaff(
       opensMinute: row.opensMinute,
       closesMinute: row.closesMinute,
     })),
-    settings: input.settings,
+    settings: {
+      ...input.settings,
+      marginOverflowPolicy:
+        businessSettings?.marginOverflowPolicy ??
+        input.settings.marginOverflowPolicy ??
+        "strict",
+    },
     now: input.now,
     bookings: bookings.map((row) => ({
       staffId: row.staffId,
@@ -183,11 +223,13 @@ export async function calculateAvailabilityForStaff(
       startsAt: row.occupiedFrom,
       endsAt: row.occupiedUntil,
     })),
-    envelopes: envelopes.map((row) => ({
-      staffId: row.booking.staffId,
-      startsAt: row.envelopeFrom,
-      endsAt: row.envelopeUntil,
-    })),
+    envelopes: envelopes
+      .filter((row) => row.booking.staffId !== null)
+      .map((row) => ({
+        staffId: row.booking.staffId as string,
+        startsAt: row.envelopeFrom,
+        endsAt: row.envelopeUntil,
+      })),
     holds: holds.map((row) => ({
       staffId: row.staffId,
       startsAt: row.startsAt,
@@ -198,14 +240,200 @@ export async function calculateAvailabilityForStaff(
       startsAt: row.startsAt,
       endsAt: row.endsAt,
     })),
-    blocks: blocks.map((row) => ({
-      staffId: row.staffId,
-      startsAt: row.startsAt,
-      endsAt: row.endsAt,
-    })),
+    blocks: [
+      ...blocks.map((row) => ({
+        staffId: row.staffId,
+        startsAt: row.startsAt,
+        endsAt: row.endsAt,
+      })),
+      ...unreleasedGaps
+        .filter((row) => row.booking.staffId !== null)
+        .map((row) => ({
+          staffId: row.booking.staffId as string,
+          startsAt: row.startsAt,
+          endsAt: row.endsAt,
+        })),
+    ],
     closures: closures.map((row) => ({
       startsAt: row.startsAt,
       endsAt: row.endsAt,
     })),
+  });
+  return filterSlotsByResourceAvailability(db, {
+    slots,
+    date: input.date,
+    timezone,
+    serviceId: input.serviceId,
+    bounds,
+  });
+}
+
+async function filterSlotsByResourceAvailability(
+  db: DbClient,
+  input: {
+    slots: Slot[];
+    date: string;
+    timezone: string;
+    serviceId: string;
+    bounds: { start: Date; end: Date };
+  },
+): Promise<Slot[]> {
+  if (input.slots.length === 0) return input.slots;
+  const requirements = await loadRequirementsForService(db, {
+    serviceId: input.serviceId,
+    variantId: null,
+  });
+  if (requirements.length === 0) return input.slots;
+  const [resources, groupMembers] = await Promise.all([
+    db.resource.findMany({
+      where: { active: true, archivedAt: null },
+    }),
+    db.resourceGroupMember.findMany({
+      where: { group: { active: true, archivedAt: null } },
+      select: { groupId: true, resourceId: true },
+    }),
+  ]);
+  const resourceById = new Map(resources.map((row) => [row.id, row]));
+  const membersByGroup = new Map<string, string[]>();
+  for (const member of groupMembers) {
+    const list = membersByGroup.get(member.groupId) ?? [];
+    list.push(member.resourceId);
+    membersByGroup.set(member.groupId, list);
+  }
+  const candidateIds = new Set<string>();
+  for (const requirement of requirements) {
+    if (requirement.resourceId) candidateIds.add(requirement.resourceId);
+    if (requirement.groupId) {
+      for (const id of membersByGroup.get(requirement.groupId) ?? []) {
+        candidateIds.add(id);
+      }
+    }
+  }
+  const ids = [...candidateIds];
+  if (ids.length === 0) return [];
+  const [resourceBlocks, exclusiveRows, sharedRows, windowsByResource] =
+    await Promise.all([
+      db.resourceBlock.findMany({
+        where: {
+          resourceId: { in: ids },
+          startsAt: { lt: input.bounds.end },
+          endsAt: { gt: input.bounds.start },
+        },
+        select: { resourceId: true, startsAt: true, endsAt: true },
+      }),
+      db.resourceExclusiveAllocation.findMany({
+        where: {
+          resourceId: { in: ids },
+          releasedAt: null,
+          occupiedFrom: { lt: input.bounds.end },
+          occupiedUntil: { gt: input.bounds.start },
+        },
+        select: { resourceId: true, occupiedFrom: true, occupiedUntil: true },
+      }),
+      db.resourceSharedUsage.findMany({
+        where: {
+          resourceId: { in: ids },
+          releasedAt: null,
+          startsAt: { lt: input.bounds.end },
+          endsAt: { gt: input.bounds.start },
+        },
+        select: { resourceId: true, startsAt: true, endsAt: true, quantity: true },
+      }),
+      Promise.all(
+        ids.map(async (resourceId) => ({
+          resourceId,
+          windows: await loadEffectiveScheduleWindows(db, {
+            date: input.date,
+            timezone: input.timezone,
+            resourceId,
+          }),
+        })),
+      ),
+    ]);
+  const windowsMap = new Map(
+    windowsByResource.map((entry) => [entry.resourceId, entry.windows]),
+  );
+  const overlaps = (
+    start: Date,
+    end: Date,
+    otherStart: Date,
+    otherEnd: Date,
+  ) => otherStart < end && otherEnd > start;
+  const canUse = (
+    resourceId: string,
+    from: Date,
+    until: Date,
+    quantity: number,
+  ): boolean => {
+    const resource = resourceById.get(resourceId);
+    if (!resource) return false;
+    const windows = windowsMap.get(resourceId) ?? [];
+    const fitsWindow = windows.some(
+      (window) =>
+        window.start.getTime() <= from.getTime() &&
+        window.end.getTime() >= until.getTime(),
+    );
+    if (!fitsWindow) return false;
+    if (
+      resourceBlocks.some(
+        (block) =>
+          block.resourceId === resourceId &&
+          overlaps(from, until, block.startsAt, block.endsAt),
+      )
+    ) {
+      return false;
+    }
+    const exclusiveBusy = exclusiveRows.some(
+      (row) =>
+        row.resourceId === resourceId &&
+        overlaps(from, until, row.occupiedFrom, row.occupiedUntil),
+    );
+    if (exclusiveBusy) return false;
+    const usages = sharedRows.filter(
+      (row) =>
+        row.resourceId === resourceId &&
+        overlaps(from, until, row.startsAt, row.endsAt),
+    );
+    if (resource.kind === "exclusive") {
+      if (quantity !== 1) return false;
+      return usages.length === 0;
+    }
+    return fitsSharedCapacity({
+      existing: usages.map((row) => ({
+        start: row.startsAt,
+        end: row.endsAt,
+        quantity: row.quantity,
+      })),
+      candidate: { start: from, end: until, quantity },
+      capacity: resource.capacity,
+    });
+  };
+  return input.slots.filter((slot) => {
+    const from = slot.occupiedFrom;
+    const until = slot.allocationUntil;
+    for (const requirement of requirements) {
+      if (requirement.resourceId) {
+        if (
+          !canUse(
+            requirement.resourceId,
+            from,
+            until,
+            requirement.quantity,
+          )
+        ) {
+          return false;
+        }
+        continue;
+      }
+      if (!requirement.groupId) return false;
+      const candidates = membersByGroup.get(requirement.groupId) ?? [];
+      let available = 0;
+      for (const resourceId of candidates) {
+        if (canUse(resourceId, from, until, 1)) available += 1;
+        if (available >= requirement.quantity) break;
+      }
+      if (available < requirement.quantity) return false;
+    }
+    return true;
   });
 }

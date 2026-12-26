@@ -55,6 +55,11 @@ export async function lockOccupancyScopes(
         SELECT "id" FROM "ResourceGroup" WHERE "id" = ${scope.id} FOR UPDATE
       `;
       found += rows.length;
+    } else if (scope.type === "GroupSession") {
+      const rows = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "GroupSession" WHERE "id" = ${scope.id} FOR UPDATE
+      `;
+      found += rows.length;
     } else {
       throw new Error(`Ámbito de ocupación no soportado todavía: ${scope.type}.`);
     }
