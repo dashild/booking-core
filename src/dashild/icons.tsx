@@ -9,6 +9,7 @@ import {
   CheckCheck,
   GitMerge,
   Link2,
+  Shield,
   Lock,
   LockOpen,
   Play,
@@ -43,6 +44,7 @@ export const icons: Record<string, ElementType> = {
   unlock: LockOpen,
   send: Send,
   merge: GitMerge,
+  shield: Shield,
 };
 
 export function AppIconProvider({ children }: { children: React.ReactNode }) {

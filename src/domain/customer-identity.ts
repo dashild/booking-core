@@ -12,6 +12,12 @@ import type {
 } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
+import {
+  AUDIT_EVENT_TYPES,
+  customerAuditActor,
+  resolveAuditActor,
+  writeAuditEvent,
+} from "./audit";
 import { isCustomerOnlineBlocked } from "./customer-contacts";
 import { PermissionDeniedError, requireUserPermission } from "./rbac";
 
@@ -452,7 +458,7 @@ export async function linkCustomerManually(input: {
       await lockCustomers(tx, [input.customerId]);
       const customer = await tx.customer.findUnique({
         where: { id: input.customerId },
-        select: { id: true, userId: true, mergedIntoId: true },
+        select: { id: true, userId: true, mergedIntoId: true, identityStatus: true },
       });
       if (!customer) {
         throw new CustomerIdentityError("Cliente no encontrado.");
@@ -516,6 +522,20 @@ export async function linkCustomerManually(input: {
       await cancelPendingIdentityVerifications(tx, {
         customerId: customer.id,
         now,
+      });
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.customerIdentityLinked,
+        entityType: "Customer",
+        entityId: customer.id,
+        actor: await resolveAuditActor(tx, {
+          actorUserId: input.actorUserId ?? null,
+          channel: "panel",
+        }),
+        reason: "Vinculación manual con cuenta verificada",
+        oldValues: { userId: null, identityStatus: customer.identityStatus },
+        newValues: { userId: user.id, identityStatus: "verified" },
+        customerVisible: false,
+        createdAt: now,
       });
       return { userId: user.id, email: user.email, verified: true };
     });
@@ -742,6 +762,16 @@ export async function startCustomerClaim(input: {
         requiresReview,
         evidence: "primary_email_contact",
       },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.customerClaimRequested,
+      entityType: "Customer",
+      entityId: customer.id,
+      actor: customerAuditActor(user.id, "web"),
+      reason: "Reclamación de historial iniciada por OTP",
+      newValues: { verificationId, status: "pending" },
+      customerVisible: false,
+      createdAt: now,
     });
     return { verificationId, email, code, expiresAt, requiresReview };
   });
@@ -1156,6 +1186,34 @@ async function mergeCustomerRowsTx(
     },
     select: { id: true },
   });
+  await writeAuditEvent(tx, {
+    eventType: AUDIT_EVENT_TYPES.customerMerged,
+    entityType: "Customer",
+    entityId: source.id,
+    actor: await resolveAuditActor(tx, {
+      actorUserId: input.actorUserId,
+      channel: input.actorUserId ? "panel" : "system",
+    }),
+    reason: input.reason,
+    oldValues: {
+      active: true,
+      mergedIntoId: null,
+      userId: source.userId,
+    },
+    newValues: {
+      active: false,
+      mergedIntoId: target.id,
+      movedBookings: sourceBookingIds.length,
+      movedContacts,
+      mergedNotes,
+      sourceCustomerId: source.id,
+      targetCustomerId: target.id,
+      transferredUserId,
+      absorbedUserId,
+    },
+    customerVisible: false,
+    createdAt: now,
+  });
   return {
     mergeId: merge.id,
     sourceCustomerId: source.id,
@@ -1197,6 +1255,30 @@ async function applyVerifiedClaimTx(
     now: Date;
   },
 ): Promise<string> {
+  const recordIdentityLinked = async (customerId: string) => {
+    const actor = input.actorUserId
+      ? await resolveAuditActor(tx, {
+          actorUserId: input.actorUserId,
+          channel: "panel",
+        })
+      : customerAuditActor(input.userId, "web");
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.customerIdentityLinked,
+      entityType: "Customer",
+      entityId: customerId,
+      actor,
+      reason: `Identidad verificada (${input.method})`,
+      oldValues: { userId: null },
+      newValues: {
+        userId: input.userId,
+        identityStatus: "verified",
+        verificationId: input.verificationId,
+        method: input.method,
+      },
+      customerVisible: false,
+      createdAt: input.now,
+    });
+  };
   const user = await tx.user.findUnique({
     where: { id: input.userId },
     select: {
@@ -1244,6 +1326,7 @@ async function applyVerifiedClaimTx(
       input.method,
       input.now,
     );
+    await recordIdentityLinked(target.id);
     return target.id;
   }
   if (target.userId) {
@@ -1270,6 +1353,7 @@ async function applyVerifiedClaimTx(
       input.method,
       input.now,
     );
+    await recordIdentityLinked(summary.targetCustomerId);
     return summary.targetCustomerId;
   }
   const linked = await tx.customer.updateMany({
@@ -1301,6 +1385,7 @@ async function applyVerifiedClaimTx(
     now: input.now,
     exceptIds: [input.verificationId],
   });
+  await recordIdentityLinked(target.id);
   return target.id;
 }
 
@@ -1384,6 +1469,19 @@ export async function verifyCustomerClaimCode(input: {
         },
       });
       if (verification.requiresReview) {
+        await writeAuditEvent(tx, {
+          eventType: AUDIT_EVENT_TYPES.customerClaimRequested,
+          entityType: "Customer",
+          entityId: verification.customerId,
+          actor: customerAuditActor(input.userId, "web"),
+          reason: "Reclamación de historial pendiente de revisión",
+          newValues: {
+            verificationId: verification.id,
+            status: "awaiting_review",
+          },
+          customerVisible: false,
+          createdAt: now,
+        });
         return {
           ok: true,
           result: {
@@ -1468,6 +1566,20 @@ export async function reviewCustomerClaim(input: {
           reviewNote: note,
         },
       });
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.customerClaimRejected,
+        entityType: "Customer",
+        entityId: verification.customerId,
+        actor: await resolveAuditActor(tx, {
+          actorUserId: input.reviewerUserId,
+          channel: "panel",
+        }),
+        reason: note || "Reclamación rechazada",
+        oldValues: { verificationId: verification.id, status: "awaiting_review" },
+        newValues: { verificationId: verification.id, status: "rejected" },
+        customerVisible: false,
+        createdAt: now,
+      });
       return { status: "rejected", customerId: verification.customerId };
     }
     const customerId = await applyVerifiedClaimTx(tx, {
@@ -1488,6 +1600,20 @@ export async function reviewCustomerClaim(input: {
         reviewedAt: now,
         reviewNote: note,
       },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.customerClaimApproved,
+      entityType: "Customer",
+      entityId: verification.customerId,
+      actor: await resolveAuditActor(tx, {
+        actorUserId: input.reviewerUserId,
+        channel: "panel",
+      }),
+      reason: note || "Reclamación aprobada",
+      oldValues: { verificationId: verification.id, status: "awaiting_review" },
+      newValues: { verificationId: verification.id, status: "verified" },
+      customerVisible: false,
+      createdAt: now,
     });
     return { status: "verified", customerId };
   });
@@ -1649,6 +1775,19 @@ export async function claimCustomerFromVerifiedBooking(input: {
         },
       });
       if (requiresReview) {
+        await writeAuditEvent(tx, {
+          eventType: AUDIT_EVENT_TYPES.customerClaimRequested,
+          entityType: "Customer",
+          entityId: target.id,
+          actor: customerAuditActor(user.id, "web"),
+          reason: "Reclamación de historial pendiente de revisión",
+          newValues: {
+            verificationId,
+            status: "awaiting_review",
+          },
+          customerVisible: false,
+          createdAt: now,
+        });
         return {
           status: "awaiting_review" as const,
           customerId: target.id,
@@ -1908,6 +2047,22 @@ export async function requestAccountMergeConfirmations(input: {
         expiresAt,
       });
     }
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.customerMergeRequested,
+      entityType: "Customer",
+      entityId: source.id,
+      actor: await resolveAuditActor(tx, {
+        actorUserId: input.actorUserId,
+        channel: "panel",
+      }),
+      reason: "Códigos de confirmación de fusión enviados a ambos titulares",
+      newValues: {
+        sourceCustomerId: source.id,
+        targetCustomerId: target.id,
+      },
+      customerVisible: false,
+      createdAt: now,
+    });
     return results;
   });
 }
@@ -1980,6 +2135,17 @@ export async function confirmAccountMerge(input: {
           status: "verified",
           codeHash: null,
         },
+      });
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.customerMergeConfirmed,
+        entityType: "Customer",
+        entityId: verification.customerId,
+        actor: customerAuditActor(input.userId, "web"),
+        reason: "Confirmación de fusión validada",
+        oldValues: { verificationId: verification.id, status: "pending" },
+        newValues: { verificationId: verification.id, status: "verified" },
+        customerVisible: false,
+        createdAt: now,
       });
       return { ok: true };
     },

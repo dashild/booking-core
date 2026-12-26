@@ -4,6 +4,11 @@ import { z } from "zod";
 import type { ActionHandler, CurrentUser } from "@dashild/core";
 import type { BookingStatus, PrismaClient } from "@prisma/client";
 
+import {
+  auditActorFromUser,
+  auditRoleFromUser,
+  writeBookingStatusAudit,
+} from "../../domain/audit";
 import { localTimeToInstant } from "../../domain/availability";
 import { canTransitionBooking } from "../../domain/booking-status";
 import { applyBookingFoundationStatus } from "../../domain/booking-foundation";
@@ -31,7 +36,7 @@ function handlerFor(actionName: string): ActionHandler<CurrentUser> {
     const client = db as PrismaClient;
     const booking = await client.booking.findFirst({
       where: { id },
-      select: { id: true, status: true },
+      select: { id: true, status: true, startsAt: true },
     });
     if (!booking) return { ok: false, message: "Reserva no encontrada." };
     if (!canTransitionBooking(booking.status, target)) {
@@ -41,8 +46,16 @@ function handlerFor(actionName: string): ActionHandler<CurrentUser> {
       typeof values?.cancellationReason === "string"
         ? values.cancellationReason.trim()
         : "";
+    const genericReason =
+      typeof values?.reason === "string" ? values.reason.trim() : "";
     const cancellationReason =
       requestedReason || "Cancelada manualmente desde el panel";
+    const transitionReason =
+      target === "cancelled"
+        ? cancellationReason
+        : genericReason
+          ? genericReason.slice(0, 1000)
+          : null;
     const now = new Date();
     await client.$transaction(async (tx) => {
       await tx.booking.update({
@@ -59,6 +72,20 @@ function handlerFor(actionName: string): ActionHandler<CurrentUser> {
         status: target,
         now,
         reason: target === "cancelled" ? cancellationReason : undefined,
+      });
+      await writeBookingStatusAudit(tx, {
+        bookingId: booking.id,
+        fromStatus: booking.status,
+        toStatus: target,
+        actor: auditActorFromUser(user, { channel: "panel" }),
+        reason: transitionReason,
+        oldValues: { startsAt: booking.startsAt },
+        newValues: {
+          startsAt: booking.startsAt,
+          ...(target === "cancelled" ? { cancelledAt: now } : {}),
+        },
+        customerVisible: true,
+        createdAt: now,
       });
       if (target === "confirmed" || target === "cancelled") {
         await tx.bookingEvent.create({
@@ -129,6 +156,7 @@ const rescheduleBooking: ActionHandler<CurrentUser> = async ({
       bookingId: booking.id,
       startsAt,
       actorUserId: user.id,
+      actorRole: auditRoleFromUser(user),
     });
     return {
       ok: true,

@@ -2,6 +2,12 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
+import {
+  AUDIT_EVENT_TYPES,
+  customerAuditActor,
+  resolveAuditActor,
+  writeAuditEvent,
+} from "./audit";
 import { PermissionDeniedError, requireUserPermission } from "./rbac";
 import {
   createOrUpdatePendingAccountLink,
@@ -142,6 +148,19 @@ export async function inviteCustomerAccount(
       evidence: "invitation_sent",
     });
     const token = await createInvitationRecord(tx, userId);
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.customerInvitationSent,
+      entityType: "Customer",
+      entityId: customer.id,
+      actor: await resolveAuditActor(tx, {
+        actorUserId,
+        channel: "panel",
+      }),
+      reason: "Invitación de cuenta de cliente creada",
+      oldValues: { userId: null },
+      newValues: { userId, method: "invitation", status: "pending" },
+      customerVisible: false,
+    });
     return { userId, email, name, token };
   });
 }
@@ -270,6 +289,21 @@ export async function unlinkCustomerAccount(
     if (removePending) {
       await tx.user.deleteMany({ where: { id: customer.userId, role: "customer" } });
     }
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.customerIdentityUnlinked,
+      entityType: "Customer",
+      entityId: customer.id,
+      actor: await resolveAuditActor(tx, {
+        actorUserId,
+        channel: "panel",
+      }),
+      reason: removePending
+        ? "Invitación pendiente eliminada y cuenta desvinculada"
+        : "Cuenta web desvinculada",
+      oldValues: { userId: customer.userId },
+      newValues: { userId: null },
+      customerVisible: false,
+    });
     return {
       removedPendingUser: removePending,
       email: user?.email ?? null,
@@ -348,6 +382,19 @@ export async function acceptCustomerInvitation(input: {
         value: user.id,
         identifier: { startsWith: INVITATION_PREFIX },
       },
+    });
+    const linkedCustomer = await tx.customer.findUnique({
+      where: { userId: user.id },
+      select: { id: true },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.customerInvitationAccepted,
+      entityType: linkedCustomer ? "Customer" : "User",
+      entityId: linkedCustomer?.id ?? user.id,
+      actor: customerAuditActor(user.id, "web"),
+      reason: "Invitación aceptada y cuenta verificada",
+      newValues: { method: "invitation", status: "verified" },
+      customerVisible: false,
     });
     return { userId: user.id, role: user.role };
   });

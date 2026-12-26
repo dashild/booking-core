@@ -8,6 +8,12 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import {
+  AUDIT_EVENT_TYPES,
+  computeChangedFields,
+  customerAuditActor,
+  writeAuditEvent,
+} from "../../domain/audit";
+import {
   BookingError,
 } from "../../domain/bookings";
 import {
@@ -179,6 +185,20 @@ export async function registerCustomerAction(
         select: { id: true },
       });
       await syncPrimaryContacts(tx, customer.id, { phone, email });
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.customerCreated,
+        entityType: "Customer",
+        entityId: customer.id,
+        actor: customerAuditActor(userId, "web"),
+        newValues: {
+          active: true,
+          onlineBookingBlocked: false,
+          hasPhone: true,
+          hasEmail: true,
+          userId,
+        },
+        customerVisible: false,
+      });
       await createOrUpdatePendingAccountLink(tx, {
         customerId: customer.id,
         userId,
@@ -317,7 +337,14 @@ export async function updateCustomerProfileAction(
     await prisma.$transaction(async (tx) => {
       const existing = await tx.customer.findUnique({
         where: { userId: user.id },
-        select: { id: true },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          phone: true,
+          email: true,
+          identityStatus: true,
+        },
       });
       const email = user.email.toLowerCase();
       let customerId: string;
@@ -353,6 +380,43 @@ export async function updateCustomerProfileAction(
         });
       }
       await syncPrimaryContacts(tx, customerId, { phone, email });
+      const changedFields = computeChangedFields(
+        existing
+          ? {
+              firstName: existing.firstName,
+              lastName: existing.lastName,
+              phone: existing.phone,
+              email: existing.email,
+            }
+          : null,
+        {
+          firstName: parsed.data.firstName,
+          lastName: parsed.data.lastName,
+          phone,
+          email,
+        },
+      );
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.customerProfileUpdated,
+        entityType: "Customer",
+        entityId: customerId,
+        actor: customerAuditActor(user.id, "web"),
+        reason: "Perfil actualizado por el cliente",
+        oldValues: existing
+          ? {
+              hasPhone: Boolean(existing.phone),
+              hasEmail: Boolean(existing.email),
+              identityStatus: existing.identityStatus,
+            }
+          : null,
+        newValues: {
+          hasPhone: true,
+          hasEmail: true,
+          identityStatus: "verified",
+          changedFields: changedFields.length > 0 ? changedFields : ["profile"],
+        },
+        customerVisible: false,
+      });
       await tx.user.update({
         where: { id: user.id },
         data: { name: fullName },

@@ -6,6 +6,7 @@ import {
   DEMO_UPLOAD_BUDGET,
   isDemoRateLimited,
 } from "../../lib/rate-limit";
+import { AUDIT_EVENT_TYPES, auditActorFromUser, writeAuditEvent } from "../../domain/audit";
 import { currentUserCan } from "../../domain/rbac";
 import { getCurrentUser } from "../../lib/session";
 
@@ -89,6 +90,18 @@ export async function uploadMediaAsset(formData: FormData): Promise<UploadMediaR
         data: Buffer.from(bytes),
       },
       select: { id: true },
+    });
+    await writeAuditEvent(prisma, {
+      eventType: AUDIT_EVENT_TYPES.mediaUploaded,
+      entityType: "MediaAsset",
+      entityId: asset.id,
+      actor: auditActorFromUser(user, { channel: "panel" }),
+      reason: "Imagen subida desde el panel",
+      newValues: {
+        mimeType: file.type,
+        size: bytes.byteLength,
+      },
+      customerVisible: false,
     });
     return { ok: true, url: `/media/${asset.id}` };
   } catch (error) {

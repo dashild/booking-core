@@ -39,9 +39,9 @@ test("Clientes: dos fichas comparten teléfono y el bloqueo online se audita en 
   const first = `Familia A ${suffix}`;
   const second = `Familia B ${suffix}`;
   await createCustomer(page, { firstName: first, phone });
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
   await createCustomer(page, { firstName: second, phone });
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
 
   const listPath = `/dashboard/customers?q=${encodeURIComponent(first)}`;
   await page.goto(listPath);
@@ -52,6 +52,7 @@ test("Clientes: dos fichas comparten teléfono y el bloqueo online se audita en 
   await page.getByLabel("Motivo del bloqueo", { exact: true }).fill("Uso indebido");
   await page.getByRole("button", { name: "Confirmar", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
+  await page.waitForLoadState("networkidle");
 
   await page.goto(listPath);
   card = page.locator('[data-slot="resource-card"]').filter({ hasText: first }).first();
@@ -60,6 +61,7 @@ test("Clientes: dos fichas comparten teléfono y el bloqueo online se audita en 
   await openRowAction(page, first, "Reactivar reservas online");
   await page.getByRole("button", { name: "Confirmar", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
+  await page.waitForLoadState("networkidle");
 
   await page.goto(listPath);
   card = page.locator('[data-slot="resource-card"]').filter({ hasText: first }).first();

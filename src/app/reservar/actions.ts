@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import { customerAuditActor } from "../../domain/audit";
 import { localTimeToInstant } from "../../domain/availability";
 import { BookingError, createBooking } from "../../domain/bookings";
 import { createGuestBookingArtifacts } from "../../domain/guest-access";
@@ -115,6 +116,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
           lastName: input.lastName,
           phone,
           email,
+          actor: customerAuditActor(null, "public"),
         }),
       );
       customerId = created.id;
@@ -154,6 +156,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
               phone,
               email,
               userId: user.id,
+              actor: customerAuditActor(user.id, "web"),
             });
             await verifyCustomerIdentityInTransaction(tx, {
               userId: user.id,
@@ -186,7 +189,11 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
       source: "online",
       customerNotes: input.customerNotes || null,
       guestVerificationRequired,
-      actor: { type: "customer", userId: user?.id },
+      actor: {
+        type: "customer",
+        userId: user?.id,
+        channel: user ? "web" : "public",
+      },
     });
     kickNotificationOutbox();
     if (user) {

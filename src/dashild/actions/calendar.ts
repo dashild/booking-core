@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { AUDIT_EVENT_TYPES, auditActorFromUser, writeAuditEvent } from "../../domain/audit";
 import { BookingError, createBooking } from "../../domain/bookings";
 import { localTimeToInstant } from "../../domain/availability";
 import { syncPrimaryContacts } from "../../domain/customer-contacts";
@@ -124,6 +125,7 @@ export async function createAdminBooking(formData: FormData): Promise<void> {
       source: input.source,
       customerNotes: input.customerNotes || null,
       internalNotes: input.internalNotes || null,
+      actor: { type: "admin", userId: user.id, channel: "panel" },
     });
     kickNotificationOutbox();
     redirect(`/dashboard/calendar?view=day&date=${input.date}&created=${booking.reference}`);
@@ -214,6 +216,20 @@ export async function createCustomerQuick(
         select: { id: true, firstName: true, lastName: true },
       });
       await syncPrimaryContacts(tx, created.id, { phone, email });
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.customerCreated,
+        entityType: "Customer",
+        entityId: created.id,
+        actor: auditActorFromUser(user, { channel: "panel" }),
+        newValues: {
+          active: true,
+          onlineBookingBlocked: false,
+          hasPhone: Boolean(phone),
+          hasEmail: Boolean(email),
+          hasInternalNotes: Boolean(parsed.data.internalNotes),
+        },
+        customerVisible: false,
+      });
       return created;
     });
     revalidatePath("/dashboard/customers");

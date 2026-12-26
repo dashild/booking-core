@@ -993,24 +993,49 @@ model IdempotencyRecord {
 }
 
 model AuditEvent {
-  id           String         @id @default(cuid())
-  eventType    String
-  entityType   String
-  entityId     String
-  bookingId    String?
-  booking      Booking?       @relation(fields: [bookingId], references: [id], onDelete: SetNull)
-  actorType    AuditActorType @default(system)
-  actorUserId  String?
-  actorStaffId String?
-  requestId    String?
-  reason       String?
-  oldValues    Json?
-  newValues    Json?
-  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+  id              String         @id @default(cuid())
+  eventType       String
+  entityType      String
+  entityId        String
+  bookingId       String?
+  booking         Booking?       @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  actorType       AuditActorType @default(system)
+  actorUserId     String?
+  actorStaffId    String?
+  actorRole       String?
+  requestId       String?
+  channel         String?
+  reason          String?
+  oldValues       Json?
+  newValues       Json?
+  customerVisible Boolean        @default(false)
+  redactedAt      DateTime?      @db.Timestamptz(3)
+  redactionCount  Int            @default(0)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  redactions      AuditRedaction[]
 
   @@index([entityType, entityId, createdAt])
   @@index([bookingId, createdAt])
   @@index([eventType, createdAt])
+  @@index([customerVisible, bookingId, createdAt])
+  @@index([createdAt])
+}
+
+model AuditRedaction {
+  id           String         @id @default(cuid())
+  eventId      String
+  event        AuditEvent     @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  actorType    AuditActorType @default(system)
+  actorUserId  String?
+  actorStaffId String?
+  actorRole    String?
+  reason       String
+  legalBasis   String?
+  fields       Json
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([eventId, createdAt])
+  @@index([createdAt])
 }
 
 model Session {

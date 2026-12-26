@@ -7,6 +7,16 @@ import { Temporal } from "@js-temporal/polyfill";
 
 import { localTimeToInstant } from "../../domain/availability";
 import { currentUserCan } from "../../domain/rbac";
+import {
+  addBusinessClosureWithAudit,
+  addManualBlockWithAudit,
+  addStaffAbsenceWithAudit,
+  addStaffHourWithAudit,
+  deleteBusinessClosureWithAudit,
+  deleteManualBlockWithAudit,
+  deleteStaffAbsenceWithAudit,
+  deleteStaffHourWithAudit,
+} from "../../domain/schedule-admin";
 import { parseTimeInput } from "../../domain/settings";
 import { prisma } from "../../lib/prisma";
 import { getCurrentUser } from "../../lib/session";
@@ -23,7 +33,7 @@ async function context() {
     ? await prisma.staff.findFirst({ where: { userId: user.id }, select: { id: true } })
     : null;
   if (!isManager && !ownStaff) throw new Error("Sin perfil de personal.");
-  return { isManager, ownStaffId: ownStaff?.id ?? null };
+  return { isManager, ownStaffId: ownStaff?.id ?? null, user };
 }
 
 function back(staffId: string | null | undefined, error?: string): never {
@@ -68,7 +78,7 @@ function revalidateAvailability() {
 const staffIdSchema = z.object({ staffId: z.string().min(1).max(64) });
 
 export async function addStaffHour(formData: FormData): Promise<void> {
-  const { isManager, ownStaffId } = await context();
+  const { isManager, ownStaffId, user } = await context();
   const rawStaff = String(formData.get("staffId") ?? "");
   const staffId = isManager ? rawStaff : ownStaffId ?? "";
   const parsed = staffIdSchema.safeParse({ staffId });
@@ -81,18 +91,24 @@ export async function addStaffHour(formData: FormData): Promise<void> {
   }
   const staff = await prisma.staff.findUnique({ where: { id: staffId }, select: { id: true } });
   if (!staff) back(staffId, "El profesional no existe.");
-  await prisma.staffHour.create({ data: { staffId, dayOfWeek, opensMinute, closesMinute } });
+  await addStaffHourWithAudit({
+    staffId,
+    dayOfWeek,
+    opensMinute,
+    closesMinute,
+    actorUserId: user.id,
+  });
   revalidateAvailability();
   back(staffId);
 }
 
 export async function deleteStaffHour(formData: FormData): Promise<void> {
-  const { isManager, ownStaffId } = await context();
+  const { isManager, ownStaffId, user } = await context();
   const id = String(formData.get("id") ?? "");
   if (!id) back(null, "Franja no válida.");
   const existing = await prisma.staffHour.findUnique({ where: { id }, select: { id: true, staffId: true } });
   if (!existing || (!isManager && existing.staffId !== ownStaffId)) back(null, "Franja no encontrada.");
-  await prisma.staffHour.delete({ where: { id: existing.id } });
+  await deleteStaffHourWithAudit({ id: existing.id, actorUserId: user.id });
   revalidateAvailability();
   back(existing.staffId);
 }
@@ -105,7 +121,7 @@ const absenceSchema = z.object({
 });
 
 export async function addStaffAbsence(formData: FormData): Promise<void> {
-  const { isManager, ownStaffId } = await context();
+  const { isManager, ownStaffId, user } = await context();
   const raw = Object.fromEntries(formData);
   const rawStaff = String(raw.staffId ?? "");
   const staffId = isManager ? rawStaff : ownStaffId ?? "";
@@ -123,20 +139,25 @@ export async function addStaffAbsence(formData: FormData): Promise<void> {
   if (startsAt >= endsAt) back(staffId, "El fin debe ser posterior al inicio.");
   const staff = await prisma.staff.findUnique({ where: { id: staffId }, select: { id: true } });
   if (!staff) back(staffId, "El profesional no existe.");
-  await prisma.staffAbsence.create({
-    data: { staffId, kind: parsed.data.kind, startsAt, endsAt, notes: parsed.data.notes || null },
+  await addStaffAbsenceWithAudit({
+    staffId,
+    kind: parsed.data.kind,
+    startsAt,
+    endsAt,
+    notes: parsed.data.notes || null,
+    actorUserId: user.id,
   });
   revalidateAvailability();
   back(staffId);
 }
 
 export async function deleteStaffAbsence(formData: FormData): Promise<void> {
-  const { isManager, ownStaffId } = await context();
+  const { isManager, ownStaffId, user } = await context();
   const id = String(formData.get("id") ?? "");
   if (!id) back(null, "Ausencia no válida.");
   const existing = await prisma.staffAbsence.findUnique({ where: { id }, select: { id: true, staffId: true } });
   if (!existing || (!isManager && existing.staffId !== ownStaffId)) back(null, "Ausencia no encontrada.");
-  await prisma.staffAbsence.delete({ where: { id: existing.id } });
+  await deleteStaffAbsenceWithAudit({ id: existing.id, actorUserId: user.id });
   revalidateAvailability();
   back(existing.staffId);
 }
@@ -148,7 +169,7 @@ const blockSchema = z.object({
 });
 
 export async function addManualBlock(formData: FormData): Promise<void> {
-  const { isManager, ownStaffId } = await context();
+  const { isManager, ownStaffId, user } = await context();
   const raw = Object.fromEntries(formData);
   const requestedStaff = String(raw.staffId ?? "");
   const staffId = isManager ? (requestedStaff || null) : ownStaffId;
@@ -165,20 +186,24 @@ export async function addManualBlock(formData: FormData): Promise<void> {
     back(staffId, error instanceof Error ? error.message : "Fecha no válida.");
   }
   if (startsAt >= endsAt) back(staffId, "El fin debe ser posterior al inicio.");
-  await prisma.manualBlock.create({
-    data: { staffId, startsAt, endsAt, reason: parsed.data.reason || null },
+  await addManualBlockWithAudit({
+    staffId,
+    startsAt,
+    endsAt,
+    reason: parsed.data.reason || null,
+    actorUserId: user.id,
   });
   revalidateAvailability();
   back(staffId);
 }
 
 export async function deleteManualBlock(formData: FormData): Promise<void> {
-  const { isManager, ownStaffId } = await context();
+  const { isManager, ownStaffId, user } = await context();
   const id = String(formData.get("id") ?? "");
   if (!id) back(null, "Bloqueo no válido.");
   const existing = await prisma.manualBlock.findUnique({ where: { id }, select: { id: true, staffId: true } });
   if (!existing || (!isManager && existing.staffId !== ownStaffId)) back(null, "Bloqueo no encontrado.");
-  await prisma.manualBlock.delete({ where: { id: existing.id } });
+  await deleteManualBlockWithAudit({ id: existing.id, actorUserId: user.id });
   revalidateAvailability();
   back(existing.staffId);
 }
@@ -189,7 +214,7 @@ const closureSchema = z.object({
 });
 
 export async function addBusinessClosure(formData: FormData): Promise<void> {
-  const { isManager } = await context();
+  const { isManager, user } = await context();
   if (!isManager) throw new Error("Sin permiso para cerrar el negocio.");
   const parsed = closureSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) back(null, "Revisa las fechas y el motivo del cierre.");
@@ -203,19 +228,22 @@ export async function addBusinessClosure(formData: FormData): Promise<void> {
     back(null, error instanceof Error ? error.message : "Fecha no válida.");
   }
   if (startsAt >= endsAt) back(null, "El fin debe ser posterior al inicio.");
-  await prisma.businessClosure.create({
-    data: { startsAt, endsAt, reason: parsed.data.reason },
+  await addBusinessClosureWithAudit({
+    startsAt,
+    endsAt,
+    reason: parsed.data.reason,
+    actorUserId: user.id,
   });
   revalidateAvailability();
   back(null);
 }
 
 export async function deleteBusinessClosure(formData: FormData): Promise<void> {
-  const { isManager } = await context();
+  const { isManager, user } = await context();
   if (!isManager) throw new Error("Sin permiso para editar cierres.");
   const id = String(formData.get("id") ?? "");
   if (!id) back(null, "Cierre no válido.");
-  await prisma.businessClosure.deleteMany({ where: { id } });
+  await deleteBusinessClosureWithAudit({ id, actorUserId: user.id });
   revalidateAvailability();
   back(null);
 }

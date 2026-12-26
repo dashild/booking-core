@@ -2,6 +2,11 @@ import type { ActionHandler, CurrentUser } from "@dashild/core";
 import type { PrismaClient } from "@prisma/client";
 
 import {
+  AUDIT_EVENT_TYPES,
+  auditActorFromUser,
+  writeAuditEvent,
+} from "../../domain/audit";
+import {
   createInvitationRecord,
   deleteUserInvitations,
 } from "../../domain/customer-invitations";
@@ -10,7 +15,7 @@ import {
   teamInvitationUrl,
 } from "../../lib/account-emails";
 
-const resendStaffInvite: ActionHandler<CurrentUser> = async ({ db, id }) => {
+const resendStaffInvite: ActionHandler<CurrentUser> = async ({ db, id, user }) => {
   if (!id) return { ok: false, message: "Miembro del personal no válido." };
   const client = db as PrismaClient;
   const staff = await client.staff.findUnique({
@@ -53,6 +58,15 @@ const resendStaffInvite: ActionHandler<CurrentUser> = async ({ db, id }) => {
       teamInvitationUrl(token),
       staff.user.role,
     );
+    await writeAuditEvent(client, {
+      eventType: AUDIT_EVENT_TYPES.staffInvitationSent,
+      entityType: "Staff",
+      entityId: staff.id,
+      actor: auditActorFromUser(user, { channel: "panel" }),
+      reason: "Invitación de acceso al panel reenviada",
+      newValues: { method: "invitation", status: "pending" },
+      customerVisible: false,
+    });
     return { ok: true, message: `Invitación enviada a ${email}.` };
   } catch (error) {
     console.error("No se pudo reenviar la invitación de equipo", {

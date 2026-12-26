@@ -11,6 +11,7 @@ import { notificationResource } from "./resources/notification";
 import { settingsPage } from "./pages/settings";
 import { calendarPage } from "./pages/calendar";
 import { availabilityPage } from "./pages/availability";
+import { auditPage } from "./pages/audit";
 import { dashboardOverviewWidget, upcomingBookingsWidget } from "./widgets/dashboard-overview";
 import { quickActionsWidget } from "./widgets/quick-actions";
 
@@ -32,7 +33,7 @@ export const panel = definePanel({
   },
   navigation: {
     dashboard: { group: "Panel", order: 0 },
-    groups: ["Panel", "Operaciones", "Negocio"],
+    groups: ["Panel", "Operaciones", "Negocio", "Seguridad"],
   },
   resources: [
     serviceResource,
@@ -41,7 +42,7 @@ export const panel = definePanel({
     bookingResource,
     notificationResource,
   ],
-  pages: [calendarPage, availabilityPage, settingsPage],
+  pages: [calendarPage, availabilityPage, settingsPage, auditPage],
   widgets: [dashboardOverviewWidget, quickActionsWidget, upcomingBookingsWidget],
   auth: {
     getCurrentUser,

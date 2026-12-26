@@ -62,6 +62,8 @@ export const PERMISSION_CATALOG = [
   { key: "settings.manage", group: "Configuración", label: "Gestionar configuración" },
   { key: "media.manage", group: "Medios", label: "Subir imágenes" },
   { key: "rbac.manage", group: "Seguridad", label: "Gestionar roles y permisos" },
+  { key: "audit.view", group: "Seguridad", label: "Ver auditoría" },
+  { key: "audit.redact", group: "Seguridad", label: "Redactar datos en auditoría" },
 ] as const;
 
 export type PermissionKey = (typeof PERMISSION_CATALOG)[number]["key"];

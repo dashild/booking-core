@@ -3,6 +3,12 @@ import type { BookingStatus } from "@prisma/client";
 
 import { enqueueBookingNotification } from "../lib/booking-notifications";
 import { prisma } from "../lib/prisma";
+import {
+  AUDIT_EVENT_TYPES,
+  resolveAuditActor,
+  writeAuditEvent,
+  writeBookingStatusAudit,
+} from "./audit";
 import { dateInTimeZone, type Slot } from "./availability";
 import { resolveBookingPolicy } from "./booking-policy";
 import {
@@ -168,6 +174,12 @@ export async function cancelCustomerBooking(input: {
         cancellationReason: reason,
       },
     });
+    const auditActor = await resolveAuditActor(tx, {
+      actorUserId: input.actorUserId ?? null,
+      actorType: "customer",
+      actorRole: "customer",
+      channel: "web",
+    });
     await tx.bookingEvent.create({
       data: {
         bookingId: booking.id,
@@ -178,6 +190,17 @@ export async function cancelCustomerBooking(input: {
         reason,
         createdAt: now,
       },
+    });
+    await writeBookingStatusAudit(tx, {
+      bookingId: booking.id,
+      fromStatus: booking.status,
+      toStatus: "cancelled",
+      actor: auditActor,
+      reason,
+      oldValues: { startsAt: new Date(booking.startsAt) },
+      newValues: { cancelledAt: now },
+      customerVisible: true,
+      createdAt: now,
     });
     await applyBookingFoundationStatus(tx, {
       bookingId: booking.id,
@@ -201,6 +224,7 @@ async function rescheduleBookingCore(input: {
   startsAt: Date;
   actor: "customer" | "admin";
   actorUserId?: string | null;
+  actorRole?: string | null;
   now?: Date;
 }) {
   const now = input.now ?? new Date();
@@ -236,9 +260,17 @@ async function rescheduleBookingCore(input: {
           serviceId: string;
           status: string;
           startsAt: Date;
+          endsAt: Date;
+          occupiedUntil: Date;
+          durationMinutes: number;
+          priceCents: number;
+          bufferMinutes: number;
+          version: number;
         }>
       >`
-        SELECT "id", "customerId", "staffId", "serviceId", "status"::text AS "status", "startsAt"
+        SELECT "id", "customerId", "staffId", "serviceId", "status"::text AS "status",
+               "startsAt", "endsAt", "occupiedUntil", "durationMinutes", "priceCents",
+               "bufferMinutes", "version"
         FROM "Booking"
         WHERE "id" = ${input.bookingId}
         FOR UPDATE
@@ -323,6 +355,8 @@ async function rescheduleBookingCore(input: {
           startsAt: true,
           endsAt: true,
           occupiedUntil: true,
+          bufferMinutes: true,
+          version: true,
         },
       });
       await updateBookingFoundationTime(tx, {
@@ -334,6 +368,16 @@ async function rescheduleBookingCore(input: {
         occupiedUntil: result.occupiedUntil,
         now,
       });
+      const auditActor = await resolveAuditActor(tx, {
+        actorUserId: input.actorUserId ?? null,
+        actorType: input.actor === "admin" ? "admin" : "customer",
+        actorRole: input.actor === "customer" ? "customer" : input.actorRole ?? null,
+        channel: input.actor === "admin" ? "panel" : "web",
+      });
+      const rescheduleReason =
+        input.actor === "customer"
+          ? "Reprogramada por el cliente"
+          : "Reprogramada por el negocio";
       await tx.bookingEvent.create({
         data: {
           bookingId: booking.id,
@@ -342,12 +386,39 @@ async function rescheduleBookingCore(input: {
           actorUserId: input.actorUserId ?? null,
           fromStartsAt: new Date(booking.startsAt),
           toStartsAt: slot.startsAt,
-          reason:
-            input.actor === "customer"
-              ? "Reprogramada por el cliente"
-              : "Reprogramada por el negocio",
+          reason: rescheduleReason,
           createdAt: now,
         },
+      });
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.bookingRescheduled,
+        entityType: "Booking",
+        entityId: booking.id,
+        bookingId: booking.id,
+        actor: auditActor,
+        reason: rescheduleReason,
+        oldValues: {
+          startsAt: new Date(booking.startsAt),
+          endsAt: new Date(booking.endsAt),
+          occupiedUntil: new Date(booking.occupiedUntil),
+          durationMinutes: booking.durationMinutes,
+          priceCents: booking.priceCents,
+          bufferMinutes: booking.bufferMinutes,
+          version: booking.version,
+          staffId: booking.staffId,
+          serviceId: booking.serviceId,
+        },
+        newValues: {
+          startsAt: result.startsAt,
+          endsAt: result.endsAt,
+          occupiedUntil: result.occupiedUntil,
+          bufferMinutes: result.bufferMinutes,
+          version: result.version,
+          staffId: booking.staffId,
+          serviceId: booking.serviceId,
+        },
+        customerVisible: true,
+        createdAt: now,
       });
       await enqueueBookingNotification(tx, booking.id, "booking_modified", {
         now,
@@ -383,6 +454,7 @@ export async function rescheduleBookingAsAdmin(input: {
   bookingId: string;
   startsAt: Date;
   actorUserId?: string | null;
+  actorRole?: string | null;
   now?: Date;
 }) {
   return rescheduleBookingCore({

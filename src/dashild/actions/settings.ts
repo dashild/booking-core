@@ -23,6 +23,11 @@ import {
   parseTimeInput,
 } from "../../domain/settings";
 import { currentUserCan } from "../../domain/rbac";
+import {
+  addBusinessHourWithAudit,
+  deleteBusinessHourWithAudit,
+  saveBusinessSettingsWithAudit,
+} from "../../domain/settings-admin";
 import { assertDemoDatabaseIsolation, isDemoMode } from "../../lib/demo";
 import { prisma } from "../../lib/prisma";
 import {
@@ -61,44 +66,45 @@ async function guardDemoWrite(tab: string): Promise<void> {
   }
 }
 
-async function saveSettings(data: Prisma.BusinessSettingsUncheckedUpdateInput) {
-  await prisma.businessSettings.upsert({
-    where: { id: 1 },
-    update: data,
-    create: {
-      id: 1,
-      name: "Mi negocio",
-      ...data,
-    } as Prisma.BusinessSettingsUncheckedCreateInput,
+async function saveSettings(
+  data: Prisma.BusinessSettingsUncheckedUpdateInput,
+  user: { id: string; role: string },
+  reason: string,
+) {
+  await saveBusinessSettingsWithAudit({
+    data,
+    actorUserId: user.id,
+    actorRole: user.role,
+    reason,
   });
   revalidatePath(SETTINGS_PATH);
   revalidatePath("/");
 }
 
 export async function updateGeneralSettings(formData: FormData): Promise<void> {
-  await requireOwner();
+  const user = await requireOwner();
   await guardDemoWrite("general");
   const parsed = generalSettingsSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
     back("general", parsed.error.issues[0]?.message ?? "Revisa los datos generales.");
   }
-  await saveSettings(parsed.data);
+  await saveSettings(parsed.data, user, "Información general actualizada");
   back("general");
 }
 
 export async function updateLabels(formData: FormData): Promise<void> {
-  await requireOwner();
+  const user = await requireOwner();
   await guardDemoWrite("labels");
   const parsed = labelsSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
     back("labels", parsed.error.issues[0]?.message ?? "Revisa las etiquetas.");
   }
-  await saveSettings({ labels: parsed.data });
+  await saveSettings({ labels: parsed.data }, user, "Terminología actualizada");
   back("labels");
 }
 
 export async function updateBookingSettings(formData: FormData): Promise<void> {
-  await requireOwner();
+  const user = await requireOwner();
   await guardDemoWrite("booking");
   const parsed = bookingSettingsSchema.safeParse({
     onlineBooking: checkboxValue(formData, "onlineBooking"),
@@ -126,12 +132,12 @@ export async function updateBookingSettings(formData: FormData): Promise<void> {
   const openingHours = await prisma.businessHour.count();
   const incoherence = bookingSettingsError(parsed.data, openingHours > 0);
   if (incoherence) back("booking", incoherence);
-  await saveSettings(parsed.data);
+  await saveSettings(parsed.data, user, "Configuración de reservas actualizada");
   back("booking");
 }
 
 export async function addBusinessHour(formData: FormData): Promise<void> {
-  await requireOwner();
+  const user = await requireOwner();
   await guardDemoWrite("hours");
   const dayOfWeek = Number(formData.get("dayOfWeek"));
   const opensMinute = parseTimeInput(formData.get("opensMinute"), false);
@@ -146,17 +152,22 @@ export async function addBusinessHour(formData: FormData): Promise<void> {
   ) {
     back("hours", "La franja debe tener un día válido y una hora de cierre posterior a la apertura.");
   }
-  await prisma.businessHour.create({ data: { dayOfWeek, opensMinute, closesMinute } });
+  await addBusinessHourWithAudit({
+    dayOfWeek,
+    opensMinute,
+    closesMinute,
+    actorUserId: user.id,
+  });
   revalidatePath(SETTINGS_PATH);
   back("hours");
 }
 
 export async function deleteBusinessHour(formData: FormData): Promise<void> {
-  await requireOwner();
+  const user = await requireOwner();
   await guardDemoWrite("hours");
   const id = formData.get("id");
   if (typeof id !== "string" || !id) back("hours", "Franja no válida.");
-  await prisma.businessHour.deleteMany({ where: { id } });
+  await deleteBusinessHourWithAudit({ id, actorUserId: user.id });
   revalidatePath(SETTINGS_PATH);
   back("hours");
 }
@@ -169,7 +180,7 @@ const panelAppearanceInputSchema = z.object({
 });
 
 export async function updatePanelSettings(formData: FormData): Promise<void> {
-  await requireOwner();
+  const user = await requireOwner();
   await guardDemoWrite("panel");
   const parsed = panelAppearanceInputSchema.safeParse({
     themeMode: formData.get("themeMode") ?? "",
@@ -198,7 +209,11 @@ export async function updatePanelSettings(formData: FormData): Promise<void> {
     font: panelFont,
     logoUrl: logoUrl || null,
   });
-  await saveSettings({ appearance: appearance as Prisma.InputJsonValue });
+  await saveSettings(
+    { appearance: appearance as Prisma.InputJsonValue },
+    user,
+    "Apariencia del panel actualizada",
+  );
 
   const store = await cookies();
   store.set(PANEL_THEME_COOKIE, themeMode, {

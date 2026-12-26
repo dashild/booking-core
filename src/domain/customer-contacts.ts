@@ -1,6 +1,12 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
+import {
+  AUDIT_EVENT_TYPES,
+  resolveAuditActor,
+  writeAuditEvent,
+  type AuditActorInput,
+} from "./audit";
 import { normalizePhone } from "./phone";
 
 type DbClient = Prisma.TransactionClient | PrismaClient;
@@ -21,6 +27,7 @@ export async function createCustomerWithContacts(
     email?: string | null;
     userId?: string | null;
     internalNotes?: string | null;
+    actor?: AuditActorInput;
   },
 ): Promise<{ id: string }> {
   const phone = normalizePhone(input.phone);
@@ -38,6 +45,22 @@ export async function createCustomerWithContacts(
     select: { id: true },
   });
   await syncPrimaryContacts(db, customer.id, { phone, email });
+  await writeAuditEvent(db, {
+    eventType: AUDIT_EVENT_TYPES.customerCreated,
+    entityType: "Customer",
+    entityId: customer.id,
+    actor:
+      input.actor ??
+      ({ type: "system", channel: "system" } satisfies AuditActorInput),
+    newValues: {
+      active: true,
+      onlineBookingBlocked: false,
+      hasPhone: Boolean(phone),
+      hasEmail: Boolean(email),
+      hasInternalNotes: Boolean(input.internalNotes),
+    },
+    customerVisible: false,
+  });
   return customer;
 }
 
@@ -124,10 +147,18 @@ export async function blockCustomerOnline(input: {
     throw new CustomerBlockError("La fecha de fin del bloqueo debe ser futura.");
   }
   await prisma.$transaction(async (tx) => {
-    const rows = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT "id" FROM "Customer" WHERE "id" = ${input.customerId} FOR UPDATE
+    const rows = await tx.$queryRaw<
+      Array<{
+        id: string;
+        onlineBookingBlocked: boolean;
+        onlineBookingBlockedUntil: Date | null;
+      }>
+    >`
+      SELECT "id", "onlineBookingBlocked", "onlineBookingBlockedUntil"
+      FROM "Customer" WHERE "id" = ${input.customerId} FOR UPDATE
     `;
-    if (rows.length === 0) throw new CustomerBlockError("Cliente no encontrado.");
+    const existing = rows[0];
+    if (!existing) throw new CustomerBlockError("Cliente no encontrado.");
     await tx.customer.update({
       where: { id: input.customerId },
       data: {
@@ -148,6 +179,26 @@ export async function blockCustomerOnline(input: {
         createdAt: now,
       },
     });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.customerBlockedOnline,
+      entityType: "Customer",
+      entityId: input.customerId,
+      actor: await resolveAuditActor(tx, {
+        actorUserId: input.actorUserId ?? null,
+        channel: "panel",
+      }),
+      reason,
+      oldValues: {
+        onlineBookingBlocked: existing.onlineBookingBlocked,
+        onlineBookingBlockedUntil: existing.onlineBookingBlockedUntil,
+      },
+      newValues: {
+        onlineBookingBlocked: true,
+        onlineBookingBlockedUntil: input.until ?? null,
+      },
+      customerVisible: false,
+      createdAt: now,
+    });
   });
 }
 
@@ -160,9 +211,13 @@ export async function unblockCustomerOnline(input: {
   const now = input.now ?? new Date();
   await prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<
-      Array<{ id: string; onlineBookingBlocked: boolean }>
+      Array<{
+        id: string;
+        onlineBookingBlocked: boolean;
+        onlineBookingBlockedUntil: Date | null;
+      }>
     >`
-      SELECT "id", "onlineBookingBlocked" FROM "Customer"
+      SELECT "id", "onlineBookingBlocked", "onlineBookingBlockedUntil" FROM "Customer"
       WHERE "id" = ${input.customerId} FOR UPDATE
     `;
     const customer = rows[0];
@@ -186,6 +241,26 @@ export async function unblockCustomerOnline(input: {
         actorUserId: input.actorUserId ?? null,
         createdAt: now,
       },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.customerUnblockedOnline,
+      entityType: "Customer",
+      entityId: input.customerId,
+      actor: await resolveAuditActor(tx, {
+        actorUserId: input.actorUserId ?? null,
+        channel: "panel",
+      }),
+      reason: input.reason?.trim().slice(0, 500) || null,
+      oldValues: {
+        onlineBookingBlocked: true,
+        onlineBookingBlockedUntil: customer.onlineBookingBlockedUntil,
+      },
+      newValues: {
+        onlineBookingBlocked: false,
+        onlineBookingBlockedUntil: null,
+      },
+      customerVisible: false,
+      createdAt: now,
     });
   });
 }

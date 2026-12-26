@@ -32,6 +32,7 @@ const COUNTED_TABLES = [
   "Hold",
   "IdempotencyRecord",
   "AuditEvent",
+  "AuditRedaction",
   "BookingEvent",
   "NotificationMessage",
   "Service",
@@ -65,6 +66,8 @@ const REQUIRED_CONSTRAINTS = [
   "ServiceResourceRequirement_valid_target",
   "BusinessHour_valid_period",
   "StaffHour_valid_period",
+  "AuditEvent_valid_fields",
+  "AuditRedaction_valid",
 ] as const;
 
 const REQUIRED_INDEXES = [
@@ -77,6 +80,8 @@ const REQUIRED_INDEXES = [
   "StaffServiceVariant_staffServiceId_variantId_key",
   "Pack_slug_key",
   "Resource_slug_key",
+  "AuditEvent_customerVisible_bookingId_createdAt_idx",
+  "AuditRedaction_eventId_createdAt_idx",
 ];
 
 const REQUIRED_TRIGGERS = [
@@ -84,6 +89,9 @@ const REQUIRED_TRIGGERS = [
   "booking_release_allocations_on_cancel",
   "legacy_staff_services_sync",
   "customer_primary_contacts_sync",
+  "audit_event_immutable_update",
+  "audit_event_immutable_delete",
+  "audit_redaction_immutable",
 ] as const;
 
 const DATA_CHECKS: Array<{ code: string; sql: string }> = [

@@ -61,13 +61,13 @@ El modelo actual mezcla `User.role` con `Staff.panelRole`, usa políticas Dashil
 - **Identidad y contactos:** `CustomerContact` normalizado sin unicidad global, `CustomerIdentityVerification`, `CustomerAccountLink`, `CustomerMerge`/`mergedIntoId`; registro crea ficha propia; claim por OTP/booking verificado con revisión en ambigüedad; vínculo manual con evidencia verificada; merge con locks/idempotencia y doble confirmación OTP para dos cuentas; `BookingAccessToken`/`GuestVerification` con hash, TTL, intentos atómicos y revocación.
 - **Red/abuso:** `getClientIp` con `TRUST_PROXY`/redes confiables, rate limit compartido PostgreSQL (Better Auth y formularios), OTP con límite atómico, `SCHEDULER_MODE`/`SCHEDULER_SECRET` con endpoint externo autenticado e idempotencia.
 - **Outbox e integridad de escrituras:** `NotificationMessage` transaccional con claim `SKIP LOCKED`, lease, backoff, DLQ/alerta, supersesión/versión, tokens fuera del outbox y semántica at-least-once; guardas `write-guards` fail-closed para CRUD/CSV/relaciones Dashild sobre modelos críticos y allowlists de campos/relaciones; hooks/casos de uso autorizan por el mismo RBAC.
-- **Auditoría base:** `AuditEvent` (eventType/entityType/entityId/bookingId/actor/tipo/IDs/reason/old-new/timestamp) creada en `BC-FND-01`; inmutabilidad append-only, redacción con tombstone/hash y vistas completas se implementan en `BC-AUD-01`; `BookingEvent` legacy se mantiene.
+- **Auditoría (`BC-AUD-01`):** `AuditEvent` ampliada (`actorRole`, `channel`, `customerVisible`, `redactedAt`, `redactionCount`) con snapshots old/new sanitizados por allowlist (sin notas/contacto/tokens/PII), actor real y motivo. `AuditRedaction` registra cada redacción; triggers PostgreSQL bloquean update/delete arbitrarios y permiten solo la redacción controlada o el `ON DELETE SET NULL` de `bookingId` (el evento nunca se elimina en cascada). La redacción usa tombstones JSON con HMAC-SHA256 irreversible y exige `audit.redact`; las vistas exigen `audit.view` (panel) o propiedad + `customerVisible` (cliente). `BookingEvent` legacy se mantiene.
 - **Privacidad/derechos:** pendientes `BC-PRIV-01` (export/rectificación/PrivacyRequest/anonimización/retención/consentimientos versionados), dependiente de `BC-AUD-01`/`BC-CLIENTS-01`.
 
 ## Decisiones técnicas pendientes de validar
 
 - Mecanismo concreto MFA (plugin Better Auth TOTP/passkeys/WebAuthn, recuperación/almacenamiento), política de step-up y sesiones (TTL/límite) (`BC-AUTH-01`).
-- Formato definitivo de auditoría append-only (triggers/permisos/hash chain/crypto-shredding), redacción y reaplicación tras restore (`BC-AUD-01`).
+- Reaplicación de `AuditRedaction` tras restore/backup y anonimización completa en `BC-PRIV-01`; el formato append-only/trigger/redacción con tombstone HMAC queda cerrado en `BC-AUD-01` (posible hash chain/crypto-shredding futuro fuera de 1.0).
 - Algoritmo/evidencia de claim legacy en casos límite y plazos/disputas; política legal de retención/anonimización/plazos por jurisdicción.
 - Política de MFA obligatoria por negocio y acceso a historial de terceros/beneficiarios; consentimiento de menores.
 - Alcance exacto de exportación de notas internas/documentos y uso de proveedores externos.
@@ -80,4 +80,4 @@ El modelo actual mezcla `User.role` con `Staff.panelRole`, usa políticas Dashil
 
 ## Estado de implementación
 
-Núcleo P0 implementado en H1: auth Better Auth, RBAC canónico, contactos compartidos, identidad/claim/merge, tokens/OTP/rate limit/proxy, outbox transaccional, guardas de escritura Dashild, `AuditEvent` base y `Booking`/`BookingItem`/`StaffAllocation` fundacionales. Pendientes de H2/H4: MFA/step-up/sesiones (`BC-AUTH-01`), auditoría append-only/redactable (`BC-AUD-01`), privacidad/derechos/retención (`BC-PRIV-01`), UI de roles/excepciones y validación legal/firma.
+Núcleo P0 implementado en H1: auth Better Auth, RBAC canónico, contactos compartidos, identidad/claim/merge, tokens/OTP/rate limit/proxy, outbox transaccional, guardas de escritura Dashild, `AuditEvent` base y `Booking`/`BookingItem`/`StaffAllocation` fundacionales. H2 añade auditoría append-only/redactable (`BC-AUD-01`). Pendientes de H2/H4: MFA/step-up/sesiones (`BC-AUTH-01`), privacidad/derechos/retención y reaplicación de redacciones tras restore (`BC-PRIV-01`), UI de roles/excepciones y validación legal/firma.

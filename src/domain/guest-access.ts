@@ -13,6 +13,13 @@ import type {
 
 import { prisma } from "../lib/prisma";
 import { enqueueBookingNotification } from "../lib/booking-notifications";
+import {
+  AUDIT_EVENT_TYPES,
+  customerAuditActor,
+  systemAuditActor,
+  writeAuditEvent,
+  writeBookingStatusAudit,
+} from "./audit";
 import { applyBookingFoundationStatus } from "./booking-foundation";
 import { BookingError } from "./bookings";
 
@@ -121,6 +128,20 @@ export async function createGuestBookingArtifacts(
           guestEmailVerifiedAt: null,
         },
       });
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.bookingGuestVerificationRequested,
+        entityType: "Booking",
+        entityId: bookingId,
+        bookingId,
+        actor: customerAuditActor(null, "public"),
+        reason: `Verificación de invitado solicitada (${verification.method})`,
+        newValues: {
+          guestVerificationRequired: true,
+          guestVerificationExpiresAt: verification.expiresAt,
+        },
+        customerVisible: false,
+        createdAt: now,
+      });
     }
     return {
       accessToken: access.token,
@@ -196,9 +217,11 @@ async function finalizeGuestVerification(
       status: string;
       startsAt: Date;
       guestVerificationRequired: boolean;
+      guestEmailVerifiedAt: Date | null;
     }>
   >`
-    SELECT "id", "status"::text AS "status", "startsAt", "guestVerificationRequired"
+    SELECT "id", "status"::text AS "status", "startsAt", "guestVerificationRequired",
+           "guestEmailVerifiedAt"
     FROM "Booking"
     WHERE "id" = ${verification.bookingId}
     FOR UPDATE
@@ -215,6 +238,7 @@ async function finalizeGuestVerification(
   });
 
   let confirmed = false;
+  const verifiedActor = customerAuditActor(null, "public");
   if (booking.guestVerificationRequired && booking.status === "pending") {
     const settings = await tx.businessSettings.findUnique({
       where: { id: 1 },
@@ -234,6 +258,32 @@ async function finalizeGuestVerification(
           reason: "Correo de invitado verificado (confirmación automática)",
         },
       });
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.bookingGuestVerified,
+        entityType: "Booking",
+        entityId: booking.id,
+        bookingId: booking.id,
+        actor: verifiedActor,
+        reason: "Correo de invitado verificado",
+        oldValues: {
+          status: booking.status,
+          guestEmailVerifiedAt: booking.guestEmailVerifiedAt,
+        },
+        newValues: { status: "confirmed", guestEmailVerifiedAt: now },
+        customerVisible: true,
+        createdAt: now,
+      });
+      await writeBookingStatusAudit(tx, {
+        bookingId: booking.id,
+        fromStatus: booking.status,
+        toStatus: "confirmed",
+        actor: systemAuditActor("system"),
+        reason: "Confirmación automática al verificar el correo del invitado",
+        oldValues: { guestEmailVerifiedAt: booking.guestEmailVerifiedAt },
+        newValues: { guestEmailVerifiedAt: now },
+        customerVisible: true,
+        createdAt: now,
+      });
       await enqueueBookingNotification(tx, booking.id, "booking_confirmed", {
         now,
       });
@@ -243,11 +293,41 @@ async function finalizeGuestVerification(
         where: { id: booking.id },
         data: { guestEmailVerifiedAt: now },
       });
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.bookingGuestVerified,
+        entityType: "Booking",
+        entityId: booking.id,
+        bookingId: booking.id,
+        actor: verifiedActor,
+        reason: "Correo de invitado verificado",
+        oldValues: {
+          status: booking.status,
+          guestEmailVerifiedAt: booking.guestEmailVerifiedAt,
+        },
+        newValues: { status: booking.status, guestEmailVerifiedAt: now },
+        customerVisible: true,
+        createdAt: now,
+      });
     }
   } else {
     await tx.booking.update({
       where: { id: booking.id },
       data: { guestEmailVerifiedAt: now },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.bookingGuestVerified,
+      entityType: "Booking",
+      entityId: booking.id,
+      bookingId: booking.id,
+      actor: verifiedActor,
+      reason: "Correo de invitado verificado",
+      oldValues: {
+        status: booking.status,
+        guestEmailVerifiedAt: booking.guestEmailVerifiedAt,
+      },
+      newValues: { status: booking.status, guestEmailVerifiedAt: now },
+      customerVisible: true,
+      createdAt: now,
     });
   }
   return { bookingId: booking.id, confirmed };
@@ -452,6 +532,17 @@ export async function cancelGuestBooking(input: {
         reason,
         createdAt: now,
       },
+    });
+    await writeBookingStatusAudit(tx, {
+      bookingId: booking.id,
+      fromStatus: booking.status,
+      toStatus: "cancelled",
+      actor: customerAuditActor(null, "public"),
+      reason,
+      oldValues: { startsAt: new Date(booking.startsAt) },
+      newValues: { cancelledAt: now },
+      customerVisible: true,
+      createdAt: now,
     });
     await applyBookingFoundationStatus(tx, {
       bookingId: booking.id,

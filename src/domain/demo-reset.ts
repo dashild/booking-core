@@ -10,6 +10,8 @@ import { prisma } from "../lib/prisma";
 import { seedDemoData } from "./demo-seed";
 
 const DEMO_TABLES = [
+  '"AuditRedaction"',
+  '"AuditEvent"',
   '"CustomerIdentityVerification"',
   '"CustomerAccountLink"',
   '"CustomerMerge"',

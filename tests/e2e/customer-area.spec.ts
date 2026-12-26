@@ -245,7 +245,9 @@ test("Registro verificado, reserva, reprogramación, cancelación y perfil del c
     await expect(customer.getByText("La cita se ha cancelado correctamente.")).toBeVisible();
     await expect(customer.getByText("Cancelada", { exact: true }).first()).toBeVisible();
     await expect(customer.getByRole("heading", { name: "Cita cancelada" })).toBeVisible();
-    await expect(customer.getByText("Motivo: Me surgió un imprevisto")).toBeVisible();
+    await expect(customer.getByText("Motivo: Me surgió un imprevisto").first()).toBeVisible();
+    await expect(customer.getByRole("heading", { name: "Actividad auditada" })).toBeVisible();
+    await expect(customer.getByText("Reserva cancelada").first()).toBeVisible();
     await waitForEmail(email, "Reserva cancelada");
 
     // Profile update persists after reload.

@@ -9,6 +9,11 @@ import {
 } from "../../../../components/account/account-ui";
 import { CancelBookingDialog } from "../../../../components/account/cancel-booking-dialog";
 import { RescheduleBookingForm } from "../../../../components/account/reschedule-booking-form";
+import {
+  AUDIT_ACTOR_LABELS,
+  AUDIT_EVENT_LABELS,
+  listCustomerBookingAudit,
+} from "../../../../domain/audit";
 import { dateInTimeZone } from "../../../../domain/availability";
 import { formatCalendarDate, formatTime, parseCalendarDate } from "../../../../domain/calendar";
 import {
@@ -36,7 +41,7 @@ export default async function CustomerBookingDetailPage({
   const { customer } = await getCustomerAccount(`/cuenta/citas/${id}`);
   if (!customer) redirect("/cuenta/perfil?completar=1");
 
-  const [settings, booking] = await Promise.all([
+  const [settings, booking, auditEvents] = await Promise.all([
     prisma.businessSettings.findUnique({ where: { id: 1 } }),
     prisma.booking.findFirst({
       where: { id, customerId: customer.id },
@@ -46,6 +51,7 @@ export default async function CustomerBookingDetailPage({
         events: { orderBy: [{ createdAt: "desc" }, { id: "desc" }] },
       },
     }),
+    listCustomerBookingAudit({ bookingId: id, customerId: customer.id }),
   ]);
   if (!booking) notFound();
 
@@ -314,6 +320,59 @@ export default async function CustomerBookingDetailPage({
             </ol>
           )}
         </section>
+
+        {auditEvents.length > 0 ? (
+          <section aria-labelledby="audit-heading" className="flex flex-col gap-4">
+            <h2 id="audit-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
+              Actividad auditada
+            </h2>
+            <ol className="flex flex-col gap-3">
+              {auditEvents.map((event) => {
+                const oldValues =
+                  event.oldValues && typeof event.oldValues === "object" && !Array.isArray(event.oldValues)
+                    ? (event.oldValues as Record<string, unknown>)
+                    : null;
+                const newValues =
+                  event.newValues && typeof event.newValues === "object" && !Array.isArray(event.newValues)
+                    ? (event.newValues as Record<string, unknown>)
+                    : null;
+                const oldStart =
+                  typeof oldValues?.startsAt === "string" ? oldValues.startsAt : null;
+                const newStart =
+                  typeof newValues?.startsAt === "string" ? newValues.startsAt : null;
+                return (
+                  <li key={event.id} className="rounded-2xl border border-white/10 bg-[#171717] p-4 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-base font-semibold text-[#f8f3ea]">
+                        {AUDIT_EVENT_LABELS[event.eventType] ?? event.eventType}
+                      </h3>
+                      <p className="text-xs text-[#e7e1d6]/65">
+                        {dateTimeFormatter.format(event.createdAt)}
+                      </p>
+                    </div>
+                    <p className="mt-1 text-xs text-[#e7e1d6]/65">
+                      {AUDIT_ACTOR_LABELS[event.actorType] ?? event.actorType}
+                    </p>
+                    {oldStart && newStart && oldStart !== newStart ? (
+                      <p className="mt-2 text-[#e7e1d6]/75">
+                        {dateTimeFormatter.format(new Date(oldStart))} →{" "}
+                        {dateTimeFormatter.format(new Date(newStart))}
+                      </p>
+                    ) : null}
+                    {event.reason ? (
+                      <p className="mt-2 text-[#e7e1d6]/65">Motivo: {event.reason}</p>
+                    ) : null}
+                    {event.redactionCount > 0 ? (
+                      <p className="mt-1 text-xs text-[#e7e1d6]/55">
+                        Algunos datos de este registro han sido redactados.
+                      </p>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        ) : null}
       </main>
     </>
   );

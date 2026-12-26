@@ -4,6 +4,7 @@ import type { BookingSource, Prisma, PrismaClient } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
 import { enqueueBookingNotification } from "../lib/booking-notifications";
+import { AUDIT_EVENT_TYPES, writeAuditEvent, type AuditActorInput } from "./audit";
 import { calculateAvailabilityForStaff } from "./availability-engine";
 import type { AvailabilitySettings, Slot } from "./availability";
 import {
@@ -33,6 +34,7 @@ export class BookingError extends Error {
 const bookingActorSchema = z.object({
   type: z.enum(["customer", "admin", "staff", "system"]),
   userId: z.string().max(64).optional(),
+  channel: z.enum(["web", "panel", "public", "system", "api"]).optional(),
 });
 
 const createBookingSchema = z.object({
@@ -231,14 +233,29 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
       const statuses = bookingStatusesFor(bookingStatus);
       const currency = settings?.currency ?? "EUR";
       const gapMinutes = availabilitySettings.gapMinutes;
-      const actorUserId = input.actor?.userId
-        ? (
-            await tx.user.findUnique({
-              where: { id: input.actor.userId },
-              select: { id: true },
-            })
-          )?.id ?? null
+      const actorUser = input.actor?.userId
+        ? await tx.user.findUnique({
+            where: { id: input.actor.userId },
+            select: { id: true, role: true },
+          })
         : null;
+      const actorUserId = actorUser?.id ?? null;
+      const auditActor: AuditActorInput = {
+        type: input.actor?.type ?? "system",
+        userId: actorUserId,
+        role:
+          actorUser?.role ??
+          (input.actor?.type === "customer" ? "customer" : null),
+        channel:
+          input.actor?.channel ??
+          (input.actor?.type === "admin"
+            ? "panel"
+            : input.actor?.type === "customer"
+              ? input.source === "online"
+                ? "public"
+                : "web"
+              : "system"),
+      };
       const created = await tx.booking.create({
         data: {
           reference: `BK-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`,
@@ -291,16 +308,46 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
         status: bookingStatus,
         now,
       });
+      const createdReason =
+        input.actor?.type === "customer"
+          ? "Reserva creada por el cliente"
+          : "Reserva creada";
       await tx.bookingEvent.create({
         data: {
           bookingId: created.id,
           type: "created",
           actor: input.actor?.type ?? "system",
-          actorUserId: input.actor?.userId ?? null,
+          actorUserId: actorUserId,
           toStartsAt: created.startsAt,
-          reason:
-            input.actor?.type === "customer" ? "Reserva creada por el cliente" : "Reserva creada",
+          reason: createdReason,
         },
+      });
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.bookingCreated,
+        entityType: "Booking",
+        entityId: created.id,
+        bookingId: created.id,
+        actor: auditActor,
+        reason: createdReason,
+        newValues: {
+          status: created.status,
+          commercialStatus: created.commercialStatus,
+          fulfillmentStatus: created.fulfillmentStatus,
+          startsAt: created.startsAt,
+          endsAt: created.endsAt,
+          occupiedUntil: created.occupiedUntil,
+          durationMinutes: created.durationMinutes,
+          priceCents: created.priceCents,
+          bufferMinutes: created.bufferMinutes,
+          version: created.version,
+          currency: created.currency,
+          staffId: created.staffId,
+          serviceId: created.serviceId,
+          customerId: created.customerId,
+          source: created.source,
+        },
+        customerVisible: true,
+        createdAt: now,
       });
       // BC-SEC-05: reserva + evento + outbox se confirman en la misma transacción.
       await enqueueBookingNotification(tx, created.id, "booking_created", { now });

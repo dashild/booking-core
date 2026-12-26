@@ -74,6 +74,8 @@ test("Panel: rol personalizado y excepción deny aplican el mismo RBAC que el do
       expect(settings?.status()).toBe(404);
       const calendar = await page.goto("/dashboard/calendar");
       expect(calendar?.status()).toBe(404);
+      const audit = await page.goto("/dashboard/audit");
+      expect(audit?.status()).toBe(404);
 
       // Excepción individual deny: pierde customer.view y el recurso desaparece.
       await db.query(

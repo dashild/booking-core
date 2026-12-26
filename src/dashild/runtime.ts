@@ -7,6 +7,12 @@ import {
 
 import metadataJson from "../generated/dashild/dashild-metadata.json";
 import { prisma } from "../lib/prisma";
+import {
+  AUDIT_EVENT_TYPES,
+  auditActorFromUser,
+  computeChangedFields,
+  writeAuditEvent,
+} from "../domain/audit";
 
 import { resourceActions } from "./actions";
 import { writeHooks } from "./hooks";
@@ -57,6 +63,139 @@ const FILTER_LABELS: Record<string, Record<string, string>> = {
   },
 };
 
+
+type GenericAuditableModel = "Customer" | "Staff" | "Service";
+
+const GENERIC_AUDIT_MODELS = new Set<string>(["Customer", "Staff", "Service"]);
+
+interface GenericSnapshot {
+  id: string;
+  values: Record<string, unknown>;
+}
+
+async function genericSnapshot(
+  model: GenericAuditableModel,
+  id: string,
+): Promise<GenericSnapshot | null> {
+  if (model === "Service") {
+    const row = await prisma.service.findUnique({ where: { id } });
+    if (!row) return null;
+    return { id: row.id, values: { ...row } };
+  }
+  if (model === "Staff") {
+    const row = await prisma.staff.findUnique({
+      where: { id },
+      include: { services: { select: { id: true } } },
+    });
+    if (!row) return null;
+    const { services, ...rest } = row;
+    return {
+      id: row.id,
+      values: {
+        ...rest,
+        serviceIds: services.map((entry) => entry.id).sort(),
+        hasPhone: Boolean(row.phone),
+        hasEmail: Boolean(row.email),
+      },
+    };
+  }
+  const row = await prisma.customer.findUnique({ where: { id } });
+  if (!row) return null;
+  return {
+    id: row.id,
+    values: {
+      ...row,
+      hasPhone: Boolean(row.phone),
+      hasEmail: Boolean(row.email),
+      hasInternalNotes: Boolean(row.internalNotes),
+    },
+  };
+}
+
+async function findCreatedGenericSnapshot(
+  model: GenericAuditableModel,
+  values: Record<string, unknown>,
+): Promise<GenericSnapshot | null> {
+  if (model === "Service" && typeof values.slug === "string") {
+    const row = await prisma.service.findUnique({
+      where: { slug: values.slug },
+      select: { id: true },
+    });
+    return row ? genericSnapshot(model, row.id) : null;
+  }
+  const firstName =
+    typeof values.firstName === "string" ? values.firstName.trim() : "";
+  const lastName =
+    typeof values.lastName === "string" ? values.lastName.trim() : "";
+  if (firstName && lastName) {
+    if (model === "Staff") {
+      const row = await prisma.staff.findFirst({
+        where: { firstName, lastName },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      });
+      return row ? genericSnapshot(model, row.id) : null;
+    }
+    if (model === "Customer") {
+      const row = await prisma.customer.findFirst({
+        where: { firstName, lastName },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      });
+      return row ? genericSnapshot(model, row.id) : null;
+    }
+  }
+  return null;
+}
+
+function genericEventType(
+  model: GenericAuditableModel,
+  created: boolean,
+): string {
+  if (model === "Service") {
+    return created
+      ? AUDIT_EVENT_TYPES.serviceCreated
+      : AUDIT_EVENT_TYPES.serviceUpdated;
+  }
+  if (model === "Staff") {
+    return created
+      ? AUDIT_EVENT_TYPES.staffCreated
+      : AUDIT_EVENT_TYPES.staffUpdated;
+  }
+  return created
+    ? AUDIT_EVENT_TYPES.customerCreated
+    : AUDIT_EVENT_TYPES.customerUpdated;
+}
+
+async function recordGenericAudit(input: {
+  model: GenericAuditableModel;
+  before: GenericSnapshot | null;
+  after: GenericSnapshot | null;
+  created: boolean;
+  user: CurrentUser;
+}): Promise<void> {
+  if (!input.after) return;
+  const changedFields = computeChangedFields(
+    input.before?.values ?? null,
+    input.after.values,
+  );
+  if (!input.created && changedFields.length === 0) return;
+  await writeAuditEvent(prisma, {
+    eventType: genericEventType(input.model, input.created),
+    entityType: input.model,
+    entityId: input.after.id,
+    actor: auditActorFromUser(input.user, { channel: "panel" }),
+    reason: input.created
+      ? "Alta desde el panel"
+      : "Edición desde el panel",
+    oldValues: input.before
+      ? { ...input.before.values, changedFields }
+      : null,
+    newValues: { ...input.after.values, changedFields },
+    customerVisible: false,
+  });
+}
+
 /**
  * Envuelve el runtime de Dashild con las guardas de BC-SEC-06: el CRUD, CSV y
  * las relaciones genéricas no pueden saltarse los casos de uso de dominio ni
@@ -91,7 +230,38 @@ function guardRuntime(
         });
         if (!guard.ok) return guard;
       }
-      return base.save(input, user);
+      const auditable =
+        model && GENERIC_AUDIT_MODELS.has(model)
+          ? (model as GenericAuditableModel)
+          : null;
+      const before =
+        auditable && input.id
+          ? await genericSnapshot(auditable, input.id).catch(() => null)
+          : null;
+      const result = await base.save(input, user);
+      if (result.ok && auditable) {
+        try {
+          const after = input.id
+            ? await genericSnapshot(auditable, input.id)
+            : await findCreatedGenericSnapshot(
+                auditable,
+                input.values ?? {},
+              );
+          await recordGenericAudit({
+            model: auditable,
+            before,
+            after,
+            created: !input.id,
+            user,
+          });
+        } catch (error) {
+          console.error("No se pudo registrar la auditoría de la edición", {
+            model: auditable,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      return result;
     },
     async remove() {
       return genericDeleteDenied();
@@ -110,7 +280,33 @@ function guardRuntime(
         user,
       });
       if (!guard.ok) return guard;
-      return base.relationAction(input, user);
+      const auditable =
+        model === "Staff" && input.relation === "services"
+          ? ("Staff" as const)
+          : null;
+      const before = auditable
+        ? await genericSnapshot(auditable, input.parentId).catch(() => null)
+        : null;
+      const result = await base.relationAction(input, user);
+      if (result.ok && auditable) {
+        try {
+          const after = await genericSnapshot(auditable, input.parentId);
+          await recordGenericAudit({
+            model: auditable,
+            before,
+            after,
+            created: false,
+            user,
+          });
+        } catch (error) {
+          console.error("No se pudo registrar la auditoría de la relación", {
+            model,
+            relation: input.relation,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      return result;
     },
     async relationMutation() {
       return {
