@@ -253,6 +253,7 @@ export const resourceActions: Record<
     downloadIcs: h3BookingActions.downloadIcs!,
     cancelBookingItem: h3BookingActions.cancelBookingItem!,
     releaseInternalHole: h3BookingActions.releaseInternalHole!,
+    changeBookingTerms: h3BookingActions.changeBookingTerms!,
   },
   Customer: customerAccountActions,
   Staff: {
@@ -268,6 +269,7 @@ export const resourceActions: Record<
     scheduleImpact: h3ServiceActions.scheduleImpact!,
     previewSeries: h3ServiceActions.previewSeries!,
     createSeries: h3ServiceActions.createSeries!,
+    createSessionSeries: h3ServiceActions.createSessionSeries!,
     createWaitlistEntry: h3ServiceActions.createWaitlistEntry!,
     createServiceVariant: h3ServiceActions.createServiceVariant!,
     createResource: h3ServiceActions.createResource!,

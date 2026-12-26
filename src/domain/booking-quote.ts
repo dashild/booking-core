@@ -373,6 +373,7 @@ export async function assertQuoteAvailability(
   tx: DbClient,
   quote: BookingQuote,
   now: Date,
+  excludeBookingId?: string,
 ) {
   const settings = await tx.businessSettings.findUnique({ where: { id: 1 } });
   const timezone = settings?.timezone ?? "Europe/Madrid";
@@ -425,6 +426,7 @@ export async function assertQuoteAvailability(
           releasedAt: null,
           occupiedFrom: { lt: to },
           occupiedUntil: { gt: from },
+          ...(excludeBookingId ? { bookingId: { not: excludeBookingId } } : {}),
         },
         select: { id: true },
       }),
@@ -435,6 +437,7 @@ export async function assertQuoteAvailability(
           startsAt: { lt: to },
           occupiedUntil: { gt: from },
           occupancyExempt: false,
+          ...(excludeBookingId ? { id: { not: excludeBookingId } } : {}),
         },
         select: { id: true },
       }),
@@ -444,6 +447,7 @@ export async function assertQuoteAvailability(
           startsAt: { lt: to },
           endsAt: { gt: from },
           booking: { staffId: quote.staffId },
+          ...(excludeBookingId ? { bookingId: { not: excludeBookingId } } : {}),
         },
         select: { id: true },
       }),
@@ -915,6 +919,318 @@ export async function rescheduleQuoteBookingInTx(
     });
     await enqueueBookingNotification(tx, initial.id, "booking_modified", { now });
     return updated;
+  }
+}
+
+
+export interface ChangeBookingTermsInput {
+  bookingId: string;
+  actor: AuditActorInput;
+  staffId?: string | null;
+  items?: readonly QuoteItemRequest[] | null;
+  packId?: string | null;
+  variantId?: string | null;
+  startsAt?: Date | null;
+  now?: Date;
+  idempotencyKey?: string | null;
+}
+
+/**
+ * Cambia profesional, servicios/variante/pack y/o inicio de una reserva activa
+ * recotizando con las condiciones nuevas, de forma atómica: revalida agenda,
+ * ocupación, recursos y política; reemplaza items/allocations/envelope; audita
+ * `booking.terms_changed` y libera el hueco antiguo a lista de espera.
+ */
+export async function changeBookingTerms(input: ChangeBookingTermsInput) {
+  const now = input.now ?? new Date();
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const initial = await tx.booking.findUnique({
+        where: { id: input.bookingId },
+        include: { items: { orderBy: [{ order: "asc" }, { id: "asc" }] } },
+      });
+      if (!initial || initial.items.length === 0) {
+        throw new BookingError("Reserva no encontrada.", "invalid");
+      }
+      if (initial.status !== "pending" && initial.status !== "confirmed") {
+        throw new BookingError(
+          "Solo se pueden cambiar condiciones de reservas pendientes o confirmadas.",
+          "unavailable",
+        );
+      }
+      if (initial.items.some((item) => item.fulfillment === "cancelled")) {
+        throw new BookingError(
+          "No se pueden cambiar condiciones de una reserva con items ya cancelados.",
+          "conflict",
+        );
+      }
+      if (input.idempotencyKey) {
+        const existing = await tx.idempotencyRecord.findUnique({
+          where: {
+            scope_key: { scope: "booking.terms", key: input.idempotencyKey },
+          },
+          select: { requestHash: true, resultJson: true },
+        });
+        if (existing) {
+          const bookingId = (existing.resultJson as { bookingId?: string } | null)
+            ?.bookingId;
+          const booking = bookingId
+            ? await tx.booking.findUnique({ where: { id: bookingId } })
+            : null;
+          if (!booking) {
+            throw new BookingError("Reserva idempotente no encontrada.", "conflict");
+          }
+          return booking;
+        }
+      }
+      const targetStaffId = input.staffId ?? initial.staffId;
+      if (!targetStaffId) {
+        throw new BookingError(
+          "La reserva necesita un profesional para cambiar condiciones.",
+          "unavailable",
+        );
+      }
+      const baseItems: QuoteItemRequest[] = input.packId
+        ? []
+        : (input.items && input.items.length > 0
+            ? [...input.items]
+            : initial.items.map((item) => ({
+                serviceId: item.serviceId,
+                variantId: item.variantId ?? null,
+                quantity: 1,
+              })));
+      if (
+        input.variantId !== undefined &&
+        input.variantId !== null &&
+        baseItems.length > 0
+      ) {
+        baseItems[0] = { ...baseItems[0]!, variantId: input.variantId };
+      }
+      if (baseItems.length === 0 && !input.packId) {
+        throw new BookingError("La reserva necesita al menos un servicio.", "invalid");
+      }
+      const startsAt = input.startsAt ?? initial.startsAt;
+      const request: BookingQuoteRequest = {
+        customerId: initial.customerId,
+        staffId: targetStaffId,
+        ...(input.packId
+          ? { packId: input.packId }
+          : { items: baseItems }),
+        startsAt: startsAt.toISOString(),
+        source: initial.source,
+        customerNotes: initial.customerNotes,
+        internalNotes: initial.internalNotes,
+      };
+      const quote = await buildBookingQuote(tx, request);
+      const scopes = new Map<string, { type: "Staff"; id: string }>();
+      if (initial.staffId) {
+        scopes.set(`Staff:${initial.staffId}`, {
+          type: "Staff",
+          id: initial.staffId,
+        });
+      }
+      scopes.set(`Staff:${targetStaffId}`, {
+        type: "Staff",
+        id: targetStaffId,
+      });
+      await lockOccupancyScopes(tx, [...scopes.values()]);
+      await expireExpiredHolds(tx, now);
+      await assertQuoteAvailability(tx, quote, now, initial.id);
+      const oldResourceIds = [
+        ...new Set(
+          (
+            await Promise.all([
+              tx.resourceExclusiveAllocation.findMany({
+                where: { bookingId: initial.id, releasedAt: null },
+                select: { resourceId: true },
+              }),
+              tx.resourceSharedUsage.findMany({
+                where: { bookingId: initial.id, releasedAt: null },
+                select: { resourceId: true },
+              }),
+            ])
+          )
+            .flat()
+            .map((row) => row.resourceId),
+        ),
+      ];
+      const settings = await tx.businessSettings.findUnique({
+        where: { id: 1 },
+        select: { timezone: true },
+      });
+      const timezone = settings?.timezone ?? "Europe/Madrid";
+      await releaseResourcesForBooking(tx, {
+        bookingId: initial.id,
+        now,
+        reason: "Condiciones modificadas",
+      });
+      await tx.staffAllocation.deleteMany({ where: { bookingId: initial.id } });
+      await tx.bookingGap.deleteMany({ where: { bookingId: initial.id } });
+      await tx.bookingItem.deleteMany({ where: { bookingId: initial.id } });
+      for (const line of quote.lines) {
+        const item = await tx.bookingItem.create({
+          data: {
+            bookingId: initial.id,
+            serviceId: line.serviceId,
+            variantId: line.variantId,
+            staffId: targetStaffId,
+            order: line.order,
+            startsAt: new Date(line.startsAt),
+            endsAt: new Date(line.endsAt),
+            originalStartsAt: new Date(line.startsAt),
+            originalEndsAt: new Date(line.endsAt),
+            durationMinutes: line.durationMinutes,
+            bufferBeforeMinutes: line.bufferBeforeMinutes,
+            bufferAfterMinutes: line.bufferAfterMinutes,
+            gapMinutes: line.gapMinutes,
+            priceCents: line.priceCents,
+            currency: line.currency,
+            serviceNameSnapshot: line.serviceName,
+            staffNameSnapshot: quote.staffName,
+            policySnapshot: quote.policy as unknown as Prisma.InputJsonValue,
+            snapshotStatus: "complete",
+            fulfillment: "scheduled",
+            version: 1,
+            createdAt: now,
+            updatedAt: now,
+          },
+          select: { id: true },
+        });
+        await tx.staffAllocation.create({
+          data: {
+            bookingId: initial.id,
+            bookingItemId: item.id,
+            staffId: targetStaffId,
+            occupiedFrom: new Date(line.occupiedFrom),
+            occupiedUntil: new Date(line.allocationUntil),
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        await allocateResourcesForBookingItem(tx, {
+          bookingId: initial.id,
+          bookingItemId: item.id,
+          serviceId: line.serviceId,
+          variantId: line.variantId,
+          occupiedFrom: new Date(line.occupiedFrom),
+          occupiedUntil: new Date(line.allocationUntil),
+          timezone,
+          actor: input.actor,
+        });
+      }
+      const firstLine = quote.lines[0]!;
+      const lastLine = quote.lines[quote.lines.length - 1]!;
+      await tx.bookingEnvelope.updateMany({
+        where: { bookingId: initial.id },
+        data: {
+          envelopeFrom: new Date(firstLine.occupiedFrom),
+          envelopeUntil: new Date(quote.occupiedUntil),
+          gapMinutes: quote.gapMinutes,
+          snapshotStatus: "complete",
+        },
+      });
+      const updated = await tx.booking.update({
+        where: { id: initial.id },
+        data: {
+          staffId: targetStaffId,
+          serviceId: firstLine.serviceId,
+          startsAt: new Date(quote.startsAt),
+          endsAt: new Date(quote.endsAt),
+          occupiedUntil: new Date(quote.occupiedUntil),
+          durationMinutes: quote.durationMinutes,
+          priceCents: quote.priceCents,
+          bufferMinutes: lastLine.bufferAfterMinutes + quote.gapMinutes,
+          packId: quote.packId,
+          quoteHash: quote.quoteHash,
+          quoteVersion: { increment: 1 },
+          policySnapshot: quote.policy as unknown as Prisma.InputJsonValue,
+          occupancyExempt: false,
+          version: { increment: 1 },
+        },
+      });
+      await tx.bookingEvent.create({
+        data: {
+          bookingId: initial.id,
+          type: "modified",
+          actor: input.actor.type,
+          actorUserId: input.actor.userId ?? null,
+          fromStartsAt: initial.startsAt,
+          toStartsAt: updated.startsAt,
+          reason: "Condiciones modificadas",
+          createdAt: now,
+        },
+      });
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.bookingTermsChanged,
+        entityType: "Booking",
+        entityId: initial.id,
+        bookingId: initial.id,
+        actor: input.actor,
+        reason: "Cambio de condiciones de la reserva",
+        oldValues: {
+          staffId: initial.staffId,
+          serviceId: initial.serviceId,
+          startsAt: initial.startsAt,
+          endsAt: initial.endsAt,
+          occupiedUntil: initial.occupiedUntil,
+          priceCents: initial.priceCents,
+          durationMinutes: initial.durationMinutes,
+          version: initial.version,
+        },
+        newValues: {
+          staffId: updated.staffId,
+          serviceId: updated.serviceId,
+          startsAt: updated.startsAt,
+          endsAt: updated.endsAt,
+          occupiedUntil: updated.occupiedUntil,
+          priceCents: updated.priceCents,
+          durationMinutes: updated.durationMinutes,
+          version: updated.version,
+          quoteHash: quote.quoteHash,
+          quoteVersion: quote.version,
+        },
+        customerVisible: true,
+        createdAt: now,
+      });
+      await notifyWaitlistBestEffort(tx, {
+        startsAt: initial.startsAt,
+        endsAt: initial.occupiedUntil,
+        staffId: initial.staffId,
+        serviceId: initial.serviceId,
+        resourceIds: oldResourceIds,
+        now,
+        actorUserId: input.actor.userId ?? null,
+      });
+      await enqueueBookingNotification(tx, initial.id, "booking_modified", { now });
+      if (input.idempotencyKey) {
+        await tx.idempotencyRecord.create({
+          data: {
+            scope: "booking.terms",
+            key: input.idempotencyKey,
+            actorKey: input.actor.userId ?? null,
+            requestHash: hashIdempotencyRequest({
+              bookingId: initial.id,
+              staffId: targetStaffId,
+              startsAt: startsAt.toISOString(),
+              items: baseItems,
+              packId: input.packId ?? null,
+            }),
+            resultJson: { bookingId: updated.id },
+            expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
+          },
+        });
+      }
+      return updated;
+    });
+  } catch (error) {
+    if (error instanceof BookingError) throw error;
+    if (isExclusionViolation(error)) {
+      throw new BookingError(
+        "La nueva condición se solapa con otra ocupación. Vuelve a intentarlo.",
+        "conflict",
+      );
+    }
+    throw error;
   }
 }
 

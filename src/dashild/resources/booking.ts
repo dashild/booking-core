@@ -165,6 +165,24 @@ export const bookingResource = defineResource({
         ],
       },
       {
+        name: "changeBookingTerms",
+        label: "Cambiar condiciones",
+        placement: "row",
+        requires: "changeBookingTerms",
+        icon: "calendar-clock",
+        confirm:
+          "Se recotizará la reserva con profesional/servicio/variante/fecha nuevos, revalidando ocupación y recursos. ¿Continuar?",
+        variant: "outline",
+        form: [
+          { field: "staffId", type: "text", label: "Nuevo profesional (vacío mantiene)", rules: { required: false, max: 64 } },
+          { field: "serviceId", type: "text", label: "Nuevo servicio (vacío mantiene items)", rules: { required: false, max: 64 } },
+          { field: "variantId", type: "text", label: "Nueva variante", rules: { required: false, max: 64 } },
+          { field: "packId", type: "text", label: "Nuevo pack", rules: { required: false, max: 64 } },
+          { field: "date", type: "date", label: "Nueva fecha (opcional)", rules: { required: false } },
+          { field: "time", type: "time", label: "Nueva hora (opcional)", rules: { required: false } },
+        ],
+      },
+      {
         name: "releaseInternalHole",
         label: "Liberar hueco interno",
         placement: "row",

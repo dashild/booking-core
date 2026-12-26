@@ -25,6 +25,7 @@ export const policies = definePolicies<AppUser>({
         scheduleImpact: (ctx) => allow(ctx, "availability.view"),
         previewSeries: (ctx) => allow(ctx, "booking.manage"),
         createSeries: (ctx) => allow(ctx, "booking.manage"),
+        createSessionSeries: (ctx) => allow(ctx, "booking.manage"),
         createWaitlistEntry: (ctx) => allow(ctx, "booking.manage"),
         createServiceVariant: (ctx) => allow(ctx, "service.manage"),
         createResource: (ctx) => allow(ctx, "availability.manage"),
@@ -89,6 +90,7 @@ export const policies = definePolicies<AppUser>({
         correctBookingStatus: (ctx) => allow(ctx, "booking.correct_status"),
         cancelBookingItem: (ctx) => allow(ctx, "booking.change_status"),
         releaseInternalHole: (ctx) => allow(ctx, "booking.change_status"),
+        changeBookingTerms: (ctx) => allow(ctx, "booking.manage"),
         downloadIcs: (ctx) =>
           allow(ctx, "booking.view") ||
           allow(ctx, "booking.view_all") ||

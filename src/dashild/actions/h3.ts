@@ -2,8 +2,9 @@ import { z } from "zod";
 
 import type { ActionHandler, CurrentUser } from "@dashild/core";
 
-import { auditRoleFromUser } from "../../domain/audit";
+import { auditRoleFromUser, resolveAuditActor } from "../../domain/audit";
 import { BookingError } from "../../domain/booking-error";
+import { changeBookingTerms } from "../../domain/booking-quote";
 import {
   createVariantAdmin,
   saveCatalogStaffService,
@@ -86,6 +87,59 @@ export const h3BookingActions: Record<string, ActionHandler<CurrentUser>> = {
   downloadIcs: async ({ id }) => {
     if (!id) return { ok: false, message: "Reserva no válida." };
     return { ok: true, message: "Descargando calendario.", href: `/api/ics/booking/${id}` };
+  },
+  changeBookingTerms: async ({ id, values, user }) => {
+    if (!id) return { ok: false, message: "Reserva no válida." };
+    const parsed = z
+      .object({
+        staffId: z.string().trim().optional(),
+        serviceId: z.string().trim().optional(),
+        variantId: z.string().trim().optional(),
+        packId: z.string().trim().optional(),
+        date: z.string().optional(),
+        time: z.string().optional(),
+      })
+      .safeParse(values ?? {});
+    if (!parsed.success) {
+      return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa los datos." };
+    }
+    try {
+      const hasDate = Boolean(parsed.data.date);
+      const hasTime = Boolean(parsed.data.time);
+      if (hasDate !== hasTime) {
+        return { ok: false, message: "Indica fecha y hora juntas para mover la reserva." };
+      }
+      let startsAt: Date | null = null;
+      if (hasDate && hasTime) {
+        const date = parseDateValue(parsed.data.date, "La fecha");
+        const minute = parseMinuteValue(parsed.data.time, "La hora");
+        startsAt = localTimeToInstant(date, minute, await timezoneOf());
+      }
+      const variantId = optionalString(parsed.data.variantId);
+      const serviceId = optionalString(parsed.data.serviceId);
+      const updated = await changeBookingTerms({
+        bookingId: id,
+        actor: await resolveAuditActor(prisma, {
+          actorUserId: user.id,
+          actorRole: auditRoleFromUser(user),
+          channel: "panel",
+        }),
+        staffId: optionalString(parsed.data.staffId),
+        ...(serviceId
+          ? { items: [{ serviceId, variantId, quantity: 1 }] }
+          : variantId
+            ? { variantId }
+            : {}),
+        packId: optionalString(parsed.data.packId),
+        startsAt,
+      });
+      return {
+        ok: true,
+        message: `Condiciones actualizadas: ${updated.startsAt.toLocaleString("es-ES")}, ${updated.durationMinutes} min, ${(updated.priceCents / 100).toFixed(2)} €.`,
+      };
+    } catch (error) {
+      return errorResponse(error, "No se pudieron cambiar las condiciones de la reserva.");
+    }
   },
   cancelBookingItem: async ({ id, values, user }) => {
     if (!id) return { ok: false, message: "Reserva no válida." };
@@ -467,7 +521,10 @@ export const h3ServiceActions: Record<string, ActionHandler<CurrentUser>> = {
       });
       return {
         ok: true,
-        message: `Serie creada con ${result.bookingIds.length} ocurrencias.`,
+        message:
+          result.sessionIds.length > 0
+            ? `Serie de sesiones creada con ${result.sessionIds.length} sesiones.`
+            : `Serie creada con ${result.bookingIds.length} ocurrencias.`,
       };
     } catch (error) {
       return errorResponse(error, "No se pudo crear la serie.");
@@ -556,6 +613,69 @@ export const h3ServiceActions: Record<string, ActionHandler<CurrentUser>> = {
       return { ok: true, message: `Requisito de recurso creado (${row.id}).` };
     } catch (error) {
       return errorResponse(error, "No se pudo crear el requisito de recurso.");
+    }
+  },
+  createSessionSeries: async ({ id, values, user }) => {
+    if (!id) return { ok: false, message: "Servicio no válido." };
+    const parsed = z
+      .object({
+        customerId: z.string().trim().min(1),
+        frequency: z.enum(["daily", "weekly", "biweekly", "monthly"]),
+        intervalCount: z.coerce.number().int().min(1).max(12).default(1),
+        startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        endDate: z.string().optional(),
+        count: z.coerce.number().int().min(1).max(60).optional().or(z.literal("").transform(() => undefined)),
+        time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        skipDates: z.string().optional(),
+        sessionName: z.string().trim().min(1).max(160),
+        capacityMax: z.coerce.number().int().min(1).max(500),
+        capacityMin: z.coerce.number().int().min(1).max(500).optional().or(z.literal("").transform(() => undefined)),
+        priceMode: z.enum(["per_place", "fixed"]).default("per_place"),
+        priceCents: z.coerce.number().int().min(0),
+        durationMinutes: z.coerce.number().int().min(1).max(1440),
+        visibility: z.enum(["open", "private"]).default("open"),
+      })
+      .safeParse(values ?? {});
+    if (!parsed.success) {
+      return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa la serie de sesiones." };
+    }
+    try {
+      const timeOfDayMinute = parseTimeInput(parsed.data.time);
+      if (timeOfDayMinute === null) {
+        return { ok: false, message: "La hora de la serie no es válida." };
+      }
+      const skipDates = (parsed.data.skipDates ?? "")
+        .split(",")
+        .map((value) => value.trim())
+        .filter(Boolean);
+      const result = await createSeries({
+        customerId: parsed.data.customerId,
+        serviceId: id,
+        frequency: parsed.data.frequency,
+        intervalCount: parsed.data.intervalCount,
+        startDate: parsed.data.startDate,
+        endDate: parsed.data.endDate || null,
+        count: parsed.data.count ?? null,
+        timeOfDayMinute,
+        skipDates,
+        session: {
+          name: parsed.data.sessionName,
+          capacityMax: parsed.data.capacityMax,
+          capacityMin: parsed.data.capacityMin ?? null,
+          priceMode: parsed.data.priceMode,
+          priceCents: parsed.data.priceCents,
+          durationMinutes: parsed.data.durationMinutes,
+          visibility: parsed.data.visibility,
+        },
+        actorUserId: user.id,
+        actorRole: auditRoleFromUser(user),
+      });
+      return {
+        ok: true,
+        message: `Serie de sesiones creada con ${result.sessionIds.length} sesiones.`,
+      };
+    } catch (error) {
+      return errorResponse(error, "No se pudo crear la serie de sesiones.");
     }
   },
   createWaitlistEntry: async ({ id, values }) => {

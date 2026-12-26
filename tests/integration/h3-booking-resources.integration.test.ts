@@ -7,6 +7,7 @@ import { resolveAuditActor } from "../../src/domain/audit";
 import { BookingError } from "../../src/domain/booking-error";
 import {
   buildBookingQuote,
+  changeBookingTerms,
   confirmBookingQuote,
   rescheduleQuoteBooking,
 } from "../../src/domain/booking-quote";
@@ -543,5 +544,137 @@ test("H3 recursos: exclusivo (GiST), shared por máximo simultáneo, grupo y res
     );
   } finally {
     await f.cleanup();
+  }
+});
+
+test("H3 condiciones: cambio de profesional, variante y hora con recotización atómica y revalidación", async () => {
+  const f = await setup();
+  let staff2Id = "";
+  try {
+    const variant = await prisma.serviceVariant.create({
+      data: {
+        serviceId: f.serviceA.id,
+        name: "Larga",
+        slug: "larga",
+        groupKey: "duracion",
+        priceCents: 1500,
+        durationMinutes: 60,
+      },
+      select: { id: true },
+    });
+    const staff2 = await prisma.staff.create({
+      data: {
+        firstName: "Segundo",
+        lastName: f.suffix,
+        services: { connect: [{ id: f.serviceA.id }, { id: f.serviceB.id }] },
+      },
+      select: { id: true },
+    });
+    staff2Id = staff2.id;
+    const at = (minute: number) => localTimeToInstant(f.date, minute, "Europe/Madrid");
+    const quote = await buildBookingQuote(prisma, {
+      customerId: f.customerId,
+      staffId: f.staffId,
+      items: [{ serviceId: f.serviceA.id, quantity: 1 }],
+      startsAt: at(600).toISOString(),
+      source: "manual",
+    });
+    const booking = await confirmBookingQuote({ quote, actor: f.actor });
+    const changed = await changeBookingTerms({
+      bookingId: booking.id,
+      actor: f.actor,
+      staffId: staff2.id,
+      items: [{ serviceId: f.serviceA.id, variantId: variant.id, quantity: 1 }],
+      startsAt: at(720),
+    });
+    assert.equal(changed.staffId, staff2.id);
+    assert.equal(changed.priceCents, 1500);
+    assert.equal(changed.durationMinutes, 60);
+    assert.equal(changed.startsAt.toISOString(), at(720).toISOString());
+    assert.equal(changed.endsAt.toISOString(), at(780).toISOString());
+    assert.equal(changed.version, 2);
+    const items = await prisma.bookingItem.findMany({
+      where: { bookingId: booking.id },
+      orderBy: { order: "asc" },
+    });
+    assert.equal(items.length, 1);
+    assert.equal(items[0]!.variantId, variant.id);
+    assert.equal(items[0]!.staffId, staff2.id);
+    assert.equal(items[0]!.durationMinutes, 60);
+    const activeAllocations = await prisma.staffAllocation.findMany({
+      where: { bookingId: booking.id, releasedAt: null },
+    });
+    assert.equal(activeAllocations.length, 1);
+    assert.equal(activeAllocations[0]!.staffId, staff2.id);
+    assert.equal(activeAllocations[0]!.occupiedFrom.toISOString(), at(720).toISOString());
+    const oldAllocations = await prisma.staffAllocation.count({
+      where: { bookingId: booking.id, staffId: f.staffId },
+    });
+    assert.equal(oldAllocations, 0);
+    const audit = await prisma.auditEvent.count({
+      where: { bookingId: booking.id, eventType: "booking.terms_changed" },
+    });
+    assert.equal(audit, 1);
+
+    // Conflicto con otra reserva en el nuevo horario: rollback íntegro.
+    const conflictQuote = await buildBookingQuote(prisma, {
+      customerId: f.customerId,
+      staffId: staff2.id,
+      items: [{ serviceId: f.serviceA.id, quantity: 1 }],
+      startsAt: at(840).toISOString(),
+      source: "manual",
+    });
+    const blocker = await confirmBookingQuote({ quote: conflictQuote, actor: f.actor });
+    await assert.rejects(
+      () =>
+        changeBookingTerms({
+          bookingId: booking.id,
+          actor: f.actor,
+          staffId: staff2.id,
+          items: [{ serviceId: f.serviceB.id, quantity: 1 }],
+          startsAt: at(840),
+        }),
+      (error: unknown) => error instanceof BookingError && error.kind === "conflict",
+    );
+    const afterConflict = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
+    assert.equal(afterConflict.staffId, staff2.id);
+    assert.equal(afterConflict.serviceId, f.serviceA.id);
+    assert.equal(afterConflict.priceCents, 1500);
+    assert.equal(afterConflict.startsAt.toISOString(), at(720).toISOString());
+    const afterItems = await prisma.bookingItem.findMany({ where: { bookingId: booking.id } });
+    assert.equal(afterItems.length, 1);
+    assert.equal(afterItems[0]!.variantId, variant.id);
+    assert.ok(blocker.id);
+
+    // Cambio a pack/servicio y liberación del hueco antiguo a lista de espera.
+    const waiting = await prisma.waitlistEntry.create({
+      data: {
+        customerId: f.customerId,
+        targetType: "service",
+        serviceId: f.serviceA.id,
+        staffId: staff2.id,
+        partySize: 1,
+        status: "waiting",
+        updatedAt: new Date(),
+      },
+    });
+    const moved = await changeBookingTerms({
+      bookingId: booking.id,
+      actor: f.actor,
+      items: [{ serviceId: f.serviceB.id, quantity: 1 }],
+      startsAt: at(960),
+    });
+    assert.equal(moved.serviceId, f.serviceB.id);
+    assert.equal(moved.priceCents, 2500);
+    assert.equal(moved.durationMinutes, 60);
+    const offer = await prisma.waitlistOffer.findFirst({
+      where: { entryId: waiting.id, status: "active" },
+    });
+    assert.ok(offer);
+  } finally {
+    await f.cleanup();
+    if (staff2Id) {
+      await prisma.staff.deleteMany({ where: { id: staff2Id } });
+    }
   }
 });

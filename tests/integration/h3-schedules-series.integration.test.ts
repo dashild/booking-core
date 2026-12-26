@@ -135,6 +135,7 @@ async function setup() {
         where: { id: { in: series.map((row) => row.id) } },
       });
     }
+    await prisma.groupSession.deleteMany({ where: { serviceId: service.id } });
     await prisma.scheduleRule.deleteMany({
       where: { OR: [{ staffId: staff.id }, { scopeType: "BUSINESS" }] },
     });
@@ -441,6 +442,89 @@ test("H3 series: creación atómica todo-o-nada, occurrenceKey único y rollback
         timeOfDayMinute: 14 * 60,
       }),
     );
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("H3 series de sesiones: materializa GroupSession atómicas y cancela respetando pasado", async () => {
+  const f = await setup();
+  try {
+    const startDate = Temporal.PlainDate.from(f.date);
+    const d1 = startDate.toString();
+    const preview = await previewSeries({
+      customerId: f.customerId,
+      serviceId: f.serviceId,
+      frequency: "weekly",
+      startDate: d1,
+      count: 2,
+      timeOfDayMinute: 16 * 60,
+      session: {
+        name: `Sesión serie ${f.suffix}`,
+        capacityMax: 5,
+        capacityMin: 2,
+        priceMode: "per_place",
+        priceCents: 1200,
+        durationMinutes: 45,
+        visibility: "open",
+      },
+    });
+    assert.equal(preview.available, 2);
+    assert.equal(preview.conflicts, 0);
+    const created = await createSeries({
+      customerId: f.customerId,
+      serviceId: f.serviceId,
+      frequency: "weekly",
+      startDate: d1,
+      count: 2,
+      timeOfDayMinute: 16 * 60,
+      session: {
+        name: `Sesión serie ${f.suffix}`,
+        capacityMax: 5,
+        capacityMin: 2,
+        priceMode: "per_place",
+        priceCents: 1200,
+        durationMinutes: 45,
+        visibility: "open",
+      },
+      actorUserId: f.owner.id,
+    });
+    assert.equal(created.sessionIds.length, 2);
+    assert.equal(created.bookingIds.length, 0);
+    const sessions = await prisma.groupSession.findMany({
+      where: { id: { in: created.sessionIds } },
+      orderBy: { startsAt: "asc" },
+    });
+    assert.equal(sessions.length, 2);
+    assert.equal(sessions[0]!.capacityMax, 5);
+    assert.equal(sessions[0]!.endsAt.getTime() - sessions[0]!.startsAt.getTime(), 45 * 60_000);
+    assert.equal(sessions[1]!.name, `Sesión serie ${f.suffix}`);
+    assert.equal(
+      await prisma.booking.count({ where: { seriesId: created.series.id } }),
+      0,
+    );
+    // Una ocurrencia pasada no se cancela; la futura sí.
+    await prisma.groupSession.update({
+      where: { id: sessions[0]!.id },
+      data: {
+        startsAt: new Date(Date.now() - 86_400_000),
+        endsAt: new Date(Date.now() - 86_400_000 + 45 * 60_000),
+      },
+    });
+    const cancelled = await cancelSeriesOccurrences({
+      seriesId: created.series.id,
+      mode: "all",
+      actorUserId: f.owner.id,
+      reason: "Cancelación serie de sesiones",
+    });
+    assert.deepEqual(cancelled.cancelledSessionIds, [sessions[1]!.id]);
+    const after = await prisma.groupSession.findMany({
+      where: { id: { in: created.sessionIds } },
+      orderBy: { startsAt: "asc" },
+    });
+    assert.equal(after.find((row) => row.id === sessions[0]!.id)!.active, true);
+    assert.equal(after.find((row) => row.id === sessions[1]!.id)!.active, false);
+    assert.equal(cancelled.series.status, "completed");
   } finally {
     await f.cleanup();
   }
