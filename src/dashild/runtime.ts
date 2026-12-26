@@ -42,6 +42,8 @@ const FILTER_LABELS: Record<string, Record<string, string>> = {
     completed: "Completada",
     cancelled: "Cancelada",
     no_show: "No presentada",
+    interrupted: "Interrumpida",
+    expired: "Caducada",
     sent: "Enviado",
     failed: "Fallido",
     superseded: "Reemplazado",

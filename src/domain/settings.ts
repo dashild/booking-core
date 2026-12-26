@@ -142,6 +142,8 @@ export const bookingSettingsSchema = z.object({
   minLeadMinutes: z.coerce.number().int().min(0).max(525_600),
   maxLeadDays: z.coerce.number().int().min(1).max(3650),
   gapMinutes: z.coerce.number().int().min(0).max(1440),
+  noShowToleranceMinutes: z.coerce.number().int().min(0).max(10080).optional(),
+  pendingExpiryMinutes: z.coerce.number().int().min(1).max(10080).optional(),
   confirmationMessage: z.string().trim().max(2000),
 });
 

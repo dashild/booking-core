@@ -124,6 +124,8 @@ export async function updateBookingSettings(formData: FormData): Promise<void> {
     minLeadMinutes: formData.get("minLeadMinutes"),
     maxLeadDays: formData.get("maxLeadDays"),
     gapMinutes: formData.get("gapMinutes"),
+    noShowToleranceMinutes: formData.get("noShowToleranceMinutes") ?? "15",
+    pendingExpiryMinutes: formData.get("pendingExpiryMinutes") ?? "30",
     confirmationMessage: formData.get("confirmationMessage") ?? "",
   });
   if (!parsed.success) {

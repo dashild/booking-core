@@ -100,6 +100,8 @@ export const upcomingBookingsWidget = defineWidget({
         completed: "Completada",
         cancelled: "Cancelada",
         no_show: "No presentada",
+        interrupted: "Interrumpida",
+        expired: "Caducada",
       },
       tone: {
         pending: "warning",
@@ -108,6 +110,8 @@ export const upcomingBookingsWidget = defineWidget({
         completed: "success",
         cancelled: "neutral",
         no_show: "danger",
+        interrupted: "warning",
+        expired: "neutral",
       },
     },
   ],

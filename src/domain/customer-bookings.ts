@@ -7,14 +7,13 @@ import {
   AUDIT_EVENT_TYPES,
   resolveAuditActor,
   writeAuditEvent,
-  writeBookingStatusAudit,
 } from "./audit";
 import { dateInTimeZone, type Slot } from "./availability";
-import { resolveBookingPolicy } from "./booking-policy";
 import {
-  applyBookingFoundationStatus,
-  updateBookingFoundationTime,
-} from "./booking-foundation";
+  readBookingPolicySnapshot,
+  resolveBookingPolicy,
+} from "./booking-policy";
+import { updateBookingFoundationTime } from "./booking-foundation";
 import {
   BookingError,
   availabilitySettingsFrom,
@@ -22,6 +21,10 @@ import {
 } from "./bookings";
 import { isExclusionViolation } from "./db-errors";
 import { resolveStaffService } from "./effective-service";
+import {
+  cancelCustomerBookingLifecycle,
+  type LockedBookingState,
+} from "./booking-lifecycle";
 import { expireExpiredHolds } from "./holds";
 import { lockOccupancyScopes } from "./locks";
 
@@ -83,6 +86,21 @@ function resolvedPolicy(
   });
 }
 
+function storedOrResolvedPolicy(
+  settings: Parameters<typeof basePolicy>[0],
+  resolved: Awaited<ReturnType<typeof resolveStaffService>> | null,
+  policySnapshot: unknown,
+  itemPolicySnapshot?: unknown,
+): CustomerBookingPolicySettings {
+  const stored =
+    readBookingPolicySnapshot(policySnapshot) ??
+    readBookingPolicySnapshot(itemPolicySnapshot);
+  if (stored) return stored;
+  return resolved
+    ? resolvedPolicy(settings, resolved)
+    : basePolicy(settings);
+}
+
 export function getCustomerBookingActions(
   booking: { status: BookingStatus; startsAt: Date },
   settings: CustomerBookingPolicySettings,
@@ -122,100 +140,43 @@ export async function cancelCustomerBooking(input: {
 }) {
   const now = input.now ?? new Date();
   const reason = input.reason?.trim().slice(0, 1000) || "Cancelada por el cliente";
-
-  const cancelled = await prisma.$transaction(async (tx) => {
-    const initial = await tx.booking.findUnique({
-      where: { id: input.bookingId },
-      select: { id: true, customerId: true, staffId: true, serviceId: true },
-    });
-    if (!initial || initial.customerId !== input.customerId) {
-      throw new BookingError("Reserva no encontrada.", "invalid");
-    }
-    await lockOccupancyScopes(tx, [{ type: "Staff", id: initial.staffId }]);
-    await expireExpiredHolds(tx, now);
-    const rows = await tx.$queryRaw<
-      Array<{
-        id: string;
-        customerId: string;
-        status: string;
-        startsAt: Date;
-        staffId: string;
-        serviceId: string;
-      }>
-    >`
-      SELECT "id", "customerId", "status"::text AS "status", "startsAt", "staffId", "serviceId"
-      FROM "Booking"
-      WHERE "id" = ${input.bookingId} AND "customerId" = ${input.customerId}
-      FOR UPDATE
-    `;
-    const booking = rows[0];
-    if (!booking) throw new BookingError("Reserva no encontrada.", "invalid");
-
-    const settings = await tx.businessSettings.findUnique({ where: { id: 1 } });
-    const resolved = await resolveStaffService(tx, {
-      staffId: booking.staffId,
-      serviceId: booking.serviceId,
-    });
-    const policy = resolvedPolicy(settings, resolved);
-    const actions = getCustomerBookingActions(
-      { status: booking.status as BookingStatus, startsAt: new Date(booking.startsAt) },
-      policy,
-      now,
-    );
-    if (!actions.canCancel) {
-      throw new BookingError(actions.cancelBlockedReason ?? "No se puede cancelar esta cita.", "unavailable");
-    }
-
-    await tx.booking.update({
-      where: { id: booking.id },
-      data: {
-        status: "cancelled",
-        cancelledAt: now,
-        cancellationReason: reason,
-      },
-    });
-    const auditActor = await resolveAuditActor(tx, {
-      actorUserId: input.actorUserId ?? null,
-      actorType: "customer",
-      actorRole: "customer",
-      channel: "web",
-    });
-    await tx.bookingEvent.create({
-      data: {
-        bookingId: booking.id,
-        type: "cancelled",
-        actor: "customer",
-        actorUserId: input.actorUserId ?? null,
-        fromStartsAt: new Date(booking.startsAt),
-        reason,
-        createdAt: now,
-      },
-    });
-    await writeBookingStatusAudit(tx, {
-      bookingId: booking.id,
-      fromStatus: booking.status,
-      toStatus: "cancelled",
-      actor: auditActor,
-      reason,
-      oldValues: { startsAt: new Date(booking.startsAt) },
-      newValues: { cancelledAt: now },
-      customerVisible: true,
-      createdAt: now,
-    });
-    await applyBookingFoundationStatus(tx, {
-      bookingId: booking.id,
-      status: "cancelled",
-      now,
-      reason,
-    });
-    await enqueueBookingNotification(tx, booking.id, "booking_cancelled", {
-      reason,
-      now,
-    });
-    return { id: booking.id };
+  const booking = await cancelCustomerBookingLifecycle({
+    bookingId: input.bookingId,
+    customerId: input.customerId,
+    reason,
+    actorUserId: input.actorUserId ?? null,
+    now,
+    validatePolicy: async (tx, state: LockedBookingState) => {
+      const settings = await tx.businessSettings.findUnique({ where: { id: 1 } });
+      const resolved = state.item.policySnapshot
+        ? null
+        : await resolveStaffService(tx, {
+            staffId: state.booking.staffId,
+            serviceId: state.booking.serviceId,
+          });
+      const policy = storedOrResolvedPolicy(
+        settings,
+        resolved,
+        state.booking.policySnapshot,
+        state.item.policySnapshot,
+      );
+      const actions = getCustomerBookingActions(
+        {
+          status: state.booking.status,
+          startsAt: state.booking.startsAt,
+        },
+        policy,
+        now,
+      );
+      if (!actions.canCancel) {
+        throw new BookingError(
+          actions.cancelBlockedReason ?? "No se puede cancelar esta cita.",
+          "unavailable",
+        );
+      }
+    },
   });
-
-  return cancelled;
+  return { id: booking.id };
 }
 
 async function rescheduleBookingCore(input: {
@@ -298,10 +259,19 @@ async function rescheduleBookingCore(input: {
       if (!resolved || !resolved.staff || !resolved.staff.active || resolved.staff.archivedAt) {
         throw new BookingError("El profesional ya no está disponible.", "unavailable");
       }
+      const policyItem = await tx.bookingItem.findFirst({
+        where: { bookingId: booking.id, order: 1 },
+        select: { policySnapshot: true },
+      });
       if (input.actor === "customer") {
         const actions = getCustomerBookingActions(
           { status: booking.status as BookingStatus, startsAt: new Date(booking.startsAt) },
-          resolvedPolicy(settings, resolved),
+          storedOrResolvedPolicy(
+            settings,
+            resolved,
+            undefined,
+            policyItem?.policySnapshot,
+          ),
           now,
         );
         if (!actions.canReschedule) {
@@ -483,6 +453,13 @@ export async function getRescheduleSlots(input: {
       serviceId: true,
       status: true,
       startsAt: true,
+      policySnapshot: true,
+      items: {
+        where: { order: 1 },
+        orderBy: { order: "asc" },
+        select: { policySnapshot: true },
+        take: 1,
+      },
       staff: { select: { id: true, active: true, archivedAt: true } },
     },
   });
@@ -495,7 +472,12 @@ export async function getRescheduleSlots(input: {
   if (!resolved || !resolved.effective.enabled) return [];
   const actions = getCustomerBookingActions(
     { status: booking.status, startsAt: booking.startsAt },
-    resolvedPolicy(settings, resolved),
+    storedOrResolvedPolicy(
+      settings,
+      resolved,
+      booking.policySnapshot,
+      booking.items[0]?.policySnapshot,
+    ),
     now,
   );
   if (!actions.canReschedule) return [];

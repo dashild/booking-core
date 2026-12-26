@@ -5,6 +5,13 @@ export interface BookingPolicy {
   reschedulingMinutes: number;
 }
 
+export interface BookingPolicySettingsLike {
+  allowCancellation?: boolean | null;
+  allowRescheduling?: boolean | null;
+  cancellationMinutes?: number | null;
+  reschedulingMinutes?: number | null;
+}
+
 export interface BookingPolicyOverrides {
   allowCancellation?: boolean;
   allowRescheduling?: boolean;
@@ -48,6 +55,40 @@ export function readPolicyOverrides(value: unknown): BookingPolicyOverrides {
  * Intersección más exigente: permitir solo si todas las capas permiten y usar
  * la antelación mínima mayor (más restrictiva). Un pack nunca relaja.
  */
+export function readBookingPolicySnapshot(value: unknown): BookingPolicy | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (
+    typeof raw.allowCancellation !== "boolean" ||
+    typeof raw.allowRescheduling !== "boolean" ||
+    typeof raw.cancellationMinutes !== "number" ||
+    !Number.isInteger(raw.cancellationMinutes) ||
+    raw.cancellationMinutes < 0 ||
+    typeof raw.reschedulingMinutes !== "number" ||
+    !Number.isInteger(raw.reschedulingMinutes) ||
+    raw.reschedulingMinutes < 0
+  ) {
+    return null;
+  }
+  return {
+    allowCancellation: raw.allowCancellation,
+    allowRescheduling: raw.allowRescheduling,
+    cancellationMinutes: raw.cancellationMinutes,
+    reschedulingMinutes: raw.reschedulingMinutes,
+  };
+}
+
+export function bookingPolicyFromSettings(
+  settings: BookingPolicySettingsLike | null | undefined,
+): BookingPolicy {
+  return {
+    allowCancellation: settings?.allowCancellation ?? false,
+    allowRescheduling: settings?.allowRescheduling ?? false,
+    cancellationMinutes: settings?.cancellationMinutes ?? 1440,
+    reschedulingMinutes: settings?.reschedulingMinutes ?? 1440,
+  };
+}
+
 export function resolveBookingPolicy(input: {
   settings: BookingPolicy;
   overrides?: readonly unknown[];
@@ -77,4 +118,14 @@ export function resolveBookingPolicy(input: {
     }
   }
   return policy;
+}
+
+export function resolveEffectiveBookingPolicy(input: {
+  settings: BookingPolicySettingsLike | null | undefined;
+  overrides?: readonly unknown[];
+}): BookingPolicy {
+  return resolveBookingPolicy({
+    settings: bookingPolicyFromSettings(input.settings),
+    overrides: input.overrides,
+  });
 }

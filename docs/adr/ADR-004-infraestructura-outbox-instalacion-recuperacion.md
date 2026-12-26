@@ -1,6 +1,6 @@
 # ADR-004 — Infraestructura, outbox, instalación, actualización y recuperación ante fallos
 
-**Estado:** aprobado conceptualmente; detalles técnicos pendientes de validación.  
+**Estado:** aprobado y cerrado técnicamente por Jaime/BookingCore (2026-12-26); implementación en tareas `BC-OPS-01`/`BC-DIST-01`/`BC-REL-01`; pendiente validación legal/DJ de retención y licencia.  
 **Prioridad:** P1 diseño. **Responsable:** Jaime/BookingCore.  
 **Referencias:** rondas 1.1, 2, 4.1, 5, 6, 7, 8, actas; `docs/deployment.md`, `docs/operations.md`, `docs/quality.md`, `TODO.md` (`BC-SEC-05`, `BC-OPS-01`, `BC-NOTIF-01`, `BC-TEST-01`, `BC-REL-01`).
 
@@ -33,15 +33,15 @@ La aplicación actual funciona en Netlify + Neon + Resend con Scheduled Function
 - **Costes y dependencias lineales:** número de instalaciones multiplica deployments/funciones/containers, bases de datos (almacenamiento/conexiones/backups/PITR), dominios/DNS/TLS, dominios/volumen de correo, invocaciones cron/workers, almacenamiento de media/exportaciones, monitorización/logs y soporte/upgrades; sin inventar precios; presupuestar/medir por instalación y automatizar para que 20–50 sean sostenibles.
 - **Comercialización técnica:** instalación personalizada cobro único + mantenimiento opcional; expiración de mantenimiento/licencia no bloquea instalación ni datos/exportación; sin servidor activación/DRM; futuras actualizaciones entregadas a contratos vigentes sin conexión de licencia; facturación/hosting aparte; no implementar tablas/puertos/adaptadores de pagos en 1.0 (solo documentación futura).
 
-## Decisiones técnicas pendientes de validar
+## Decisiones técnicas cerradas para H2 (2026-12-26)
 
-- Librería SMTP concreta y clasificación de errores/timeout/idempotencia; configuración de dominios/remitentes.
-- Formato final de scripts (`bootstrap/doctor/upgrade`) y si se empaquetan como CLI; Dockerfile/Compose vs ejecución Node systemd.
-- Estrategia de almacenamiento futuro `ObjectStorage` (S3/R2/Blob) y umbral para migrar de `MediaAsset` BD; límites de tamaño/tiempos PDF/export.
-- Modelo de inventario (tabla interna/fichero/panel) y monitorización/alertas concretas; SLA/soporte.
-- Almacén compartido de rate limiting (PostgreSQL vs Redis) y cola/jobs asíncronos si el volumen supera límites serverless.
-- Procedimiento legal/técnico exacto de retención de backups y reaplicación de redacciones; proveedores/DPA.
-- Formato de exportación de datos del negocio (`exportBusinessData`) y restauración en otra instalación.
+- **Email/SMTP:** se usará `nodemailer` (MIT) tras la interfaz `EmailProvider` junto a Resend; los errores transitorios (red, timeout, 4xx del proveedor) reintentan con backoff/lease del outbox y los permanentes (auth/remitente inválido/5xx de rechazo definitivo) van a DLQ con alerta. Timeout de envío 15 s; `Message-ID`/idempotency key del proveedor es best-effort y la entrega sigue siendo **at-least-once** documentada. `EMAIL_OUTBOX` queda solo para desarrollo/tests.
+- **Scripts e infraestructura:** CLI en `scripts/`/`src/ops` ejecutable con `pnpm` (`ops:bootstrap`, `ops:doctor`, `ops:upgrade`, `ops:backup`, `ops:restore`, `ops:version`, `ops:health`) leyendo variables de entorno del proceso, sin asumir `.env.development.local`; `upgrade` usa preflight + backup verificado + expand/backfill/contract + build/smoke + rollback; se documentan y prueban Netlify y Docker Compose/VPS con unit systemd y PostgreSQL 16+ (`btree_gist`).
+- **Almacenamiento:** `MediaAsset` en PostgreSQL (≤2 MB validadas) es el almacén 1.0; se deja una interfaz `ObjectStorage` futura (S3/R2/Blob) sin implementar adaptadores. Exportaciones/PDF/outbox usan stream/memoria/BD con TTL y nunca filesystem local persistente.
+- **Inventario/operación:** fichero estructurado versionado en el repositorio/operación (no en la BD del cliente) con instalación, dominio, hosting/BD, versiones app/plantilla/Dashild/esquema, contrato/mantenimiento, último backup y restore drill, estado scheduler/outbox/DLQ y alertas; healthchecks públicos `/`, `/reservar` y `/api/health` autenticado, logs estructurados `onRequestError`.
+- **Rate limit y jobs:** almacén atómico compartido PostgreSQL (ya implementado) es la opción 1.0; Redis/cola externa solo se evaluará si las métricas superan umbrales. El outbox y el scheduler único (`SCHEDULER_MODE`) son la cola; no hay broker adicional en 1.0.
+- **Backups y redacción:** PITR del proveedor + copia lógica diaria cifrada offsite (`pg_dump --format=custom`), retención inicial 30 días (configurable; validar legalmente) y restore drill periódico en base temporal. `AuditRedaction`/tombstones y `PrivacyRequest` se conservan y se reaplican tras restaurar copias anteriores mediante `BC-PRIV-01`; se verifican residuos PII y se documentan límites de backups antiguos. Exportaciones temporales TTL 24 h y limpieza.
+- **Exportación/importación:** manifiesto JSON versionado + entidades JSON/NDJSON/CSV + media con checksums, restauración documentada en CLI; sin secretos ni tokens. La licencia/mantenimiento expirados no bloquean el funcionamiento ni la exportación.
 
 ## Consecuencias y criterios de aceptación
 
@@ -50,4 +50,4 @@ La aplicación actual funciona en Netlify + Neon + Resend con Scheduled Function
 
 ## Estado de implementación
 
-Parcial: Netlify/Neon/Resend/outbox local, `booking-notifications` cron, `onRequestError`, backups documentados y CI existen (`BASE-04/06`, `docs/operations.md`/`deployment.md`); faltan outbox transaccional/claim, SMTP, scheduler alternativo, Docker/VPS, scripts bootstrap/doctor/upgrade, inventario/healthchecks/alertas, restore con re-redacción, portabilidad multi-plataforma y tokens fuera del outbox.
+Diseño técnico cerrado en H2 (2026-12-26). Base existente: Netlify/Neon/Resend, outbox transaccional con claim/lease/DLQ/supersesión y tokens fuera del outbox (`BC-SEC-05`), scheduler único `SCHEDULER_MODE` con endpoint autenticado, `onRequestError`, backups documentados y CI. Implementación pendiente en `BC-OPS-01` (SMTP, Docker/VPS, scripts bootstrap/doctor/upgrade/backup/restore, inventario/healthchecks/alertas) y `BC-PRIV-01`/`BC-DIST-01` (restore con re-redacción y exportación/importación portable).

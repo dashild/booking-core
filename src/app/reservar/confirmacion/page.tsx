@@ -18,6 +18,8 @@ const statusLabels: Record<string, string> = {
   completed: "Completada",
   cancelled: "Cancelada",
   no_show: "No presentada",
+  interrupted: "Interrumpida",
+  expired: "Caducada",
 };
 
 function first(value: string | string[] | undefined): string | undefined {
@@ -70,7 +72,10 @@ export default async function ConfirmationPage({
   const currency = settings?.currency ?? "EUR";
   const day = dateInTimeZone(booking.startsAt, timezone);
   const money = new Intl.NumberFormat(locale, { style: "currency", currency });
-  const confirmed = booking.status !== "pending" && booking.status !== "cancelled";
+  const confirmed =
+    booking.status !== "pending" &&
+    booking.status !== "cancelled" &&
+    booking.status !== "expired";
 
   return (
     <div className="barber-page flex min-h-svh flex-col bg-[#0b0b0c] text-[#f4efe6]">

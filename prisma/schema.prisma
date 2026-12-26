@@ -555,6 +555,8 @@ model BusinessSettings {
   minLeadMinutes       Int      @default(60)
   maxLeadDays          Int      @default(30)
   gapMinutes           Int      @default(0)
+  noShowToleranceMinutes Int    @default(15)
+  pendingExpiryMinutes Int      @default(30)
   confirmationMessage  String   @default("")
   seo                  Json     @default("{}")
   legal                Json     @default("{}")
@@ -629,6 +631,8 @@ enum BookingStatus {
   completed
   cancelled
   no_show
+  interrupted
+  expired
 }
 
 enum BookingSource {
@@ -663,6 +667,13 @@ model Booking {
   guestVerificationRequired Boolean @default(false)
   guestEmailVerifiedAt DateTime?   @db.Timestamptz(3)
   guestVerificationExpiresAt DateTime? @db.Timestamptz(3)
+  actualStartedAt     DateTime?     @db.Timestamptz(3)
+  actualEndedAt       DateTime?     @db.Timestamptz(3)
+  interruptedAt       DateTime?     @db.Timestamptz(3)
+  interruptionReason  String?
+  pendingExpiresAt    DateTime?     @db.Timestamptz(3)
+  expiredAt           DateTime?     @db.Timestamptz(3)
+  policySnapshot      Json?
   createdAt          DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
   notifications      NotificationMessage[]
@@ -689,6 +700,7 @@ model Booking {
   @@index([customerId, startsAt])
   @@index([serviceId, startsAt])
   @@index([status, startsAt])
+  @@index([status, pendingExpiresAt])
   @@index([startsAt])
   @@index([commercialStatus, startsAt])
   @@index([fulfillmentStatus])

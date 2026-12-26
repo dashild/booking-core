@@ -15,6 +15,9 @@ import {
   listCustomerBookingAudit,
 } from "../../../../domain/audit";
 import { dateInTimeZone } from "../../../../domain/availability";
+import {
+  readBookingPolicySnapshot,
+} from "../../../../domain/booking-policy";
 import { formatCalendarDate, formatTime, parseCalendarDate } from "../../../../domain/calendar";
 import {
   getCustomerBookingActions,
@@ -48,6 +51,12 @@ export default async function CustomerBookingDetailPage({
       include: {
         service: { select: { name: true, description: true } },
         staff: { select: { firstName: true, lastName: true } },
+        items: {
+          where: { order: 1 },
+          orderBy: { order: "asc" },
+          select: { policySnapshot: true },
+          take: 1,
+        },
         events: { orderBy: [{ createdAt: "desc" }, { id: "desc" }] },
       },
     }),
@@ -70,9 +79,12 @@ export default async function CustomerBookingDetailPage({
   const now = new Date();
   const bookingDate = dateInTimeZone(booking.startsAt, timezone);
   const dayLabel = `${formatCalendarDate(bookingDate, locale, { weekday: "long" })}`;
+  const storedPolicy =
+    readBookingPolicySnapshot(booking.policySnapshot) ??
+    readBookingPolicySnapshot(booking.items[0]?.policySnapshot);
   const actions = getCustomerBookingActions(
     booking,
-    {
+    storedPolicy ?? {
       allowCancellation: settings?.allowCancellation ?? false,
       allowRescheduling: settings?.allowRescheduling ?? false,
       cancellationMinutes: settings?.cancellationMinutes ?? 1440,
@@ -202,6 +214,14 @@ export default async function CustomerBookingDetailPage({
                 Motivo de cancelación
               </p>
               <p className="mt-1 text-[#e7e1d6]/80">{booking.cancellationReason}</p>
+            </div>
+          ) : null}
+          {booking.status === "interrupted" && booking.interruptionReason ? (
+            <div className="mt-5 border-t border-white/10 pt-4 text-sm">
+              <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
+                Motivo de la interrupción
+              </p>
+              <p className="mt-1 text-[#e7e1d6]/80">{booking.interruptionReason}</p>
             </div>
           ) : null}
         </section>

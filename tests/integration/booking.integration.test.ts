@@ -319,17 +319,11 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
       0,
     );
 
+    // La política aceptada en la reserva queda en snapshot: cambiar la
+    // configuración actual no altera sus condiciones históricas.
     await prisma.businessSettings.update({
       where: { id: 1 },
-      data: { cancellationMinutes: 10 * 24 * 60 },
-    });
-    await assert.rejects(
-      cancelCustomerBooking({ bookingId: booking.id, customerId, now }),
-      (error: unknown) => error instanceof BookingError && /plazo mínimo/.test(error.message),
-    );
-    await prisma.businessSettings.update({
-      where: { id: 1 },
-      data: { cancellationMinutes: 60 },
+      data: { cancellationMinutes: 10 * 24 * 60, allowCancellation: false },
     });
 
     await prisma.notificationMessage.create({
@@ -350,6 +344,10 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
       reason: "Me surgió un imprevisto",
       actorUserId: "user-customer",
       now,
+    });
+    await prisma.businessSettings.update({
+      where: { id: 1 },
+      data: { cancellationMinutes: 60, allowCancellation: true },
     });
     const cancelled = await prisma.booking.findUniqueOrThrow({
       where: { id: booking.id },

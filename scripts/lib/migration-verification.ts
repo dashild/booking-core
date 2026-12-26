@@ -68,6 +68,8 @@ const REQUIRED_CONSTRAINTS = [
   "StaffHour_valid_period",
   "AuditEvent_valid_fields",
   "AuditRedaction_valid",
+  "Booking_lifecycle_values",
+  "BusinessSettings_lifecycle_values",
 ] as const;
 
 const REQUIRED_INDEXES = [
@@ -82,6 +84,7 @@ const REQUIRED_INDEXES = [
   "Resource_slug_key",
   "AuditEvent_customerVisible_bookingId_createdAt_idx",
   "AuditRedaction_eventId_createdAt_idx",
+  "Booking_status_pendingExpiresAt_idx",
 ];
 
 const REQUIRED_TRIGGERS = [

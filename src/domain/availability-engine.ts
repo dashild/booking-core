@@ -77,7 +77,7 @@ export async function calculateAvailabilityForStaff(
   const bookings = await db.booking.findMany({
     where: {
       staffId: { in: eligibleStaff },
-      status: { not: "cancelled" },
+      status: { notIn: ["cancelled", "expired"] },
       startsAt: { lt: bounds.end },
       occupiedUntil: { gt: bounds.start },
       ...(input.excludeBookingId ? { id: { not: input.excludeBookingId } } : {}),
@@ -98,7 +98,7 @@ export async function calculateAvailabilityForStaff(
     where: {
       booking: {
         staffId: { in: eligibleStaff },
-        status: { not: "cancelled" },
+        status: { notIn: ["cancelled", "expired"] },
       },
       envelopeFrom: { lt: bounds.end },
       envelopeUntil: { gt: bounds.start },

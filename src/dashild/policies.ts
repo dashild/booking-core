@@ -73,6 +73,7 @@ export const policies = definePolicies<AppUser>({
         manageBookings: (ctx) => allow(ctx, "booking.manage"),
         updateBookingStatus: (ctx) => allow(ctx, "booking.change_status"),
         rescheduleBookings: (ctx) => allow(ctx, "booking.reschedule"),
+        correctBookingStatus: (ctx) => allow(ctx, "booking.correct_status"),
       },
     },
     NotificationMessage: {

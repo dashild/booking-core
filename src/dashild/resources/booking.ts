@@ -42,6 +42,8 @@ export const bookingResource = defineResource({
           completed: "Completada",
           cancelled: "Cancelada",
           no_show: "No presentada",
+          interrupted: "Interrumpida",
+          expired: "Caducada",
         },
         tone: {
           pending: "warning",
@@ -50,6 +52,8 @@ export const bookingResource = defineResource({
           completed: "success",
           cancelled: "neutral",
           no_show: "danger",
+          interrupted: "warning",
+          expired: "neutral",
         },
       },
       {
@@ -84,6 +88,8 @@ export const bookingResource = defineResource({
           completed: "Completada",
           cancelled: "Cancelada",
           no_show: "No presentada",
+          interrupted: "Interrumpida",
+          expired: "Caducada",
         },
       },
       {
@@ -154,6 +160,23 @@ export const bookingResource = defineResource({
         variant: "secondary",
       },
       {
+        name: "interruptBooking",
+        label: "Interrumpir",
+        placement: "row",
+        requires: "updateBookingStatus",
+        icon: "x",
+        confirm: "¿Interrumpir esta cita en curso? El motivo es obligatorio.",
+        variant: "destructive",
+        form: [
+          {
+            field: "reason",
+            type: "textarea",
+            label: "Motivo de la interrupción",
+            rules: { required: true, max: 1000 },
+          },
+        ],
+      },
+      {
         name: "cancelBooking",
         label: "Cancelar",
         placement: "row",
@@ -167,6 +190,48 @@ export const bookingResource = defineResource({
             type: "textarea",
             label: "Motivo de cancelación (opcional)",
             rules: { required: false, max: 1000 },
+          },
+        ],
+      },
+      {
+        name: "releaseEarly",
+        label: "Liberar ocupación restante",
+        placement: "row",
+        requires: "updateBookingStatus",
+        icon: "check",
+        confirm:
+          "Se liberará solo el tramo posterior a la finalización real respetando los márgenes. ¿Continuar?",
+        variant: "outline",
+        form: [
+          {
+            field: "reason",
+            type: "textarea",
+            label: "Motivo de la liberación (opcional)",
+            rules: { required: false, max: 1000 },
+          },
+        ],
+      },
+      {
+        name: "correctBookingStatus",
+        label: "Corregir estado final",
+        placement: "row",
+        requires: "correctBookingStatus",
+        icon: "check",
+        confirm:
+          "La corrección exige motivo, queda auditada y revalida la ocupación/GiST. ¿Continuar?",
+        variant: "secondary",
+        form: [
+          {
+            field: "toStatus",
+            type: "text",
+            label: "Nuevo estado final (completed/no_show/cancelled/expired/interrupted)",
+            rules: { required: true, max: 30 },
+          },
+          {
+            field: "reason",
+            type: "textarea",
+            label: "Motivo de la corrección",
+            rules: { required: true, max: 1000 },
           },
         ],
       },
@@ -224,6 +289,8 @@ export const bookingResource = defineResource({
           completed: "Completada",
           cancelled: "Cancelada",
           no_show: "No presentada",
+          interrupted: "Interrumpida",
+          expired: "Caducada",
         },
       },
       {

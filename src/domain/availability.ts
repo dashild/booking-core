@@ -126,7 +126,11 @@ export function calculateAvailability(input: AvailabilityInput): Slot[] {
 
     const occupied: Array<{ start: number; end: number }> = [];
     for (const booking of input.bookings) {
-      if (booking.staffId === member.id && booking.status !== "cancelled") {
+      if (
+        booking.staffId === member.id &&
+        booking.status !== "cancelled" &&
+        booking.status !== "expired"
+      ) {
         occupied.push({ start: booking.startsAt.getTime(), end: booking.endsAt.getTime() });
       }
     }

@@ -51,6 +51,7 @@ export const PERMISSION_CATALOG = [
   { key: "booking.create", group: "Reservas", label: "Crear reservas" },
   { key: "booking.manage", group: "Reservas", label: "Gestionar reservas" },
   { key: "booking.change_status", group: "Reservas", label: "Cambiar estado de reservas" },
+  { key: "booking.correct_status", group: "Reservas", label: "Corregir estados finales de reservas" },
   { key: "booking.reschedule", group: "Reservas", label: "Reprogramar reservas" },
   { key: "notification.view", group: "Notificaciones", label: "Ver notificaciones" },
   { key: "notification.resend", group: "Notificaciones", label: "Reenviar notificaciones" },

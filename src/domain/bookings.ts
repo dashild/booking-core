@@ -6,6 +6,8 @@ import { prisma } from "../lib/prisma";
 import { enqueueBookingNotification } from "../lib/booking-notifications";
 import { AUDIT_EVENT_TYPES, writeAuditEvent, type AuditActorInput } from "./audit";
 import { calculateAvailabilityForStaff } from "./availability-engine";
+import { resolveEffectiveBookingPolicy } from "./booking-policy";
+import { expireExpiredPendingBookings } from "./booking-lifecycle";
 import type { AvailabilitySettings, Slot } from "./availability";
 import {
   bookingStatusesFor,
@@ -17,19 +19,11 @@ import { resolveStaffService } from "./effective-service";
 import { expireExpiredHolds } from "./holds";
 import { hashIdempotencyRequest, IDEMPOTENCY_TTL_MS } from "./idempotency";
 import { lockOccupancyScopes } from "./locks";
+import { BookingError } from "./booking-error";
 import { dateInTimeZone, dayBounds, nextLocalDate } from "./time";
 
+export { BookingError };
 export { dayBounds, nextLocalDate };
-
-export class BookingError extends Error {
-  constructor(
-    message: string,
-    readonly kind: "invalid" | "unavailable" | "conflict",
-  ) {
-    super(message);
-    this.name = "BookingError";
-  }
-}
 
 const bookingActorSchema = z.object({
   type: z.enum(["customer", "admin", "staff", "system"]),
@@ -111,6 +105,7 @@ export async function calculateSlotsForStaff(
 }
 
 export async function createBooking(rawInput: CreateBookingInput, now = new Date()) {
+  await expireExpiredPendingBookings(prisma, now);
   const parsed = createBookingSchema.safeParse(rawInput);
   if (!parsed.success) {
     throw new BookingError(parsed.error.issues[0]?.message ?? "Datos de reserva no válidos.", "invalid");
@@ -233,6 +228,20 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
       const statuses = bookingStatusesFor(bookingStatus);
       const currency = settings?.currency ?? "EUR";
       const gapMinutes = availabilitySettings.gapMinutes;
+      const policySnapshot = resolveEffectiveBookingPolicy({
+        settings,
+        overrides: [
+          service.policyOverrides,
+          resolved.staffService?.policyOverrides,
+        ],
+      });
+      const pendingExpiresAt =
+        bookingStatus === "pending"
+          ? new Date(
+              now.getTime() +
+                (settings?.pendingExpiryMinutes ?? 30) * 60_000,
+            )
+          : null;
       const actorUser = input.actor?.userId
         ? await tx.user.findUnique({
             where: { id: input.actor.userId },
@@ -273,6 +282,10 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
           fulfillmentStatus: statuses.fulfillmentStatus,
           snapshotStatus: "complete",
           currency,
+          policySnapshot: policySnapshot as unknown as Prisma.InputJsonValue,
+          pendingExpiresAt,
+          actualStartedAt: null,
+          actualEndedAt: null,
           version: 1,
           idempotencyKey: idempotencyKey ?? undefined,
           guestVerificationRequired: input.guestVerificationRequired ?? false,
@@ -305,6 +318,7 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
         bufferAfterMinutes: effective.bufferAfterMinutes,
         gapMinutes,
         currency,
+        policySnapshot: policySnapshot as unknown as Prisma.InputJsonValue,
         status: bookingStatus,
         now,
       });

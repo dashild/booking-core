@@ -362,6 +362,12 @@ export const settingsPage = definePage({
               <Field label="Antelación para reprogramar (minutos)">
                 <input name="reschedulingMinutes" type="number" inputMode="numeric" min={0} max={525600} required defaultValue={String(settings?.reschedulingMinutes ?? 1440)} className={inputClass} />
               </Field>
+              <Field label="Tolerancia de no presentado (minutos tras el inicio)">
+                <input name="noShowToleranceMinutes" type="number" inputMode="numeric" min={0} max={10080} required defaultValue={String(settings?.noShowToleranceMinutes ?? 15)} className={inputClass} />
+              </Field>
+              <Field label="Caducidad de reservas pendientes (minutos)">
+                <input name="pendingExpiryMinutes" type="number" inputMode="numeric" min={1} max={10080} required defaultValue={String(settings?.pendingExpiryMinutes ?? 30)} className={inputClass} />
+              </Field>
               <Field label="Verificación de reservas de invitados">
                 <select name="guestVerificationMethod" defaultValue={settings?.guestVerificationMethod ?? "link"} className={inputClass}>
                   <option value="link">Enlace por correo</option>

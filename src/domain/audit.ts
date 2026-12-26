@@ -37,6 +37,7 @@ export const AUDIT_EVENT_LABELS: Record<string, string> = {
   "booking.terms_changed": "Condiciones modificadas",
   "booking.guest_verified": "Correo de invitado verificado",
   "booking.guest_verification_requested": "Verificación de invitado solicitada",
+  "booking.released_early": "Ocupación liberada anticipadamente",
   "customer.created": "Cliente creado",
   "customer.updated": "Cliente actualizado",
   "customer.profile_updated": "Perfil del cliente actualizado",
@@ -107,6 +108,7 @@ export const AUDIT_EVENT_TYPES = {
   bookingTermsChanged: "booking.terms_changed",
   bookingGuestVerified: "booking.guest_verified",
   bookingGuestVerificationRequested: "booking.guest_verification_requested",
+  bookingReleasedEarly: "booking.released_early",
   customerCreated: "customer.created",
   customerUpdated: "customer.updated",
   customerProfileUpdated: "customer.profile_updated",
@@ -170,6 +172,7 @@ const SAFE_FIELDS: Record<string, readonly string[]> = {
     "startsAt",
     "endsAt",
     "occupiedUntil",
+    "allocationUntil",
     "durationMinutes",
     "priceCents",
     "bufferMinutes",
@@ -182,7 +185,14 @@ const SAFE_FIELDS: Record<string, readonly string[]> = {
     "guestVerificationRequired",
     "guestEmailVerifiedAt",
     "guestVerificationExpiresAt",
+    "actualStartedAt",
+    "actualEndedAt",
+    "interruptedAt",
+    "pendingExpiresAt",
+    "expiredAt",
     "cancelledAt",
+    "occupiedFrom",
+    "releasedAt",
   ],
   BookingItem: [
     "startsAt",
@@ -458,6 +468,10 @@ export function bookingStatusAuditEvent(
       return AUDIT_EVENT_TYPES.bookingCompleted;
     case "no_show":
       return AUDIT_EVENT_TYPES.bookingNoShow;
+    case "interrupted":
+      return AUDIT_EVENT_TYPES.bookingInterrupted;
+    case "expired":
+      return AUDIT_EVENT_TYPES.bookingExpired;
     case "pending":
       return AUDIT_EVENT_TYPES.bookingStatusCorrected;
   }

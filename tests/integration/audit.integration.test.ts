@@ -13,6 +13,11 @@ import {
   writeAuditEvent,
 } from "../../src/domain/audit";
 import { localTimeToInstant } from "../../src/domain/availability";
+import {
+  completeBooking,
+  markBookingNoShow,
+  startBooking,
+} from "../../src/domain/booking-lifecycle";
 import { createBooking } from "../../src/domain/bookings";
 import { rescheduleCustomerBooking } from "../../src/domain/customer-bookings";
 import {
@@ -289,6 +294,7 @@ test("BC-AUD-01: ciclo de reserva emite eventos sanitizados, visibles al cliente
     });
     const rescheduledOld = rescheduled.oldValues as Record<string, unknown>;
     const rescheduledNew = rescheduled.newValues as Record<string, unknown>;
+    const rescheduledStart = new Date(String(rescheduledNew.startsAt));
     assert.notEqual(rescheduledOld.startsAt, rescheduledNew.startsAt);
     assert.equal(
       new Date(String(rescheduledNew.endsAt)).getTime(),
@@ -300,13 +306,17 @@ test("BC-AUD-01: ciclo de reserva emite eventos sanitizados, visibles al cliente
       id: booking1.id,
       user: adminUser(fixture.owner),
     });
-    await runBookingAction(resourceActions.Booking.startBooking, {
-      id: booking1.id,
-      user: adminUser(fixture.owner),
+    await startBooking({
+      bookingId: booking1.id,
+      actorUserId: fixture.owner.id,
+      actorRole: "owner",
+      now: rescheduledStart,
     });
-    await runBookingAction(resourceActions.Booking.completeBooking, {
-      id: booking1.id,
-      user: adminUser(fixture.owner),
+    await completeBooking({
+      bookingId: booking1.id,
+      actorUserId: fixture.owner.id,
+      actorRole: "owner",
+      now: new Date(rescheduledStart.getTime() + 20 * 60_000),
     });
     await runBookingAction(resourceActions.Booking.cancelBooking, {
       id: booking2.id,
@@ -317,9 +327,11 @@ test("BC-AUD-01: ciclo de reserva emite eventos sanitizados, visibles al cliente
       id: booking3.id,
       user: adminUser(fixture.owner),
     });
-    await runBookingAction(resourceActions.Booking.noShowBooking, {
-      id: booking3.id,
-      user: adminUser(fixture.owner),
+    await markBookingNoShow({
+      bookingId: booking3.id,
+      actorUserId: fixture.owner.id,
+      actorRole: "owner",
+      now: new Date(booking3.startsAt.getTime() + 16 * 60_000),
     });
 
     for (const eventType of [

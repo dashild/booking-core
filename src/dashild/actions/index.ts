@@ -5,114 +5,170 @@ import type { ActionHandler, CurrentUser } from "@dashild/core";
 import type { BookingStatus, PrismaClient } from "@prisma/client";
 
 import {
-  auditActorFromUser,
   auditRoleFromUser,
-  writeBookingStatusAudit,
 } from "../../domain/audit";
 import { localTimeToInstant } from "../../domain/availability";
-import { canTransitionBooking } from "../../domain/booking-status";
-import { applyBookingFoundationStatus } from "../../domain/booking-foundation";
 import { BookingError } from "../../domain/bookings";
+import {
+  cancelBookingAsAdmin,
+  completeBooking,
+  confirmBooking,
+  correctBookingStatus,
+  expirePendingBooking,
+  interruptBooking,
+  markBookingNoShow,
+  releaseBookingEarly,
+  startBooking,
+} from "../../domain/booking-lifecycle";
 import { rescheduleBookingAsAdmin } from "../../domain/customer-bookings";
+import { PermissionDeniedError } from "../../domain/rbac";
 import { parseTimeInput } from "../../domain/settings";
-import { enqueueBookingNotification } from "../../lib/booking-notifications";
 import { prisma } from "../../lib/prisma";
 import { customerAccountActions } from "./customer-accounts";
 import { notificationActions } from "./notifications";
 import { staffActions } from "./staff";
 
-const targets: Record<string, BookingStatus> = {
-  confirmBooking: "confirmed",
-  startBooking: "in_progress",
-  completeBooking: "completed",
-  cancelBooking: "cancelled",
-  noShowBooking: "no_show",
+const bookingStatuses = [
+  "pending",
+  "confirmed",
+  "in_progress",
+  "completed",
+  "cancelled",
+  "no_show",
+  "interrupted",
+  "expired",
+] as const satisfies readonly BookingStatus[];
+
+function reasonFromValues(values: Record<string, unknown> | undefined): string | null {
+  if (typeof values?.cancellationReason === "string" && values.cancellationReason.trim()) {
+    return values.cancellationReason.trim();
+  }
+  if (typeof values?.reason === "string" && values.reason.trim()) {
+    return values.reason.trim();
+  }
+  return null;
+}
+
+type TransitionAction = (input: {
+  bookingId: string;
+  actorUserId: string;
+  actorRole?: string | null;
+  reason?: string | null;
+  now?: Date;
+}) => Promise<unknown>;
+
+const transitionActions: Record<string, TransitionAction> = {
+  confirmBooking,
+  startBooking,
+  completeBooking,
+  cancelBooking: cancelBookingAsAdmin,
+  noShowBooking: markBookingNoShow,
+  interruptBooking,
+  expireBooking: (input) =>
+    expirePendingBooking({
+      bookingId: input.bookingId,
+      actorUserId: input.actorUserId,
+      reason: input.reason,
+      now: input.now,
+    }),
 };
 
 function handlerFor(actionName: string): ActionHandler<CurrentUser> {
   return async ({ db, id, values, user }) => {
-    const target = targets[actionName];
-    if (!target || !id) return { ok: false, message: "Acción no válida." };
-    const client = db as PrismaClient;
-    const booking = await client.booking.findFirst({
-      where: { id },
-      select: { id: true, status: true, startsAt: true },
-    });
-    if (!booking) return { ok: false, message: "Reserva no encontrada." };
-    if (!canTransitionBooking(booking.status, target)) {
-      return { ok: false, message: "Ese cambio de estado no está permitido." };
-    }
-    const requestedReason =
-      typeof values?.cancellationReason === "string"
-        ? values.cancellationReason.trim()
-        : "";
-    const genericReason =
-      typeof values?.reason === "string" ? values.reason.trim() : "";
-    const cancellationReason =
-      requestedReason || "Cancelada manualmente desde el panel";
-    const transitionReason =
-      target === "cancelled"
-        ? cancellationReason
-        : genericReason
-          ? genericReason.slice(0, 1000)
-          : null;
-    const now = new Date();
-    await client.$transaction(async (tx) => {
-      await tx.booking.update({
-        where: { id: booking.id },
-        data: {
-          status: target,
-          ...(target === "cancelled"
-            ? { cancelledAt: now, cancellationReason }
-            : {}),
-        },
+    const action = transitionActions[actionName];
+    if (!action || !id) return { ok: false, message: "Acción no válida." };
+    void (db as PrismaClient);
+    try {
+      await action({
+        bookingId: id,
+        actorUserId: user.id,
+        actorRole: auditRoleFromUser(user),
+        reason: reasonFromValues(values),
       });
-      await applyBookingFoundationStatus(tx, {
-        bookingId: booking.id,
-        status: target,
-        now,
-        reason: target === "cancelled" ? cancellationReason : undefined,
-      });
-      await writeBookingStatusAudit(tx, {
-        bookingId: booking.id,
-        fromStatus: booking.status,
-        toStatus: target,
-        actor: auditActorFromUser(user, { channel: "panel" }),
-        reason: transitionReason,
-        oldValues: { startsAt: booking.startsAt },
-        newValues: {
-          startsAt: booking.startsAt,
-          ...(target === "cancelled" ? { cancelledAt: now } : {}),
-        },
-        customerVisible: true,
-        createdAt: now,
-      });
-      if (target === "confirmed" || target === "cancelled") {
-        await tx.bookingEvent.create({
-          data: {
-            bookingId: booking.id,
-            type: target,
-            actor: "admin",
-            actorUserId: user.id,
-            ...(target === "cancelled"
-              ? { reason: cancellationReason, createdAt: now }
-              : { createdAt: now }),
-          },
-        });
-        await enqueueBookingNotification(
-          tx,
-          booking.id,
-          target === "confirmed" ? "booking_confirmed" : "booking_cancelled",
-          {
-            reason: target === "cancelled" ? cancellationReason : undefined,
-            now,
-          },
-        );
+      return { ok: true, message: "Estado de la reserva actualizado." };
+    } catch (error) {
+      if (error instanceof BookingError || error instanceof PermissionDeniedError) {
+        return { ok: false, message: error.message };
       }
-    });
-    return { ok: true, message: "Estado de la reserva actualizado." };
+      console.error("No se pudo cambiar el estado de la reserva", {
+        bookingId: id,
+        actionName,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { ok: false, message: "No se pudo actualizar la reserva." };
+    }
   };
 }
+
+const releaseEarly: ActionHandler<CurrentUser> = async ({
+  id,
+  values,
+  user,
+}) => {
+  if (!id) return { ok: false, message: "Reserva no válida." };
+  const reason =
+    typeof values?.reason === "string" && values.reason.trim()
+      ? values.reason.trim()
+      : null;
+  try {
+    await releaseBookingEarly({
+      bookingId: id,
+      actorUserId: user.id,
+      actorRole: auditRoleFromUser(user),
+      confirm: true,
+      reason,
+    });
+    return { ok: true, message: "Ocupación restante liberada." };
+  } catch (error) {
+    if (error instanceof BookingError || error instanceof PermissionDeniedError) {
+      return { ok: false, message: error.message };
+    }
+    console.error("No se pudo liberar la ocupación restante", {
+      bookingId: id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { ok: false, message: "No se pudo liberar la ocupación." };
+  }
+};
+
+const correctStatus: ActionHandler<CurrentUser> = async ({
+  id,
+  values,
+  user,
+}) => {
+  if (!id) return { ok: false, message: "Reserva no válida." };
+  const parsed = z
+    .object({
+      toStatus: z.enum(bookingStatuses),
+      reason: z.string().trim().min(1, "Indica el motivo de la corrección.").max(1000),
+    })
+    .safeParse(values ?? {});
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Revisa la corrección.",
+    };
+  }
+  try {
+    await correctBookingStatus({
+      bookingId: id,
+      toStatus: parsed.data.toStatus,
+      actorUserId: user.id,
+      actorRole: auditRoleFromUser(user),
+      reason: parsed.data.reason,
+    });
+    return { ok: true, message: "Estado de la reserva corregido y auditado." };
+  } catch (error) {
+    if (error instanceof BookingError || error instanceof PermissionDeniedError) {
+      return { ok: false, message: error.message };
+    }
+    console.error("No se pudo corregir el estado de la reserva", {
+      bookingId: id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { ok: false, message: "No se pudo corregir el estado." };
+  }
+};
 
 const rescheduleSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "La fecha no es válida."),
@@ -188,6 +244,10 @@ export const resourceActions: Record<
     completeBooking: handlerFor("completeBooking"),
     cancelBooking: handlerFor("cancelBooking"),
     noShowBooking: handlerFor("noShowBooking"),
+    interruptBooking: handlerFor("interruptBooking"),
+    expireBooking: handlerFor("expireBooking"),
+    releaseEarly,
+    correctBookingStatus: correctStatus,
     rescheduleBooking,
   },
   Customer: customerAccountActions,

@@ -1,6 +1,6 @@
 # ADR-003 — Plantillas, configuración, internacionalización y portabilidad
 
-**Estado:** aprobado conceptualmente; detalles técnicos pendientes de validación.  
+**Estado:** aprobado técnicamente por Jaime/BookingCore (2026-12-26); pendiente validación legal/DJ de textos, licencia y modelo comercial antes de comercializar.  
 **Prioridad:** P1 diseño. **Responsable:** Jaime/BookingCore + Daljomar.  
 **Referencias:** rondas 1, 3, 4, 6, 7, actas; `docs/architecture.md`, `docs/customization.md`, `docs/vision.md`, `docs/scope-1.0.md`, `TODO.md` (`BC-TPL-01`, `BC-DEMO-01`, `BC-I18N-01`, `BC-DIST-01`, `BC-LIC-01`, `BC-DOC-01`).
 
@@ -35,14 +35,13 @@ BookingCore nace con una demo/plantilla Norte Barbería mezclada en rutas públi
 - Licencias: BookingCore necesita `LICENSE` propia/EULA, `THIRD_PARTY_NOTICES`/inventario lockfile; conservar MIT de Dashild/CalendarKit, MIT/ISC/Apache de dependencias (Prisma Apache-2.0), OFL de fuentes con avisos; sustituir fotos Unsplash de la plantilla comercial por assets propios/licenciados con procedencia documentada; sin secretos/datos producción; revisión legal (EULA, GDPR/LOPDGDD, DPA, consumo, marcas, fiscal).
 - Fuera de 1.0: pagos/módulos financieros (solo documentación, sin tablas/adaptadores vacíos), WhatsApp/SMS (módulo futuro), API pública/webhooks, sincronización bidireccional calendarios (solo descarga ICS en 1.0), widget incrustable, fidelización/marketing, multitenancy/multisede, turnos nocturnos, analítica avanzada, servidor licencias/DRM.
 
-## Decisiones técnicas pendientes de validar
+## Decisiones técnicas cerradas para H2 (2026-12-26)
 
-- Librería/mecanismo i18n concreto y estructura de catálogos/rutas localizadas; `locale` por usuario vs negocio vs cliente, slugs/SEO por idioma, textos legales ES/EN.
-- Formato final del contrato `TemplateDefinition`/manifest y si se empaqueta en monorepo tras la segunda plantilla; selección de plantilla en build vs runtime/env; cambio de plantilla en instalación existente (recomendado no automático).
-- Mecanismo de extensiones de cliente (si se admite) y límites; cuánto copy/tema se puede editar en panel sin romper diseño; validación/saneamiento de HTML/copy/SEO.
-- Estructura del paquete de exportación de datos/importación y formato de manifiesto/versionado; qué media entra y cómo se restaura; política de retención de exportaciones.
-- Redacción de licencia/EULA/mantenimiento y textos legales (solo validación legal; no técnico).
-- Si la edición licenciada para terceros requiere separar templates/core en paquetes o releases separadas; control de acceso a actualizaciones sin DRM.
+- **i18n:** se adopta `next-intl` con catálogos ES/EN tipados por namespace para App Router (público, cuenta, panel, calendario, emails/plantillas y errores de dominio por código/parámetros). El idioma del panel/usuario (`User.locale`/preferencia) es independiente del locale regional y del `BusinessSettings.timezone/locale/currency`; los emails usan el idioma del destinatario. Faltan claves o literales nuevos hardcodeados: fallo de CI. Textos legales ES/EN quedan sujetos a revisión legal.
+- **Contrato de plantilla:** `TemplateDefinition`/manifest en `src/templates/<slug>` con `slug`, `version`, `locales`, `theme` (tokens permitidos), `publicLayout`, `assets`, `seoType`, `seed` y `features`; selección por `TEMPLATE_SLUG` en build/instalación registrada en metadatos de la instalación. Las rutas compartidas `/reservar`, `/cuenta`, `/reservar/confirmacion` y `/dashboard` viven en core y consumen layout/tokens/copy de la plantilla activa; la plantilla nunca contiene reglas de negocio, validaciones críticas, precios ni ocupación. Cambiar plantilla en una instalación existente requiere operación/migración explícita, nunca automática.
+- **Configuración de panel vs código:** solo se editan campos allowlist persistidos en BD (`BusinessSettings`, tema/tokens permitidos, copy/labels, `MediaAsset`, catálogo/personal/recursos/horarios/políticas); validación y saneamiento en servidor. En 1.0 no hay extensiones de código arbitrarias de cliente; las extensiones declarativas de Dashild y campos custom tipados quedan tras permisos del panel.
+- **Paquete portable de datos:** `exportBusinessData` genera un manifiesto JSON versionado con checksums + ficheros JSON/NDJSON/CSV por entidad + media de `MediaAsset` (metadatos y bytes), sin secretos, tokens, sesiones, hashes de auth ni credenciales de outbox. Streaming/TTL corto (24 h), sin `store` y con auditoría; restauración/importación documentada y probada en `BC-DIST-01`. La expiración de licencia/mantenimiento no bloquea el código ni la exportación.
+- **Edición/licencias:** un repositorio en 1.0; una futura edición licenciada para terceros podrá separar paquetes/releases semver, sin servidor de activación ni DRM. `LICENSE`/EULA, avisos de terceros y textos legales quedan pendientes de revisión legal/DJ antes de comercializar; el modelo de cobro único + mantenimiento opcional no bloquea técnicamente la instalación.
 
 ## Consecuencias y criterios de aceptación
 
@@ -51,4 +50,4 @@ BookingCore nace con una demo/plantilla Norte Barbería mezclada en rutas públi
 
 ## Estado de implementación
 
-Parcial: existe plantilla/demo Norte Barbería (BASE-05), labels configurables 5 términos, `locale/currency/timezone` parciales, panel appearance, datos demo; falta separación core/template, segunda plantilla, i18n ES/EN completo, panel bilingüe, personalización pública, portabilidad/exportación y licencias. No se ha implementado nada del futuro módulo de pagos/WhatsApp/SMS.
+Diseño técnico cerrado en H2 (2026-12-26). Implementación en curso segura por tareas: existe demo Norte Barbería (BASE-05), labels, `locale/currency/timezone` y apariencia; faltan la separación core/template, segunda plantilla, i18n ES/EN completo, personalización pública, exportación/importación y licencias (`BC-TPL-01`, `BC-DEMO-01`, `BC-I18N-01`, `BC-DIST-01`, `BC-LIC-01`, `BC-DOC-01`). No se implementa el futuro módulo de pagos/WhatsApp/SMS.

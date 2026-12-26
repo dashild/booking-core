@@ -20,7 +20,7 @@ import {
   writeAuditEvent,
   writeBookingStatusAudit,
 } from "./audit";
-import { applyBookingFoundationStatus } from "./booking-foundation";
+import { cancelBookingInTransaction } from "./booking-lifecycle";
 import { BookingError } from "./bookings";
 
 export const BOOKING_ACCESS_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000;
@@ -247,7 +247,11 @@ async function finalizeGuestVerification(
     if (settings?.autoConfirm) {
       await tx.booking.update({
         where: { id: booking.id },
-        data: { status: "confirmed", guestEmailVerifiedAt: now },
+        data: {
+          status: "confirmed",
+          guestEmailVerifiedAt: now,
+          pendingExpiresAt: null,
+        },
       });
       await tx.bookingEvent.create({
         data: {
@@ -485,76 +489,33 @@ export async function cancelGuestBooking(input: {
   }
 
   const cancelled = await prisma.$transaction(async (tx) => {
-    const rows = await tx.$queryRaw<
-      Array<{ id: string; status: string; startsAt: Date }>
-    >`
-      SELECT "id", "status"::text AS "status", "startsAt"
-      FROM "Booking"
-      WHERE "id" = ${token.bookingId}
-      FOR UPDATE
-    `;
-    const booking = rows[0];
-    if (!booking) throw new BookingError("Reserva no encontrada.", "invalid");
-    if (!["pending", "confirmed"].includes(booking.status)) {
-      throw new BookingError("Esta cita ya no se puede cancelar.", "unavailable");
-    }
-    const settings = await tx.businessSettings.findUnique({
-      where: { id: 1 },
-      select: { allowCancellation: true, cancellationMinutes: true },
-    });
-    if (!settings?.allowCancellation) {
-      throw new BookingError(
-        "El negocio no permite cancelar citas online.",
-        "unavailable",
-      );
-    }
-    const msUntil = new Date(booking.startsAt).getTime() - now.getTime();
-    if (msUntil < settings.cancellationMinutes * 60_000) {
-      throw new BookingError(
-        "Ya no se puede cancelar online: el plazo mínimo de cancelación ha vencido.",
-        "unavailable",
-      );
-    }
-    await tx.booking.update({
-      where: { id: booking.id },
-      data: {
-        status: "cancelled",
-        cancelledAt: now,
-        cancellationReason: reason,
-      },
-    });
-    await tx.bookingEvent.create({
-      data: {
-        bookingId: booking.id,
-        type: "cancelled",
-        actor: "customer",
-        fromStartsAt: new Date(booking.startsAt),
-        reason,
-        createdAt: now,
-      },
-    });
-    await writeBookingStatusAudit(tx, {
-      bookingId: booking.id,
-      fromStatus: booking.status,
-      toStatus: "cancelled",
+    const result = await cancelBookingInTransaction(tx, {
+      bookingId: token.bookingId,
       actor: customerAuditActor(null, "public"),
       reason,
-      oldValues: { startsAt: new Date(booking.startsAt) },
-      newValues: { cancelledAt: now },
-      customerVisible: true,
-      createdAt: now,
-    });
-    await applyBookingFoundationStatus(tx, {
-      bookingId: booking.id,
-      status: "cancelled",
       now,
-      reason,
+      validate: async (tx, state) => {
+        const settings = await tx.businessSettings.findUnique({
+          where: { id: 1 },
+          select: { allowCancellation: true, cancellationMinutes: true },
+        });
+        if (!settings?.allowCancellation) {
+          throw new BookingError(
+            "El negocio no permite cancelar citas online.",
+            "unavailable",
+          );
+        }
+        const msUntil =
+          state.booking.startsAt.getTime() - now.getTime();
+        if (msUntil < settings.cancellationMinutes * 60_000) {
+          throw new BookingError(
+            "Ya no se puede cancelar online: el plazo mínimo de cancelación ha vencido.",
+            "unavailable",
+          );
+        }
+      },
     });
-    await enqueueBookingNotification(tx, booking.id, "booking_cancelled", {
-      reason,
-      now,
-    });
-    return { id: booking.id };
+    return { id: result.id };
   });
 
   return cancelled;

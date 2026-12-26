@@ -46,6 +46,8 @@ const statusTones: Record<BookingStatus, string> = {
   completed: "border-emerald-400/40 bg-emerald-400/10 text-emerald-200",
   cancelled: "border-red-500/40 bg-red-500/10 text-red-300",
   no_show: "border-red-500/40 bg-red-500/10 text-red-300",
+  interrupted: "border-amber-400/40 bg-amber-400/10 text-amber-200",
+  expired: "border-slate-400/30 bg-slate-400/10 text-slate-300",
 };
 
 export function BookingStatusPill({ status }: { status: BookingStatus }) {

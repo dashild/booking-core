@@ -27,6 +27,8 @@ const statusLabels: Record<BookingStatus, string> = {
   completed: "Completada",
   cancelled: "Cancelada",
   no_show: "No presentada",
+  interrupted: "Interrumpida",
+  expired: "Caducada",
 };
 
 function first(value: string | string[] | undefined): string | undefined {

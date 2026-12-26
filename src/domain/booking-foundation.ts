@@ -20,8 +20,12 @@ export function bookingStatusesFor(status: BookingStatus): {
       return { commercialStatus: "confirmed", fulfillmentStatus: "completed" };
     case "no_show":
       return { commercialStatus: "confirmed", fulfillmentStatus: "no_show" };
+    case "interrupted":
+      return { commercialStatus: "confirmed", fulfillmentStatus: "interrupted" };
     case "cancelled":
       return { commercialStatus: "cancelled", fulfillmentStatus: "cancelled" };
+    case "expired":
+      return { commercialStatus: "expired", fulfillmentStatus: "cancelled" };
   }
 }
 
@@ -46,6 +50,7 @@ export async function createBookingFoundation(
     bufferAfterMinutes: number;
     gapMinutes: number;
     currency: string;
+    policySnapshot?: Prisma.InputJsonValue | null;
     status: BookingStatus;
     now: Date;
   },
@@ -67,6 +72,7 @@ export async function createBookingFoundation(
       gapMinutes: input.gapMinutes,
       priceCents: input.service.priceCents,
       currency: input.currency,
+      ...(input.policySnapshot ? { policySnapshot: input.policySnapshot } : {}),
       serviceNameSnapshot: input.service.name,
       staffNameSnapshot: `${input.staff.firstName} ${input.staff.lastName}`.trim(),
       snapshotStatus: "complete",
@@ -153,24 +159,30 @@ export async function applyBookingFoundationStatus(
   },
 ): Promise<void> {
   const { fulfillmentStatus } = bookingStatusesFor(input.status);
+  const releases =
+    input.status === "cancelled" || input.status === "expired";
   await tx.bookingItem.updateMany({
     where: { bookingId: input.bookingId },
     data: {
       fulfillment: fulfillmentStatus,
-      ...(input.status === "cancelled"
+      ...(releases
         ? {
             cancelledAt: input.now,
-            cancellationReason: input.reason?.trim().slice(0, 1000) || null,
+            cancellationReason:
+              input.reason?.trim().slice(0, 1000) ||
+              (input.status === "expired" ? "expired" : "cancelled"),
           }
         : {}),
     },
   });
-  if (input.status === "cancelled") {
+  if (releases) {
     await tx.staffAllocation.updateMany({
       where: { bookingId: input.bookingId, releasedAt: null },
       data: {
         releasedAt: input.now,
-        releaseReason: input.reason?.trim().slice(0, 500) || "cancelled",
+        releaseReason:
+          input.reason?.trim().slice(0, 500) ||
+          (input.status === "expired" ? "expired" : "cancelled"),
       },
     });
   }
