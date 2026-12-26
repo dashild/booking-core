@@ -221,6 +221,7 @@ export const settingsPage = definePage({
         {tab === "general" ? (
           <PageForm
             locale="es"
+            submitMode="full"
             fields={GENERAL_FIELDS}
             action={updateGeneralSettings}
             options={generalOptions}
@@ -257,6 +258,7 @@ export const settingsPage = definePage({
             </p>
             <PageForm
               locale="es"
+              submitMode="full"
               fields={PANEL_FIELDS}
               action={updatePanelSettings}
               defaultValues={{
@@ -277,6 +279,7 @@ export const settingsPage = definePage({
             </p>
             <PageForm
               locale="es"
+              submitMode="full"
               action={updateLabels}
               submitLabel="Guardar terminología"
               defaultValues={{
