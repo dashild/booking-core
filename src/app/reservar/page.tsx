@@ -46,7 +46,8 @@ type BookingErrorKey =
   | "errors.professionalServiceUnavailable"
   | "errors.professionalDoesNotService"
   | "errors.customerInactive"
-  | "errors.bookingNotFound";
+  | "errors.bookingNotFound"
+  | "registeredRestricted";
 
 function bookingErrorKey(message: string): BookingErrorKey | null {
   switch (message.trim()) {
@@ -76,6 +77,8 @@ function bookingErrorKey(message: string): BookingErrorKey | null {
       return "errors.customerInactive";
     case "La reserva no existe.":
       return "errors.bookingNotFound";
+    case "Las reservas públicas no están disponibles para cuentas registradas en este momento.":
+      return "registeredRestricted";
     default:
       return null;
   }
@@ -406,7 +409,7 @@ export default async function PublicBookingPage({
                 <p className="rounded-xl border border-dashed border-white/15 p-3 text-sm text-[#e7e1d6]/65">
                   {!user
                     ? t("loginRequired")
-                    : "Las reservas públicas no están disponibles para cuentas registradas en este momento."}
+                    : t("registeredRestricted")}
                 </p>
               ) : onlineBlocked ? (
                 <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">

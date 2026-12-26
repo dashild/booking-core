@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { getCustomerAccount } from "../../../lib/account";
 import {
@@ -10,12 +10,20 @@ import {
   requestOwnPrivacyExport,
   submitOwnPrivacyRequest,
 } from "../../../lib/privacy-actions-core";
+import { translateDomainMessage } from "../../../i18n/translate-domain-error";
 import type { CustomerPrivacyActionState } from "../../../lib/privacy-action-types";
 
 const PRIVACY_PATH = "/cuenta/privacidad";
 
 function field(formData: FormData, name: string): string {
   return String(formData.get(name) ?? "");
+}
+
+async function localizedPrivacyError(error: unknown): Promise<string> {
+  return translateDomainMessage(
+    await getLocale(),
+    privacyActionErrorMessage(error),
+  );
 }
 
 /**
@@ -43,7 +51,7 @@ export async function createOwnPrivacyRequestAction(
       idempotencyKey: idempotencyKey || null,
     });
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
   revalidatePath(PRIVACY_PATH);
   return {
@@ -64,7 +72,7 @@ export async function cancelOwnPrivacyRequestAction(
       reason: field(formData, "reason") || null,
     });
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
   revalidatePath(PRIVACY_PATH);
   return {
@@ -91,6 +99,6 @@ export async function requestOwnPrivacyExportAction(
       expiresAt: grant.expiresAt.toISOString(),
     };
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
 }

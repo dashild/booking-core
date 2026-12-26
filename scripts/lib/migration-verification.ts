@@ -56,6 +56,7 @@ const COUNTED_TABLES = [
   "WaitlistEntry",
   "WaitlistOffer",
   "twoFactor",
+  "RecoveryCode",
   "CustomFieldDefinition",
   "CustomerCustomFieldValue",
   "ConsentDefinition",
@@ -119,6 +120,7 @@ const REQUIRED_CONSTRAINTS = [
   "WaitlistOffer_valid_range",
   "BusinessSettings_h4_values",
   "twoFactor_valid_values",
+  "RecoveryCode_valid_values",
   "CustomFieldDefinition_valid_values",
   "CustomerCustomFieldValue_valid_values",
   "ConsentDefinition_valid_values",
@@ -171,6 +173,8 @@ const REQUIRED_INDEXES = [
   "CsvExportToken_tokenHash_key",
   "InternalNotification_dedupeKey_key",
   "twoFactor_userId_idx",
+  "RecoveryCode_codeHash_key",
+  "RecoveryCode_userId_usedAt_idx",
 ];
 
 const REQUIRED_TRIGGERS = [

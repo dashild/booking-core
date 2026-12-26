@@ -1,10 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { redirect } from "next/navigation";
 
 import { updateCustomerNotificationPreferences } from "../../../domain/notification-preferences";
+import { translateDomainMessage } from "../../../i18n/translate-domain-error";
 import {
   createNotificationReminderRule,
   deleteNotificationReminderRule,
@@ -59,22 +60,26 @@ async function requireViewUser() {
   return user;
 }
 
-function actionError(
+async function localizeMessage(message: string): Promise<string> {
+  return translateDomainMessage(await getLocale(), message);
+}
+
+async function actionError(
   error: unknown,
   fallback: string,
   permissionMessage: string,
-): NotificationActionState {
+): Promise<NotificationActionState> {
   if (error instanceof PermissionDeniedError) {
     return {
       status: "error",
-      message: error.message || permissionMessage,
+      message: (error.message && (await localizeMessage(error.message))) || permissionMessage,
     };
   }
   if (error instanceof NotificationTemplateError) {
-    return { status: "error", message: error.message };
+    return { status: "error", message: await localizeMessage(error.message) };
   }
   if (error instanceof Error && !("code" in error) && error.message) {
-    return { status: "error", message: error.message };
+    return { status: "error", message: await localizeMessage(error.message) };
   }
   return { status: "error", message: fallback };
 }
@@ -132,7 +137,7 @@ export async function previewTemplateAction(
   try {
     await requireUserPermission(prisma, user.id, "notification.manage");
     const parsed = parseTemplateForm(Object.fromEntries(formData));
-    if (!parsed.ok) return { status: "error", message: parsed.message };
+    if (!parsed.ok) return { status: "error", message: await localizeMessage(parsed.message) };
     const preview = await previewNotificationTemplate({
       actorUserId: user.id,
       key: parsed.value.key,
@@ -167,7 +172,7 @@ export async function saveTemplateAction(
   try {
     await requireUserPermission(prisma, user.id, "notification.manage");
     const parsed = parseTemplateForm(Object.fromEntries(formData));
-    if (!parsed.ok) return { status: "error", message: parsed.message };
+    if (!parsed.ok) return { status: "error", message: await localizeMessage(parsed.message) };
     const saved = await saveNotificationTemplate({
       actorUserId: user.id,
       key: parsed.value.key,
@@ -198,7 +203,7 @@ export async function restoreTemplateAction(
   try {
     await requireUserPermission(prisma, user.id, "notification.manage");
     const parsed = parseRestoreTemplateForm(Object.fromEntries(formData));
-    if (!parsed.ok) return { status: "error", message: parsed.message };
+    if (!parsed.ok) return { status: "error", message: await localizeMessage(parsed.message) };
     const restored = await restoreNotificationTemplate({
       actorUserId: user.id,
       key: parsed.value.key,
@@ -227,7 +232,7 @@ export async function createReminderRuleAction(
   try {
     await requireUserPermission(prisma, user.id, "notification.manage");
     const parsed = parseReminderRuleForm(Object.fromEntries(formData));
-    if (!parsed.ok) return { status: "error", message: parsed.message };
+    if (!parsed.ok) return { status: "error", message: await localizeMessage(parsed.message) };
     const created = await createNotificationReminderRule({
       actorUserId: user.id,
       ...parsed.value,
@@ -253,7 +258,7 @@ export async function updateReminderRuleAction(
     const id = parseEntityId(formData.get("id"));
     if (!id) return { status: "error", message: t("invalidRule") };
     const parsed = parseReminderRuleForm(Object.fromEntries(formData));
-    if (!parsed.ok) return { status: "error", message: parsed.message };
+    if (!parsed.ok) return { status: "error", message: await localizeMessage(parsed.message) };
     const updated = await updateNotificationReminderRule({
       actorUserId: user.id,
       id,

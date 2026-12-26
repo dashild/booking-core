@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useActionState } from "react";
 
 import { updateCustomerProfileAction } from "../../app/cuenta/actions";
@@ -26,18 +27,19 @@ export function ProfileForm({
   email: string;
   completeProfile?: boolean;
 }) {
+  const t = useTranslations("account.profile");
   const [state, formAction] = useActionState(updateCustomerProfileAction, initialState);
 
   return (
     <form action={formAction} aria-labelledby="profile-heading" className="flex flex-col gap-5">
       {completeProfile ? (
         <AccountNotice tone="info">
-          Completa tu perfil de cliente con tu teléfono para poder gestionar tus citas.
+          {t("completeNotice")}
         </AccountNotice>
       ) : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <label className={accountLabelClass}>
-          <span>Nombre</span>
+          <span>{t("firstName")}</span>
           <input
             name="firstName"
             type="text"
@@ -49,7 +51,7 @@ export function ProfileForm({
           />
         </label>
         <label className={accountLabelClass}>
-          <span>Apellidos</span>
+          <span>{t("lastName")}</span>
           <input
             name="lastName"
             type="text"
@@ -62,7 +64,7 @@ export function ProfileForm({
         </label>
       </div>
       <label className={accountLabelClass}>
-        <span>Teléfono</span>
+        <span>{t("phone")}</span>
         <input
           name="phone"
           type="tel"
@@ -75,7 +77,7 @@ export function ProfileForm({
         />
       </label>
       <label className={accountLabelClass}>
-        <span>Correo electrónico</span>
+        <span>{t("email")}</span>
         <input
           type="email"
           value={email}
@@ -84,7 +86,7 @@ export function ProfileForm({
           className={`${accountInputClass} cursor-not-allowed opacity-70`}
         />
         <span id="profile-email-help" className="text-xs font-normal text-[#e7e1d6]/65">
-          El correo de acceso no se puede cambiar aquí. Contacta con el negocio si necesitas actualizarlo.
+          {t("emailHelp")}
         </span>
       </label>
       {state.status === "success" && state.message ? (
@@ -94,7 +96,7 @@ export function ProfileForm({
         <AccountNotice tone="error">{state.message}</AccountNotice>
       ) : null}
       <div>
-        <SubmitButton pendingText="Guardando…">Guardar cambios</SubmitButton>
+        <SubmitButton pendingText={t("saving")}>{t("save")}</SubmitButton>
       </div>
     </form>
   );

@@ -7,12 +7,9 @@ import { useState } from "react";
 
 import { safeRedirectPath } from "../../lib/safe-redirect";
 import { authClient } from "../../lib/auth-client";
-import {
-  accountButtonClass,
-  accountInputClass,
-  accountLabelClass,
-} from "./account-ui";
+import { accountButtonClass, accountInputClass, accountLabelClass } from "./account-ui";
 import { PasswordField } from "./password-field";
+import { PasskeyLoginButton } from "../auth/passkey-login-button";
 import { TwoFactorChallengeForm } from "../auth/two-factor-challenge-form";
 
 export function CustomerLoginForm({ next }: { next?: string }) {
@@ -80,52 +77,55 @@ export function CustomerLoginForm({ next }: { next?: string }) {
   }
 
   return (
-    <form
-      onSubmit={onSubmit}
-      method="post"
-      action="/cuenta/login"
-      aria-labelledby="login-heading"
-      className="flex flex-col gap-5"
-    >
-      <label className={accountLabelClass}>
-        <span>{t("emailLabel")}</span>
-        <input
-          name="email"
-          type="email"
-          autoComplete="username"
-          spellCheck={false}
-          required
-          maxLength={254}
-          className={accountInputClass}
+    <>
+      <form
+        onSubmit={onSubmit}
+        method="post"
+        action="/cuenta/login"
+        aria-labelledby="login-heading"
+        className="flex flex-col gap-5"
+      >
+        <label className={accountLabelClass}>
+          <span>{t("emailLabel")}</span>
+          <input
+            name="email"
+            type="email"
+            autoComplete="username"
+            spellCheck={false}
+            required
+            maxLength={254}
+            className={accountInputClass}
+          />
+        </label>
+        <PasswordField
+          name="password"
+          label={t("passwordLabel")}
+          autoComplete="current-password"
         />
-      </label>
-      <PasswordField
-        name="password"
-        label={t("passwordLabel")}
-        autoComplete="current-password"
-      />
-      {error ? (
-        <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
-          {error}
-        </p>
-      ) : null}
-      <button type="submit" disabled={pending} aria-busy={pending} className={accountButtonClass}>
-        {pending ? t("loginPending") : t("loginSubmit")}
-      </button>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <Link
-          href="/cuenta/recuperar"
-          className="inline-flex min-h-11 items-center text-[#e7e1d6]/75 underline underline-offset-4 hover:text-[#f59e0b]"
-        >
-          {t("forgotPassword")}
-        </Link>
-        <Link
-          href="/cuenta/registro"
-          className="inline-flex min-h-11 items-center font-semibold text-[#f59e0b] underline underline-offset-4 hover:text-[#fbbf24]"
-        >
-          {t("createAccount")}
-        </Link>
-      </div>
-    </form>
+        {error ? (
+          <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+            {error}
+          </p>
+        ) : null}
+        <button type="submit" disabled={pending} aria-busy={pending} className={accountButtonClass}>
+          {pending ? t("loginPending") : t("loginSubmit")}
+        </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <Link
+            href="/cuenta/recuperar"
+            className="inline-flex min-h-11 items-center text-[#e7e1d6]/75 underline underline-offset-4 hover:text-[#f59e0b]"
+          >
+            {t("forgotPassword")}
+          </Link>
+          <Link
+            href="/cuenta/registro"
+            className="inline-flex min-h-11 items-center font-semibold text-[#f59e0b] underline underline-offset-4 hover:text-[#fbbf24]"
+          >
+            {t("createAccount")}
+          </Link>
+        </div>
+      </form>
+      <PasskeyLoginButton variant="customer" onVerified={finishLogin} />
+    </>
   );
 }

@@ -26,12 +26,13 @@
     "test:e2e:demo": "E2E_DEMO_MODE=true playwright test tests/e2e/demo-mode.spec.ts"
   },
   "dependencies": {
+    "@better-auth/passkey": "1.7.32",
     "@dashild/admin": "0.1.0-alpha.27",
     "@dashild/core": "0.1.0-alpha.27",
     "@js-temporal/polyfill": "0.5.1",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
-    "better-auth": "1.7.30",
+    "better-auth": "1.7.32",
     "calendarkit-pro": "2.0.0",
     "date-fns": "^4.4.0",
     "lucide-react": "1.93.0",

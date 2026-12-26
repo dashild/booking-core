@@ -31,6 +31,8 @@ const DEMO_TABLES = [
   '"CustomerCustomFieldValue"',
   '"CustomFieldDefinition"',
   '"twoFactor"',
+  '"RecoveryCode"',
+  '"passkey"',
   '"AuditRedaction"',
   '"AuditEvent"',
   '"CustomerIdentityVerification"',

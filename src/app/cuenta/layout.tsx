@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 
 import { PublicFooter } from "../../components/public/public-footer";
 import { PublicHeader } from "../../components/public/public-header";
@@ -7,10 +8,13 @@ import { prisma } from "../../lib/prisma";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Área de cliente",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("account.nav");
+  return {
+    title: t("areaLabel"),
+    robots: { index: false, follow: false },
+  };
+}
 
 export default async function CustomerAreaLayout({
   children,

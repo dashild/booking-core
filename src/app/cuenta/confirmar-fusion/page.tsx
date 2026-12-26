@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 
 import { AccountNav } from "../../../components/account/account-nav";
 import { AccountNotice } from "../../../components/account/account-ui";
@@ -17,6 +18,7 @@ export default async function CustomerMergeConfirmPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await requireCustomerUser("/cuenta/confirmar-fusion");
+  const t = await getTranslations("account.merge");
   const params = await searchParams;
   const verificationId = (first(params.verificationId) ?? "").trim().slice(0, 64);
 
@@ -26,14 +28,13 @@ export default async function CustomerMergeConfirmPage({
       <main id="contenido" className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 sm:px-6">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
-            Tu cuenta
+            {t("eyebrow")}
           </p>
           <h1 className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
-            Confirmar fusión
+            {t("title")}
           </h1>
           <p className="mt-3 text-sm text-[#e7e1d6]/65">
-            Introduce el código que te hemos enviado para confirmar que autorizas
-            fusionar las dos fichas de cliente.
+            {t("description")}
           </p>
         </div>
         <section className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
@@ -41,7 +42,7 @@ export default async function CustomerMergeConfirmPage({
             <MergeConfirmForm verificationId={verificationId} />
           ) : (
             <AccountNotice tone="error">
-              El enlace de confirmación no es válido. Abre de nuevo el enlace del correo.
+              {t("invalidLink")}
             </AccountNotice>
           )}
         </section>
@@ -49,7 +50,7 @@ export default async function CustomerMergeConfirmPage({
           href="/cuenta"
           className="inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b] underline underline-offset-4 hover:text-[#fbbf24]"
         >
-          Volver a mi cuenta
+          {t("back")}
         </Link>
       </main>
     </>

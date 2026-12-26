@@ -19,6 +19,7 @@ import {
 } from "../../../domain/auth-security";
 import { currentUserCan } from "../../../domain/rbac";
 import { getCurrentAuthSession } from "../../../lib/auth-security";
+import { listUserPasskeys } from "../../../lib/passkey-security";
 import { prisma } from "../../../lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -57,7 +58,7 @@ export default async function PanelSecurityRoute({
   const requestHeaders = new Headers(await headers());
   const authSession = await getCurrentAuthSession(requestHeaders);
   const currentSessionId = authSession?.session?.id ?? null;
-  const [sessions, settings] = await Promise.all([
+  const [sessions, settings, passkeys] = await Promise.all([
     listOwnSessions(user.id, currentSessionId),
     prisma.businessSettings.findUnique({
       where: { id: 1 },
@@ -68,6 +69,7 @@ export default async function PanelSecurityRoute({
         sessionMaxAgeDays: true,
       },
     }),
+    listUserPasskeys(user.id),
   ]);
   const policy = {
     requireMfa: settings?.requireMfa ?? false,
@@ -134,6 +136,7 @@ export default async function PanelSecurityRoute({
         >
           <SecurityCenter
             sessions={sessions}
+            passkeys={passkeys}
             mfaEnabled={twoFactorEnabled}
             mfaRequired={mfaRequired}
             canManagePolicy={canManagePolicy}

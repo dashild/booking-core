@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getLocale, getTranslations } from "next-intl/server";
 import { notFound, redirect } from "next/navigation";
 import { Temporal } from "@js-temporal/polyfill";
 
@@ -24,6 +25,7 @@ import {
   getRescheduleSlots,
 } from "../../../../domain/customer-bookings";
 import { getCustomerAccount } from "../../../../lib/account";
+import { translateDomainMessage } from "../../../../i18n/translate-domain-error";
 import { prisma } from "../../../../lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +43,10 @@ export default async function CustomerBookingDetailPage({
 }) {
   const { id } = await params;
   const query = await searchParams;
+  const t = await getTranslations("account.bookingDetail");
+  const labelsT = await getTranslations("common.labels");
+  const cardT = await getTranslations("account.bookings.card");
+  const uiLocale = await getLocale();
   const { customer } = await getCustomerAccount(`/cuenta/citas/${id}`);
   if (!customer) redirect("/cuenta/perfil?completar=1");
 
@@ -114,16 +120,16 @@ export default async function CustomerBookingDetailPage({
     }));
 
   const eventLabels: Record<string, string> = {
-    created: "Cita creada",
-    confirmed: "Cita confirmada",
-    modified: "Cita reprogramada",
-    cancelled: "Cita cancelada",
+    created: t("events.created"),
+    confirmed: t("events.confirmed"),
+    modified: t("events.modified"),
+    cancelled: t("events.cancelled"),
   };
   const actorLabels: Record<string, string> = {
-    customer: "Cliente",
-    admin: "Equipo del negocio",
-    staff: "Profesional",
-    system: "Sistema",
+    customer: t("actors.customer"),
+    admin: t("actors.admin"),
+    staff: t("actors.staff"),
+    system: t("actors.system"),
   };
 
   const activeStatus = booking.status === "pending" || booking.status === "confirmed";
@@ -137,7 +143,7 @@ export default async function CustomerBookingDetailPage({
             href="/cuenta/citas"
             className="inline-flex min-h-11 w-fit items-center text-sm font-semibold text-[#e7e1d6]/70 underline underline-offset-4 hover:text-[#f59e0b]"
           >
-            ← Volver a mis citas
+            {t("back")}
           </Link>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -153,44 +159,43 @@ export default async function CustomerBookingDetailPage({
         </div>
 
         {query.creada === "1" ? (
-          <AccountNotice>
-            Reserva creada. Te hemos enviado un correo con los detalles de la cita.
-          </AccountNotice>
+          <AccountNotice>{t("createdNotice")}</AccountNotice>
         ) : null}
         {query.cancelada === "1" ? (
-          <AccountNotice>La cita se ha cancelado correctamente.</AccountNotice>
+          <AccountNotice>{t("cancelledNotice")}</AccountNotice>
         ) : null}
         {query.reprogramada === "1" ? (
-          <AccountNotice>
-            La cita se ha reprogramado. Te hemos enviado un correo con los nuevos datos.
-          </AccountNotice>
+          <AccountNotice>{t("rescheduledNotice")}</AccountNotice>
         ) : null}
 
         <section aria-labelledby="detail-heading" className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
           <h2 id="detail-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
-            Detalles de la cita
+            {t("detailsTitle")}
           </h2>
           <dl className="mt-4 grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
             {[
               [
-                "Fecha",
+                labelsT("date"),
                 <span key="date" className="capitalize">
                   {dayLabel}
                 </span>,
               ],
               [
-                "Hora",
+                labelsT("time"),
                 `${formatTime(booking.startsAt, timezone, locale)}–${formatTime(booking.endsAt, timezone, locale)}`,
               ],
               [
-                "Profesional",
+                labelsT("professional"),
                 booking.staff
                   ? `${booking.staff.firstName} ${booking.staff.lastName}`
-                  : "Sin profesional asignado",
+                  : cardT("unassigned"),
               ],
-              ["Duración", `${booking.durationMinutes} min`],
-              ["Precio", money.format(booking.priceCents / 100)],
-              ["Referencia", booking.reference],
+              [
+                labelsT("duration"),
+                `${booking.durationMinutes} min`,
+              ],
+              [labelsT("price"), money.format(booking.priceCents / 100)],
+              [labelsT("reference"), booking.reference],
             ].map(([label, value]) => (
               <div key={String(label)} className="flex flex-col gap-0.5">
                 <dt className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
@@ -203,7 +208,7 @@ export default async function CustomerBookingDetailPage({
           {booking.customerNotes ? (
             <div className="mt-5 border-t border-white/10 pt-4 text-sm">
               <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
-                Notas para el negocio
+                {t("customerNotes")}
               </p>
               <p className="mt-1 whitespace-pre-wrap text-[#e7e1d6]/80">
                 {booking.customerNotes}
@@ -213,7 +218,7 @@ export default async function CustomerBookingDetailPage({
           {booking.status === "cancelled" && booking.cancellationReason ? (
             <div className="mt-5 border-t border-white/10 pt-4 text-sm">
               <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
-                Motivo de cancelación
+                {t("cancellationReason")}
               </p>
               <p className="mt-1 text-[#e7e1d6]/80">{booking.cancellationReason}</p>
             </div>
@@ -221,7 +226,7 @@ export default async function CustomerBookingDetailPage({
           {booking.status === "interrupted" && booking.interruptionReason ? (
             <div className="mt-5 border-t border-white/10 pt-4 text-sm">
               <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
-                Motivo de la interrupción
+                {t("interruptionReason")}
               </p>
               <p className="mt-1 text-[#e7e1d6]/80">{booking.interruptionReason}</p>
             </div>
@@ -231,16 +236,15 @@ export default async function CustomerBookingDetailPage({
         {activeStatus ? (
           <section aria-labelledby="manage-heading" className="flex flex-col gap-4">
             <h2 id="manage-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
-              Gestionar cita
+              {t("manageTitle")}
             </h2>
             <div className="grid gap-4 md:grid-cols-2">
               <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#171717] p-5">
-                <h3 className="text-lg font-semibold text-[#f8f3ea]">Cancelar</h3>
+                <h3 className="text-lg font-semibold text-[#f8f3ea]">{t("cancelTitle")}</h3>
                 {actions.canCancel ? (
                   <>
                     <p className="text-sm leading-relaxed text-[#e7e1d6]/70">
-                      Puedes cancelar esta cita online. El hueco quedará disponible para
-                      otros clientes.
+                      {t("cancelDescription")}
                     </p>
                     <div>
                       <CancelBookingDialog bookingId={booking.id} />
@@ -248,25 +252,25 @@ export default async function CustomerBookingDetailPage({
                   </>
                 ) : (
                   <p className="text-sm leading-relaxed text-[#e7e1d6]/70">
-                    {actions.cancelBlockedReason}
+                    {translateDomainMessage(uiLocale, actions.cancelBlockedReason ?? "")}
                   </p>
                 )}
               </div>
               <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#171717] p-5">
-                <h3 className="text-lg font-semibold text-[#f8f3ea]">Reprogramar</h3>
+                <h3 className="text-lg font-semibold text-[#f8f3ea]">{t("rescheduleTitle")}</h3>
                 {actions.canReschedule ? (
                   <>
                     <p className="text-sm leading-relaxed text-[#e7e1d6]/70">
-                      Elige otra fecha y hora con el mismo servicio y profesional.
+                      {t("rescheduleDescription")}
                     </p>
                     <form
                       method="get"
                       action={`/cuenta/citas/${booking.id}`}
-                      aria-label="Elegir fecha para reprogramar"
+                      aria-label={t("rescheduleFormLabel")}
                       className="flex flex-wrap items-end gap-2"
                     >
                       <label className="flex min-w-40 flex-1 flex-col gap-1 text-sm font-medium text-[#e7e1d6]">
-                        <span>Fecha</span>
+                        <span>{labelsT("date")}</span>
                         <input
                           type="date"
                           name="date"
@@ -281,7 +285,7 @@ export default async function CustomerBookingDetailPage({
                         type="submit"
                         className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-3 text-sm text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
                       >
-                        Ver horas
+                        {t("viewTimes")}
                       </button>
                     </form>
                     <p className="text-xs text-[#e7e1d6]/65">
@@ -295,7 +299,7 @@ export default async function CustomerBookingDetailPage({
                   </>
                 ) : (
                   <p className="text-sm leading-relaxed text-[#e7e1d6]/70">
-                    {actions.rescheduleBlockedReason}
+                    {translateDomainMessage(uiLocale, actions.rescheduleBlockedReason ?? "")}
                   </p>
                 )}
               </div>
@@ -303,7 +307,7 @@ export default async function CustomerBookingDetailPage({
           </section>
         ) : (
           <p className="rounded-2xl border border-dashed border-white/15 bg-[#171717] p-5 text-sm text-[#e7e1d6]/65">
-            Esta cita ya no se puede modificar. Si necesitas ayuda, contacta con el negocio.
+            {t("noLongerModifiable")}
           </p>
         )}
 
@@ -312,24 +316,24 @@ export default async function CustomerBookingDetailPage({
             href={`/api/ics/booking/${booking.id}`}
             className="inline-flex min-h-11 items-center rounded-full border border-[#f59e0b]/50 px-4 text-sm font-semibold text-[#fbbf24] transition-colors hover:bg-[#f59e0b]/10"
           >
-            Añadir al calendario (.ics)
+            {t("addToCalendar")}
           </a>
           {booking.seriesId ? (
             <a
               href={`/api/ics/series/${booking.seriesId}`}
               className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
             >
-              Descargar serie (.ics)
+              {t("downloadSeries")}
             </a>
           ) : null}
         </div>
 
         <section aria-labelledby="history-heading" className="flex flex-col gap-4">
           <h2 id="history-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
-            Historial de la cita
+            {t("historyTitle")}
           </h2>
           {booking.events.length === 0 ? (
-            <p className="text-sm text-[#e7e1d6]/70">Sin movimientos registrados.</p>
+            <p className="text-sm text-[#e7e1d6]/70">{t("historyEmpty")}</p>
           ) : (
             <ol className="flex flex-col gap-3">
               {booking.events.map((event) => (
@@ -352,7 +356,7 @@ export default async function CustomerBookingDetailPage({
                     </p>
                   ) : null}
                   {event.reason ? (
-                    <p className="mt-2 text-[#e7e1d6]/65">Motivo: {event.reason}</p>
+                    <p className="mt-2 text-[#e7e1d6]/65">{t("reasonLabel", { reason: event.reason })}</p>
                   ) : null}
                 </li>
               ))}
@@ -363,7 +367,7 @@ export default async function CustomerBookingDetailPage({
         {auditEvents.length > 0 ? (
           <section aria-labelledby="audit-heading" className="flex flex-col gap-4">
             <h2 id="audit-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
-              Actividad auditada
+              {t("auditTitle")}
             </h2>
             <ol className="flex flex-col gap-3">
               {auditEvents.map((event) => {
@@ -399,11 +403,11 @@ export default async function CustomerBookingDetailPage({
                       </p>
                     ) : null}
                     {event.reason ? (
-                      <p className="mt-2 text-[#e7e1d6]/65">Motivo: {event.reason}</p>
+                      <p className="mt-2 text-[#e7e1d6]/65">{t("reasonLabel", { reason: event.reason })}</p>
                     ) : null}
                     {event.redactionCount > 0 ? (
                       <p className="mt-1 text-xs text-[#e7e1d6]/55">
-                        Algunos datos de este registro han sido redactados.
+                        {t("auditRedacted")}
                       </p>
                     ) : null}
                   </li>

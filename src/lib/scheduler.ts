@@ -1,6 +1,11 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 
 import { expireExpiredGroupSessionEnrollments } from "../domain/group-sessions";
+import {
+  resolveRetentionSchedulerMode,
+  runScheduledRetention,
+  type RetentionSchedulerMode,
+} from "../domain/privacy";
 import { expireExpiredWaitlistOffers } from "../domain/waitlist";
 import { prisma } from "./prisma";
 import {
@@ -47,6 +52,11 @@ export interface SchedulerResult {
   deadLettered: number;
   expiredGroupEnrollments: number;
   expiredWaitlistOffers: number;
+  retentionMode: RetentionSchedulerMode;
+  retentionRuns: number;
+  retentionMatched: number;
+  retentionSkipped: string | null;
+  retentionError?: string;
 }
 
 const EMPTY_RESULT = {
@@ -58,7 +68,20 @@ const EMPTY_RESULT = {
   deadLettered: 0,
   expiredGroupEnrollments: 0,
   expiredWaitlistOffers: 0,
+  retentionMode: "dry_run" as RetentionSchedulerMode,
+  retentionRuns: 0,
+  retentionMatched: 0,
+  retentionSkipped: null as string | null,
 };
+
+function sanitizeSchedulerError(error: unknown): string {
+  const raw =
+    error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  return raw
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[redacted]")
+    .replace(/\+?\d{6,15}/g, "[redacted]")
+    .slice(0, 200);
+}
 
 export async function runScheduler(input: {
   mode: "netlify" | "external";
@@ -85,12 +108,44 @@ export async function runScheduler(input: {
     now,
   );
   const expiredWaitlistOffers = await expireExpiredWaitlistOffers(prisma, now);
+
+  let retentionMode: RetentionSchedulerMode = resolveRetentionSchedulerMode();
+  let retentionRuns = 0;
+  let retentionMatched = 0;
+  let retentionSkipped: string | null = null;
+  let retentionError: string | undefined;
+  try {
+    // Por defecto dry_run; execute solo con RETENTION_SCHEDULER_MODE=execute.
+    const retention = await runScheduledRetention({ now });
+    retentionMode = retention.mode;
+    retentionRuns = retention.runs.length;
+    retentionMatched = retention.totalMatched;
+    retentionSkipped =
+      retention.skippedReason ??
+      (retention.skipped && retention.skipped.length > 0
+        ? "already_ran"
+        : null);
+  } catch (error) {
+    // Un fallo de retención no debe impedir recordatorios/outbox, pero se
+    // reporta de forma visible (sin PII) en el resultado y en logs.
+    retentionError = sanitizeSchedulerError(error);
+    console.error("scheduler-retention-failed", {
+      mode: input.mode,
+      error: retentionError,
+    });
+  }
+
   const summary: SchedulerResult = {
     ok: true,
     ...reminders,
     ...outbox,
     expiredGroupEnrollments,
     expiredWaitlistOffers,
+    retentionMode,
+    retentionRuns,
+    retentionMatched,
+    retentionSkipped,
+    ...(retentionError ? { retentionError } : {}),
   };
   console.log("scheduler-notifications", {
     mode: input.mode,

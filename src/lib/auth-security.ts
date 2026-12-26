@@ -16,6 +16,11 @@ import {
 import { getAuth } from "./auth";
 import { prisma } from "./prisma";
 import { consumeRateLimit } from "./rate-limit-store";
+import {
+  clearRecoveryCodes,
+  consumeRecoveryCodeForUser,
+  replaceRecoveryCodes,
+} from "./recovery-codes";
 
 const STEP_UP_RATE_LIMIT = {
   limit: 10,
@@ -352,19 +357,19 @@ export async function verifyStepUpPassword(
       return { ok: false, code: "missing_second_factor" };
     }
     const normalizedCode = code.trim();
-    const method = /^\d{6}$/.test(normalizedCode) ? "totp" : "backup_code";
+    const method = /^\d{6}$/.test(normalizedCode) ? "totp" : "recovery_code";
     try {
-      const auth = getAuth();
       if (method === "totp") {
-        await auth.api.verifyTOTP({
+        await getAuth().api.verifyTOTP({
           headers,
           body: { code: normalizedCode },
         });
       } else {
-        await auth.api.verifyBackupCode({
-          headers,
-          body: { code: normalizedCode },
-        });
+        const validRecoveryCode = await consumeRecoveryCodeForUser(
+          current.user.id,
+          normalizedCode,
+        );
+        if (!validRecoveryCode) throw new Error("invalid_recovery_code");
       }
     } catch {
       await auditSecurityFailure({
@@ -444,31 +449,14 @@ export async function startMfaTotpSetup(input: {
       message: "La verificación en dos pasos ya está activada.",
     };
   }
+  let result:
+    | Awaited<ReturnType<ReturnType<typeof getAuth>["api"]["enableTwoFactor"]>>
+    | undefined;
   try {
-    const result = await getAuth().api.enableTwoFactor({
+    result = await getAuth().api.enableTwoFactor({
       headers: input.headers,
       body: { password: input.password, method: "totp" },
     });
-    if (
-      result.method !== "totp" ||
-      !("totpURI" in result) ||
-      !("backupCodes" in result)
-    ) {
-      await auditSecurityFailure({
-        userId: current.user.id,
-        reason: "No se pudo generar la configuración MFA",
-        scope: "mfa_setup_failed",
-        method: "enable",
-      });
-      return { ok: false, message: "No se pudo iniciar la activación." };
-    }
-    return {
-      ok: true,
-      message:
-        "Añade la cuenta a tu aplicación de autenticación, guarda los códigos de recuperación e introduce un código para confirmar.",
-      totpURI: result.totpURI,
-      backupCodes: result.backupCodes,
-    };
   } catch {
     await auditSecurityFailure({
       userId: current.user.id,
@@ -481,6 +469,34 @@ export async function startMfaTotpSetup(input: {
       message: "No se pudo iniciar la activación. Revisa tu contraseña.",
     };
   }
+  if (result.method !== "totp" || !("totpURI" in result)) {
+    await auditSecurityFailure({
+      userId: current.user.id,
+      reason: "No se pudo generar la configuración MFA",
+      scope: "mfa_setup_failed",
+      method: "enable",
+    });
+    return { ok: false, message: "No se pudo iniciar la activación." };
+  }
+  let recoveryCodes: string[];
+  try {
+    recoveryCodes = await replaceRecoveryCodes(current.user.id, 10);
+  } catch {
+    await auditSecurityFailure({
+      userId: current.user.id,
+      reason: "No se pudieron generar los códigos de recuperación",
+      scope: "mfa_setup_failed",
+      method: "recovery_codes",
+    });
+    return { ok: false, message: "No se pudo iniciar la activación." };
+  }
+  return {
+    ok: true,
+    message:
+      "Añade la cuenta a tu aplicación de autenticación, guarda los códigos de recuperación e introduce un código para confirmar.",
+    totpURI: result.totpURI,
+    backupCodes: recoveryCodes,
+  };
 }
 
 export async function verifyMfaTotpSetup(input: {
@@ -546,7 +562,46 @@ export async function disableMfaTotp(input: {
     return { ok: false, message: "Introduce un código de verificación." };
   }
   const code = input.code.trim();
-  const method = /^\d{6}$/.test(code) ? "totp" : "backup_code";
+  const account = await prisma.account.findFirst({
+    where: { userId, providerId: "credential" },
+    orderBy: { createdAt: "asc" },
+    select: { password: true },
+  });
+  if (!account?.password) {
+    await auditSecurityFailure({
+      userId,
+      reason: "Desactivación MFA sin cuenta de contraseña",
+      scope: "mfa_disable_failed",
+      method: "password",
+    });
+    return {
+      ok: false,
+      message: "No se pudo desactivar. Revisa tu contraseña.",
+    };
+  }
+  let passwordValid = false;
+  try {
+    passwordValid = await verifyPassword({
+      hash: account.password,
+      password: input.password,
+    });
+  } catch {
+    passwordValid = false;
+  }
+  if (!passwordValid) {
+    await auditSecurityFailure({
+      userId,
+      reason: "Fallo de contraseña al desactivar MFA",
+      scope: "mfa_disable_failed",
+      method: "password",
+    });
+    return {
+      ok: false,
+      message: "No se pudo desactivar. Revisa tu contraseña.",
+    };
+  }
+
+  const method = /^\d{6}$/.test(code) ? "totp" : "recovery_code";
   const auth = getAuth();
   try {
     if (method === "totp") {
@@ -555,10 +610,8 @@ export async function disableMfaTotp(input: {
         body: { code },
       });
     } else {
-      await auth.api.verifyBackupCode({
-        headers: input.headers,
-        body: { code },
-      });
+      const validRecoveryCode = await consumeRecoveryCodeForUser(userId, code);
+      if (!validRecoveryCode) throw new Error("invalid_recovery_code");
     }
   } catch {
     await auditSecurityFailure({
@@ -577,15 +630,16 @@ export async function disableMfaTotp(input: {
   } catch {
     await auditSecurityFailure({
       userId,
-      reason: "Fallo de contraseña al desactivar MFA",
+      reason: "Fallo al desactivar MFA tras validar credenciales",
       scope: "mfa_disable_failed",
-      method: "password",
+      method: "disable",
     });
     return {
       ok: false,
       message: "No se pudo desactivar. Revisa tu contraseña.",
     };
   }
+  await clearRecoveryCodes(userId);
   await recordMfaStatusAudit({
     userId,
     actorUserId: userId,

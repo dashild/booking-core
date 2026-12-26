@@ -3284,7 +3284,8 @@ async function countOrDelete(
 export async function runRetentionPolicy(input: {
   policyId?: string | null;
   dryRun: boolean;
-  actorUserId: string;
+  /** Obligatorio para ejecuciones manuales de panel; ausente = actor sistema (scheduler/ops). */
+  actorUserId?: string | null;
   now?: Date;
 }): Promise<{
   id: string;
@@ -3299,11 +3300,9 @@ export async function runRetentionPolicy(input: {
   const now = input.now ?? new Date();
   const dryRun = Boolean(input.dryRun);
   return prisma.$transaction(async (tx) => {
-    const authorization = await requireUserPermission(
-      tx,
-      input.actorUserId,
-      "privacy.retention",
-    );
+    const authorization = input.actorUserId
+      ? await requireUserPermission(tx, input.actorUserId, "privacy.retention")
+      : null;
     const policies = input.policyId
       ? [await (async () => {
           const policy = await tx.retentionPolicy.findUnique({
@@ -3379,8 +3378,8 @@ export async function runRetentionPolicy(input: {
           const where: Prisma.PrivacyRequestWhereInput = {
             status: { in: ["completed", "rejected", "cancelled"] },
             createdAt: { lt: cutoff },
-            // La retención legal siempre bloquea la eliminación.
-            legalHold: false,
+            // `legalHoldAware=true` (default) excluye siempre solicitudes con retención legal.
+            ...(policy.legalHoldAware ? { legalHold: false } : {}),
           };
           matched = await countOrDelete(
             tx,
@@ -3431,11 +3430,13 @@ export async function runRetentionPolicy(input: {
         cutoff: singleCutoff,
         counts: aggregated,
         report,
-        actorUserId: authorization.userId,
+        actorUserId: authorization?.userId ?? null,
         createdAt: now,
       },
     });
-    const actor = actorFromAuthorization(authorization);
+    const actor = authorization
+      ? actorFromAuthorization(authorization)
+      : systemAuditActor("system");
     await writeAuditEvent(tx, {
       eventType: AUDIT_EVENT_TYPES.privacyRetentionRun,
       entityType: "RetentionRun",
@@ -3463,6 +3464,187 @@ export async function runRetentionPolicy(input: {
     });
     return run;
   });
+}
+
+// ---------------------------------------------------------------------------
+// 5.b) Retención programada desde el scheduler
+// ---------------------------------------------------------------------------
+
+export type RetentionSchedulerMode = "dry_run" | "execute" | "off";
+
+/**
+ * `RETENTION_SCHEDULER_MODE`:
+ * - ausente o desconocido -> `dry_run` (fail-closed, nunca borra);
+ * - exactamente `execute` -> ejecución destructiva explícita;
+ * - `off` -> desactiva la retención programada.
+ */
+export function resolveRetentionSchedulerMode(
+  env: Record<string, string | undefined> = process.env,
+): RetentionSchedulerMode {
+  const raw = env.RETENTION_SCHEDULER_MODE?.trim();
+  if (raw === "execute") return "execute";
+  if (raw === "off") return "off";
+  return "dry_run";
+}
+
+/** Ventana deslizante de deduplicación por política+modo (24 h UTC). */
+export const RETENTION_SCHEDULER_DEDUPE_WINDOW_MS = 24 * 60 * 60_000;
+
+export function retentionDedupeWindowStart(
+  now: Date,
+  windowMs: number = RETENTION_SCHEDULER_DEDUPE_WINDOW_MS,
+): Date {
+  return new Date(now.getTime() - windowMs);
+}
+
+export function isRetentionRunRecent(
+  runCreatedAt: Date,
+  now: Date,
+  windowMs: number = RETENTION_SCHEDULER_DEDUPE_WINDOW_MS,
+): boolean {
+  return (
+    runCreatedAt.getTime() >
+    retentionDedupeWindowStart(now, windowMs).getTime()
+  );
+}
+
+export interface ScheduledRetentionRunSummary {
+  policyId: string;
+  scope: string;
+  mode: RetentionSchedulerMode;
+  counts: Record<string, number>;
+  total: number;
+}
+
+export interface ScheduledRetentionResult {
+  mode: RetentionSchedulerMode;
+  policiesChecked: number;
+  runs: ScheduledRetentionRunSummary[];
+  totalMatched: number;
+  skippedReason?: string;
+  skipped?: Array<{ policyId: string; scope: string; reason: string }>;
+}
+
+export async function runScheduledRetention(input: {
+  now?: Date;
+  policies?: string[];
+  mode?: "dry_run" | "execute";
+} = {}): Promise<ScheduledRetentionResult> {
+  const now = input.now ?? new Date();
+  const mode: RetentionSchedulerMode =
+    input.mode ?? resolveRetentionSchedulerMode();
+  if (mode === "off") {
+    return {
+      mode,
+      policiesChecked: 0,
+      runs: [],
+      totalMatched: 0,
+      skippedReason: "mode_off",
+    };
+  }
+
+  const filters = input.policies?.map((entry) => entry.trim()).filter(Boolean) ?? [];
+  const candidates = await prisma.retentionPolicy.findMany({
+    where: {
+      enabled: true,
+      ...(filters.length > 0
+        ? {
+            OR: [
+              { id: { in: filters } },
+              { scope: { in: filters } },
+              { name: { in: filters } },
+            ],
+          }
+        : {}),
+    },
+    orderBy: [{ scope: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, scope: true, name: true },
+  });
+  if (candidates.length === 0) {
+    return {
+      mode,
+      policiesChecked: 0,
+      runs: [],
+      totalMatched: 0,
+      skippedReason: "no_policies",
+    };
+  }
+
+  const candidateIds = candidates.map((policy) => policy.id);
+  const recentRuns = await prisma.retentionRun.findMany({
+    where: {
+      policyId: { in: candidateIds },
+      mode,
+      createdAt: {
+        gt: retentionDedupeWindowStart(now),
+      },
+    },
+    select: { policyId: true, createdAt: true },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  const alreadyRan = new Set<string>();
+  for (const run of recentRuns) {
+    if (run.policyId && isRetentionRunRecent(run.createdAt, now)) {
+      alreadyRan.add(run.policyId);
+    }
+  }
+
+  const runs: ScheduledRetentionRunSummary[] = [];
+  const skipped: Array<{
+    policyId: string;
+    scope: string;
+    reason: string;
+  }> = [];
+  let totalMatched = 0;
+
+  for (const policy of candidates) {
+    if (alreadyRan.has(policy.id)) {
+      skipped.push({
+        policyId: policy.id,
+        scope: policy.scope,
+        reason: "already_ran",
+      });
+      continue;
+    }
+    const run = await runRetentionPolicy({
+      policyId: policy.id,
+      dryRun: mode === "dry_run",
+      now,
+    });
+    const countsRaw =
+      run.counts &&
+      typeof run.counts === "object" &&
+      !Array.isArray(run.counts)
+        ? (run.counts as Record<string, unknown>)
+        : {};
+    const counts: Record<string, number> = {};
+    let total = 0;
+    for (const [scope, value] of Object.entries(countsRaw)) {
+      if (typeof value === "number" && Number.isFinite(value)) {
+        counts[scope] = value;
+        total += value;
+      }
+    }
+    totalMatched += total;
+    runs.push({
+      policyId: policy.id,
+      scope: policy.scope,
+      mode,
+      counts,
+      total,
+    });
+  }
+
+  return {
+    mode,
+    policiesChecked: candidates.length,
+    runs,
+    totalMatched,
+    ...(runs.length === 0 && skipped.length > 0
+      ? { skippedReason: "already_ran" }
+      : {}),
+    ...(skipped.length > 0 ? { skipped } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------

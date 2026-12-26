@@ -17,6 +17,7 @@ import { Spinner } from "@dashild/admin/ui/spinner";
 
 import { authClient } from "../../lib/auth-client";
 import { safeRedirectPath } from "../../lib/safe-redirect";
+import { PasskeyLoginButton } from "../auth/passkey-login-button";
 import { TwoFactorChallengeForm } from "../auth/two-factor-challenge-form";
 
 export function LoginForm({
@@ -158,6 +159,7 @@ export function LoginForm({
         </Field>
       </FieldGroup>
     </form>
+      <PasskeyLoginButton variant="panel" onVerified={finishLogin} />
     </>
   );
 }

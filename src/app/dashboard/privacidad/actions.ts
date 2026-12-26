@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { redirect } from "next/navigation";
 
 import {
@@ -31,6 +31,7 @@ import {
   startPanelPrivacyReview,
   updateRetentionPolicyByAdmin,
 } from "../../../lib/privacy-actions-core";
+import { translateDomainMessage } from "../../../i18n/translate-domain-error";
 import type { PanelPrivacyActionState } from "../../../lib/privacy-action-types";
 import {
   hasRectificationChanges,
@@ -60,13 +61,23 @@ async function denied(): Promise<PanelPrivacyActionState> {
   return { status: "error", message: t("permissionDenied") };
 }
 
+async function localizedPrivacyError(error: unknown): Promise<string> {
+  return translateDomainMessage(
+    await getLocale(),
+    privacyActionErrorMessage(error),
+  );
+}
+
 async function requireStepUp(): Promise<PanelPrivacyActionState | null> {
   try {
     await assertStepUpFromHeaders();
     return null;
   } catch (error) {
     if (error instanceof StepUpRequiredError) {
-      return { status: "error", message: error.message };
+      return {
+        status: "error",
+        message: translateDomainMessage(await getLocale(), error.message),
+      };
     }
     throw error;
   }
@@ -107,7 +118,7 @@ export async function createPanelPrivacyRequestAction(
       legalHoldReason: field(formData, "legalHoldReason") || null,
     });
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
   revalidatePath(PRIVACY_PATH);
   return {
@@ -129,7 +140,7 @@ export async function startPanelPrivacyReviewAction(
       note: field(formData, "note") || null,
     });
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
   revalidatePath(PRIVACY_PATH);
   return {
@@ -156,7 +167,7 @@ export async function decidePanelPrivacyRequestAction(
       resolution: field(formData, "resolution") || note || null,
     });
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
   revalidatePath(PRIVACY_PATH);
   const t = await getTranslations("privacy.actions");
@@ -179,7 +190,7 @@ export async function cancelPanelPrivacyRequestAction(
       reason: field(formData, "reason") || null,
     });
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
   revalidatePath(PRIVACY_PATH);
   return {
@@ -203,7 +214,7 @@ export async function setPanelPrivacyLegalHoldAction(
       reason: field(formData, "reason") || null,
     });
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
   revalidatePath(PRIVACY_PATH);
   const t = await getTranslations("privacy.actions");
@@ -247,7 +258,7 @@ export async function executePanelPrivacyRequestAction(
       ...(expiresAt ? { expiresAt } : {}),
     };
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
 }
 
@@ -272,7 +283,7 @@ export async function exportCustomerPrivacyAction(
       expiresAt: grant.expiresAt.toISOString(),
     };
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
 }
 
@@ -307,7 +318,7 @@ export async function rectifyCustomerPrivacyAction(
       }),
     };
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
 }
 
@@ -341,7 +352,7 @@ export async function anonymizeCustomerPrivacyAction(
         : t("anonymized"),
     };
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
 }
 
@@ -366,7 +377,7 @@ export async function reapplyAnonymizationsAction(
       }),
     };
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
 }
 
@@ -395,7 +406,7 @@ export async function redactCustomerAuditAction(
       }),
     };
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
 }
 
@@ -416,7 +427,7 @@ export async function createRetentionPolicyAction(
       legalHoldAware: checked(formData, "legalHoldAware"),
     });
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
   revalidatePath(PRIVACY_PATH);
   return {
@@ -442,7 +453,7 @@ export async function updateRetentionPolicyAction(
       legalHoldAware: checked(formData, "legalHoldAware"),
     });
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
   revalidatePath(PRIVACY_PATH);
   return {
@@ -463,7 +474,7 @@ export async function deleteRetentionPolicyAction(
       policyId: field(formData, "policyId"),
     });
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
   revalidatePath(PRIVACY_PATH);
   return {
@@ -514,6 +525,6 @@ export async function runRetentionPolicyAction(
         : t("retentionExecuted", { total }),
     };
   } catch (error) {
-    return { status: "error", message: privacyActionErrorMessage(error) };
+    return { status: "error", message: await localizedPrivacyError(error) };
   }
 }

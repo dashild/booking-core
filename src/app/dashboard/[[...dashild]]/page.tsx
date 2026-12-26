@@ -1,5 +1,6 @@
 // dashild:generated 0.1.0-alpha.15
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 
 import { AdminPage } from "@dashild/admin/server";
 
@@ -28,10 +29,13 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Administración",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("panel.meta");
+  return {
+    title: t("title"),
+    robots: { index: false, follow: false },
+  };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 

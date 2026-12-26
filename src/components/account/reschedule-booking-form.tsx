@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useActionState } from "react";
 
 import { rescheduleCustomerBookingAction } from "../../app/cuenta/actions";
@@ -18,12 +19,13 @@ export function RescheduleBookingForm({
   date: string;
   slots: Array<{ value: string; label: string }>;
 }) {
+  const t = useTranslations("account.bookings.reschedule");
   const [state, formAction] = useActionState(rescheduleCustomerBookingAction, initialState);
 
   if (slots.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-white/15 p-4 text-sm text-[#e7e1d6]/65">
-        No hay horarios disponibles para esa fecha. Prueba otro día.
+        {t("empty")}
       </p>
     );
   }
@@ -34,7 +36,7 @@ export function RescheduleBookingForm({
       <input type="hidden" name="date" value={date} />
       <fieldset className="flex flex-col gap-2">
         <legend id="reschedule-submit-heading" className="mb-2 text-sm font-medium text-[#e7e1d6]">
-          Elige una nueva hora
+          {t("legend")}
         </legend>
         <div className="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-4">
           {slots.map((slot) => (
@@ -52,7 +54,7 @@ export function RescheduleBookingForm({
         <AccountNotice tone="error">{state.message}</AccountNotice>
       ) : null}
       <div>
-        <SubmitButton pendingText="Reprogramando…">Confirmar nueva hora</SubmitButton>
+        <SubmitButton pendingText={t("pending")}>{t("confirm")}</SubmitButton>
       </div>
     </form>
   );

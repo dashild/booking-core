@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { translateDomainMessage } from "../../src/i18n/translate-domain-error";
 import {
   defaultLocale,
   locales,
@@ -198,6 +199,25 @@ test("catálogos i18n: namespaces base y claves críticas existen", () => {
     "auth.customer.resetSubmit",
     "auth.customer.verifyTitle",
     "auth.customer.acceptSubmit",
+    "account.claim.send",
+    "account.claim.submit",
+    "account.bookings.cancelDialog.confirm",
+    "account.bookings.reschedule.confirm",
+    "account.bookingDetail.reasonLabel",
+    "panel.media.uploadFile",
+    "panel.appearance.fontSample",
+    "panel.roles.staffOption",
+    "panel.bookingCreate.create",
+    "calendar.loadingBookings",
+    "public.demoBanner.title",
+    "errors.pages.notFoundTitle",
+    "errors.domain.booking.slotUnavailable",
+    "errors.domain.extension.customerNotFound",
+    "errors.domain.csv.invalidContent",
+    "errors.domain.privacy.requestNotFound",
+    "errors.domain.auth.stepUpRequired",
+    "errors.domain.auth.mfaEnrollmentRequired",
+    "errors.domain.auth.permissionDenied",
   ];
   for (const key of criticalKeys) {
     assert.ok(esLeaves.has(key), `Falta clave crítica ES: ${key}`);
@@ -266,6 +286,33 @@ test("catálogos i18n: textos ES existentes se preservan para pruebas", () => {
   );
   assert.equal(es.auth.customer.resetTitle, "Nueva contraseña");
   assert.equal(es.auth.customer.resetSubmit, "Guardar contraseña");
+  assert.equal(es.account.claim.send, "Enviar código");
+  assert.equal(es.account.claim.submit, "Reclamar historial");
+  assert.equal(es.account.bookings.cancelDialog.trigger, "Cancelar cita");
+  assert.equal(es.public.demoBanner.title, "Demo pública");
+  assert.equal(es.errors.pages.notFoundTitle, "Esta página no existe");
+});
+
+test("i18n: translateDomainMessage traduce errores de dominio ES/EN y conserva fallback", () => {
+  const representative = [
+    ["La franja seleccionada ya no está disponible.", "The selected slot is no longer available."],
+    ["Cliente no encontrado.", "Customer not found."],
+    ["El contenido CSV no es válido.", "The CSV content is not valid."],
+    ["Solicitud de privacidad no encontrada.", "Privacy request not found."],
+    ["La clave de plantilla no es válida.", "The template key is not valid."],
+    ["Necesitas volver a verificar tu identidad para realizar esta acción.", "You need to verify your identity again to perform this action."],
+    ["Debes activar la verificación en dos pasos en Seguridad antes de continuar.", "You must enable two-step verification in Security before continuing."],
+    ["No tienes permiso para realizar esta acción.", "You do not have permission to perform this action."],
+  ] as const;
+  for (const [spanish, english] of representative) {
+    assert.equal(translateDomainMessage("es", spanish), spanish);
+    assert.equal(translateDomainMessage("en", spanish), english);
+    assert.equal(translateDomainMessage("en-US", spanish), english);
+  }
+  assert.equal(translateDomainMessage("en", "Mensaje dinámico 123."), "Mensaje dinámico 123.");
+  assert.equal(translateDomainMessage("fr-FR", "Cliente no encontrado."), "Cliente no encontrado.");
+  assert.equal(translateDomainMessage("en", "Customer not found."), "Customer not found.");
+  assert.equal(translateDomainMessage("en", ""), "");
 });
 
 test("i18n: normalización de locales regionales y fallback a español", () => {

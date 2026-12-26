@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 
 import { AdminShell } from "@dashild/admin";
 import { resolveLocalized, translate } from "@dashild/core";
@@ -15,12 +16,16 @@ import { toggleTheme } from "../../../dashild/server";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Mi cuenta",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("panel.account");
+  return {
+    title: t("title"),
+    robots: { index: false, follow: false },
+  };
+}
 
 export default async function PanelAccountRoute() {
+  const t = await getTranslations("panel.account");
   const { user, theme, timezone, locale, formatLocale, panelAppearance } =
     await loadPanelRequest(`${panel.path}/cuenta`);
   const { groups } = await loadPanelNavigation(panel, policies, user, locale);
@@ -33,7 +38,7 @@ export default async function PanelAccountRoute() {
           title={resolveLocalized(panel.title, locale)}
           path={panel.path}
           formatLocale={formatLocale}
-          section="Mi cuenta"
+          section={t("title")}
           theme={theme}
           primary={panelAppearance.primary}
           themeToggle={panel.theme?.toggle ?? false}

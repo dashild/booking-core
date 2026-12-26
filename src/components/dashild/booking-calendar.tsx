@@ -8,7 +8,8 @@ import {
   type CalendarEvent,
   type ViewType,
 } from "calendarkit-pro";
-import { es } from "date-fns/locale";
+import { useLocale, useTranslations } from "next-intl";
+import { enUS, es } from "date-fns/locale";
 
 import { loadCalendarBookings } from "../../dashild/actions/calendar";
 import { BOOKING_CALENDARS } from "../../domain/calendar-events";
@@ -80,6 +81,9 @@ export function BookingCalendar({
   timezone,
   staffLabel,
 }: BookingCalendarProps) {
+  const t = useTranslations("calendar");
+  const uiLocale = useLocale();
+  const dateLocale = uiLocale === "es" ? es : enUS;
   const router = useRouter();
   const [view, setView] = useState<CalendarView>(initialView);
   const [currentDate, setCurrentDate] = useState<Date>(() =>
@@ -128,11 +132,11 @@ export function BookingCalendar({
       setEvents(result.events.map(toCalendarEvent));
     } catch {
       if (requestId !== requestRef.current) return;
-      setError("No se pudieron cargar las reservas del calendario.");
+      setError(t("loadError"));
     } finally {
       if (requestId === requestRef.current) setIsLoading(false);
     }
-  }, []);
+  }, [t]);
 
   function handleViewChange(nextView: ViewType) {
     const normalized = asCalendarView(nextView);
@@ -166,18 +170,18 @@ export function BookingCalendar({
           aria-live="polite"
           className="text-sm text-muted-foreground"
         >
-          {isLoading ? "Cargando reservas…" : ""}
+          {isLoading ? t("loadingBookings") : ""}
         </p>
         {canFilterStaff ? (
           <label className="flex min-w-44 flex-col gap-1 text-xs font-medium text-muted-foreground">
-            Filtrar por {staffLabel.toLowerCase()}
+            {t("filterBy", { label: staffLabel.toLowerCase() })}
             <select
-              aria-label={`Filtrar por ${staffLabel.toLowerCase()}`}
+              aria-label={t("filterAria", { label: staffLabel.toLowerCase() })}
               value={selectedStaffId}
               onChange={(event) => handleStaffChange(event.target.value)}
               className="min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 sm:text-sm"
             >
-              <option value="">Todos</option>
+              <option value="">{t("all")}</option>
               {staffOptions.map((member) => (
                 <option key={member.id} value={member.id}>
                   {member.firstName} {member.lastName}
@@ -206,9 +210,9 @@ export function BookingCalendar({
           onDateChange={handleDateChange}
           onEventClick={handleEventClick}
           timezone={timezone}
-          locale={es}
+          locale={dateLocale}
           language="en"
-          translations={calendarTranslations}
+          translations={uiLocale === "es" ? calendarTranslations : undefined}
           calendars={BOOKING_CALENDARS}
           readOnly
           layout="focus"

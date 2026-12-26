@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useActionState } from "react";
 
 import { claimCustomerHistoryAction } from "../../app/cuenta/actions";
@@ -14,25 +15,24 @@ import { SubmitButton } from "./submit-button";
 const initialState: AccountActionState = { status: "idle" };
 
 export function ClaimHistoryForm() {
+  const t = useTranslations("account.claim");
   const [state, formAction] = useActionState(claimCustomerHistoryAction, initialState);
 
   return (
     <form action={formAction} aria-labelledby="claim-heading" className="flex flex-col gap-5">
       <label className={accountLabelClass}>
-        <span>Referencia de la reserva</span>
+        <span>{t("referenceLabel")}</span>
         <input
           name="reference"
           type="text"
           autoComplete="off"
           required
           maxLength={64}
-          placeholder="Ej. NB-XXXXXX"
+          placeholder={t("referencePlaceholder")}
           className={accountInputClass}
         />
         <span className="text-xs font-normal text-[#e7e1d6]/65">
-          Solo se vinculan reservas con el correo ya verificado y que coincidan con el
-          correo de tu cuenta. Si hay varias fichas con los mismos datos, el negocio
-          revisará la solicitud.
+          {t("referenceHelp")}
         </span>
       </label>
       {state.status === "success" && state.message ? (
@@ -42,7 +42,7 @@ export function ClaimHistoryForm() {
         <AccountNotice tone="error">{state.message}</AccountNotice>
       ) : null}
       <div>
-        <SubmitButton pendingText="Reclamando…">Reclamar historial</SubmitButton>
+        <SubmitButton pendingText={t("pending")}>{t("submit")}</SubmitButton>
       </div>
     </form>
   );

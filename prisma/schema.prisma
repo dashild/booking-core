@@ -33,6 +33,7 @@ model User {
   locale                        String?
   twoFactorEnabled              Boolean   @default(false)
   twoFactor                     TwoFactor[]
+  recoveryCodes                 RecoveryCode[]
   notifications                 InternalNotification[]
   notificationPreferences       NotificationPreference[]
   privacyRequestsRequester      PrivacyRequest[] @relation("PrivacyRequestRequester")
@@ -40,6 +41,7 @@ model User {
   privacyRequestsApproved       PrivacyRequest[] @relation("PrivacyRequestApprover")
   privacyRequestsExecuted       PrivacyRequest[] @relation("PrivacyRequestExecutor")
   csvImportJobs                 CsvImportJob[]
+  passkeys                      Passkey[]
 }
 
 model Role {
@@ -1613,6 +1615,17 @@ model TwoFactor {
   @@index([userId])
 }
 
+model RecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String    @unique
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, usedAt])
+}
+
 model CustomFieldDefinition {
   id                String   @id @default(cuid())
   key               String   @unique
@@ -1959,4 +1972,23 @@ model CsvExportToken {
   createdAt   DateTime  @default(now()) @db.Timestamptz(3)
 
   @@index([expiresAt])
+}
+
+model Passkey {
+  id           String   @id @default(cuid())
+  name         String?
+  publicKey    String
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  credentialID String
+  counter      Int      @default(0)
+  deviceType   String
+  backedUp     Boolean  @default(false)
+  transports   String?
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  aaguid       String?
+
+  @@map("passkey")
+  @@index([userId])
+  @@index([credentialID])
 }

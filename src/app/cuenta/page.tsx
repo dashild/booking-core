@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { redirect } from "next/navigation";
 
 import { AccountNav } from "../../components/account/account-nav";
@@ -15,6 +16,7 @@ export default async function CustomerHomePage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
+  const t = await getTranslations("account.home");
   const { user, customer } = await getCustomerAccount("/cuenta");
   if (!customer) redirect("/cuenta/perfil?completar=1");
 
@@ -55,13 +57,13 @@ export default async function CustomerHomePage({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
-              Tu cuenta
+              {t("eyebrow")}
             </p>
             <h1 className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
-              Hola, {customer.firstName}
+              {t("greeting", { name: customer.firstName })}
             </h1>
             <p className="mt-3 text-sm text-[#e7e1d6]/65">
-              Gestiona tus citas y tus datos en {settings?.name ?? "el negocio"}.
+              {t("subtitle", { business: settings?.name ?? "el negocio" })}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -69,42 +71,42 @@ export default async function CustomerHomePage({
               href="/reservar"
               className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] transition-colors hover:bg-[#fbbf24]"
             >
-              Reservar nueva cita
+              {t("bookNew")}
             </Link>
             <Link
               href="/cuenta/perfil"
               className="inline-flex min-h-12 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
             >
-              Editar perfil
+              {t("editProfile")}
             </Link>
           </div>
         </div>
 
         {params.verificado === "1" ? (
-          <AccountNotice>Tu correo está verificado. Ya puedes gestionar tus citas.</AccountNotice>
+          <AccountNotice>{t("verified")}</AccountNotice>
         ) : null}
 
         <section aria-labelledby="upcoming-heading" className="flex flex-col gap-4">
           <div className="flex items-center justify-between gap-3">
             <h2 id="upcoming-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
-              Próximas citas
+              {t("upcomingTitle")}
             </h2>
             <Link
               href="/cuenta/citas"
               className="inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b] underline underline-offset-4 hover:text-[#fbbf24]"
             >
-              Ver todas
+              {t("viewAll")}
             </Link>
           </div>
           {upcoming.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-white/15 bg-[#171717] p-6 text-sm text-[#e7e1d6]/70">
-              No tienes citas próximas.{" "}
+              {t("upcomingEmpty")}{" "}
               {settings?.onlineBooking ? (
                 <Link href="/reservar" className="font-semibold text-[#f59e0b] underline underline-offset-4">
-                  Reserva tu próxima cita
+                  {t("bookNext")}
                 </Link>
               ) : (
-                "Contacta con el negocio para pedir cita."
+                t("contactToBook")
               )}
             </div>
           ) : (
@@ -124,7 +126,7 @@ export default async function CustomerHomePage({
 
         <section className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-2xl border border-white/10 bg-[#171717] p-5">
-            <h2 className="barber-display text-3xl leading-none text-[#f8f3ea]">Mis datos</h2>
+            <h2 className="barber-display text-3xl leading-none text-[#f8f3ea]">{t("dataTitle")}</h2>
             <p className="mt-2 text-sm text-[#e7e1d6]/70">
               {customer.firstName} {customer.lastName}
               <br />
@@ -136,19 +138,19 @@ export default async function CustomerHomePage({
               href="/cuenta/perfil"
               className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b] underline underline-offset-4 hover:text-[#fbbf24]"
             >
-              Actualizar perfil
+              {t("updateProfile")}
             </Link>
             <Link
               href="/cuenta/reclamar"
               className="ml-4 mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b] underline underline-offset-4 hover:text-[#fbbf24]"
             >
-              Reclamar una reserva anterior
+              {t("claimLegacy")}
             </Link>
           </div>
           <div className="rounded-2xl border border-white/10 bg-[#171717] p-5">
-            <h2 className="barber-display text-3xl leading-none text-[#f8f3ea]">¿Necesitas ayuda?</h2>
+            <h2 className="barber-display text-3xl leading-none text-[#f8f3ea]">{t("helpTitle")}</h2>
             <p className="mt-2 text-sm text-[#e7e1d6]/70">
-              Para cambios fuera de plazo o dudas sobre tu cita, contacta con el negocio.
+              {t("helpBody")}
             </p>
             <div className="mt-4 flex flex-col gap-1 text-sm">
               {settings?.phone ? (

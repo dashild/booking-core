@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useActionState } from "react";
 
 import {
@@ -17,6 +18,7 @@ import { SubmitButton } from "./submit-button";
 const initialState: AccountActionState = { status: "idle" };
 
 export function ClaimLegacyForm() {
+  const t = useTranslations("account.claim");
   const [startState, startAction] = useActionState(
     startCustomerClaimAction,
     initialState,
@@ -31,27 +33,25 @@ export function ClaimLegacyForm() {
     return (
       <form action={startAction} className="flex flex-col gap-5">
         <label className={accountLabelClass}>
-          <span>Correo o identificador de tu ficha</span>
+          <span>{t("identifierLabel")}</span>
           <input
             name="identifier"
             type="text"
             autoComplete="off"
             required
             maxLength={254}
-            placeholder="tu-correo@ejemplo.com o ID de ficha"
+            placeholder={t("identifierPlaceholder")}
             className={accountInputClass}
           />
           <span className="text-xs font-normal text-[#e7e1d6]/65">
-            Te enviaremos un código de 6 dígitos al correo de la ficha. Si hay varias
-            fichas con los mismos datos, el negocio revisará la solicitud antes de
-            vincular el historial.
+            {t("identifierHelp")}
           </span>
         </label>
         {startState.status === "error" && startState.message ? (
           <AccountNotice tone="error">{startState.message}</AccountNotice>
         ) : null}
         <div>
-          <SubmitButton pendingText="Enviando código…">Enviar código</SubmitButton>
+          <SubmitButton pendingText={t("sendPending")}>{t("send")}</SubmitButton>
         </div>
       </form>
     );
@@ -63,7 +63,7 @@ export function ClaimLegacyForm() {
       <form action={verifyAction} className="flex flex-col gap-5">
         <input type="hidden" name="verificationId" value={verificationId} />
         <label className={accountLabelClass}>
-          <span>Código de verificación</span>
+          <span>{t("codeLabel")}</span>
           <input
             name="code"
             type="text"
@@ -82,7 +82,7 @@ export function ClaimLegacyForm() {
           <AccountNotice tone="error">{verifyState.message}</AccountNotice>
         ) : null}
         <div>
-          <SubmitButton pendingText="Verificando…">Verificar código</SubmitButton>
+          <SubmitButton pendingText={t("verifying")}>{t("verify")}</SubmitButton>
         </div>
       </form>
     </div>

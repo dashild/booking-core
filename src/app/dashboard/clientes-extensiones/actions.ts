@@ -1,10 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { redirect } from "next/navigation";
 
 import { currentUserCan, requireUserPermission } from "../../../domain/rbac";
+import { translateDomainMessage } from "../../../i18n/translate-domain-error";
 import type { CustomerExtensionActionState } from "../../../lib/customer-extension-action-types";
 import {
   addCustomerContactFromForm,
@@ -61,6 +62,16 @@ function revalidateCustomerViews() {
   revalidatePath("/cuenta/perfil");
 }
 
+async function localizeResult(
+  result: CustomerExtensionActionState,
+): Promise<CustomerExtensionActionState> {
+  if (!result.message) return result;
+  const translated = translateDomainMessage(await getLocale(), result.message);
+  return translated === result.message
+    ? result
+    : { ...result, message: translated };
+}
+
 export async function saveCustomFieldDefinitionAction(
   _previous: CustomerExtensionActionState,
   formData: FormData,
@@ -69,7 +80,7 @@ export async function saveCustomFieldDefinitionAction(
   if ("error" in auth) return auth.error;
   const result = await saveCustomFieldDefinitionFromForm(auth.userId, formData);
   if (result.status === "success") revalidateCustomerViews();
-  return result;
+  return localizeResult(result);
 }
 
 export async function saveCustomerCustomFieldValuesAction(
@@ -83,7 +94,7 @@ export async function saveCustomerCustomFieldValuesAction(
     formData,
   );
   if (result.status === "success") revalidateCustomerViews();
-  return result;
+  return localizeResult(result);
 }
 
 export async function saveConsentDefinitionAction(
@@ -94,7 +105,7 @@ export async function saveConsentDefinitionAction(
   if ("error" in auth) return auth.error;
   const result = await saveConsentDefinitionFromForm(auth.userId, formData);
   if (result.status === "success") revalidateCustomerViews();
-  return result;
+  return localizeResult(result);
 }
 
 export async function recordCustomerConsentAction(
@@ -105,7 +116,7 @@ export async function recordCustomerConsentAction(
   if ("error" in auth) return auth.error;
   const result = await recordCustomerConsentFromForm(auth.userId, formData);
   if (result.status === "success") revalidateCustomerViews();
-  return result;
+  return localizeResult(result);
 }
 
 export async function updateCustomerPreferencesAction(
@@ -116,7 +127,7 @@ export async function updateCustomerPreferencesAction(
   if ("error" in auth) return auth.error;
   const result = await updateCustomerPreferencesFromForm(auth.userId, formData);
   if (result.status === "success") revalidateCustomerViews();
-  return result;
+  return localizeResult(result);
 }
 
 export async function addCustomerContactAction(
@@ -127,7 +138,7 @@ export async function addCustomerContactAction(
   if ("error" in auth) return auth.error;
   const result = await addCustomerContactFromForm(auth.userId, formData);
   if (result.status === "success") revalidateCustomerViews();
-  return result;
+  return localizeResult(result);
 }
 
 export async function updateCustomerContactAction(
@@ -138,7 +149,7 @@ export async function updateCustomerContactAction(
   if ("error" in auth) return auth.error;
   const result = await updateCustomerContactFromForm(auth.userId, formData);
   if (result.status === "success") revalidateCustomerViews();
-  return result;
+  return localizeResult(result);
 }
 
 export async function removeCustomerContactAction(
@@ -149,7 +160,7 @@ export async function removeCustomerContactAction(
   if ("error" in auth) return auth.error;
   const result = await removeCustomerContactFromForm(auth.userId, formData);
   if (result.status === "success") revalidateCustomerViews();
-  return result;
+  return localizeResult(result);
 }
 
 export async function setPrimaryCustomerContactAction(
@@ -160,7 +171,7 @@ export async function setPrimaryCustomerContactAction(
   if ("error" in auth) return auth.error;
   const result = await setPrimaryCustomerContactFromForm(auth.userId, formData);
   if (result.status === "success") revalidateCustomerViews();
-  return result;
+  return localizeResult(result);
 }
 
 export async function startContactVerificationAction(
@@ -169,7 +180,7 @@ export async function startContactVerificationAction(
 ): Promise<CustomerExtensionActionState> {
   const auth = await authorize("customer.edit_contact");
   if ("error" in auth) return auth.error;
-  return startContactVerificationFromForm(auth.userId, formData);
+  return localizeResult(await startContactVerificationFromForm(auth.userId, formData));
 }
 
 export async function verifyContactCodeAction(
@@ -180,7 +191,7 @@ export async function verifyContactCodeAction(
   if ("error" in auth) return auth.error;
   const result = await verifyContactCodeFromForm(auth.userId, formData);
   if (result.status === "success") revalidateCustomerViews();
-  return result;
+  return localizeResult(result);
 }
 
 export async function attachBookingBeneficiaryAction(
@@ -189,7 +200,7 @@ export async function attachBookingBeneficiaryAction(
 ): Promise<CustomerExtensionActionState> {
   const auth = await authorize("booking.manage");
   if ("error" in auth) return auth.error;
-  return attachBookingBeneficiaryFromForm(auth.userId, formData);
+  return localizeResult(await attachBookingBeneficiaryFromForm(auth.userId, formData));
 }
 
 export async function verifyBookingBeneficiaryTokenAction(
@@ -198,5 +209,5 @@ export async function verifyBookingBeneficiaryTokenAction(
 ): Promise<CustomerExtensionActionState> {
   const auth = await authorize("booking.manage");
   if ("error" in auth) return auth.error;
-  return verifyBookingBeneficiaryTokenFromForm(auth.userId, formData);
+  return localizeResult(await verifyBookingBeneficiaryTokenFromForm(auth.userId, formData));
 }

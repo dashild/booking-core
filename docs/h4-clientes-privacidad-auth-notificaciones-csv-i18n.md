@@ -5,7 +5,8 @@ Documentación técnica de implementación de las tareas **BC-CLIENTS-01**, **BC
 
 **Estado:** redacción verificada contra el código actual de la rama
 `feature/h1-security-stabilization` (sin commit; cambios H4 en el árbol de trabajo).
-**Fecha de verificación documental:** 2026-12-26.
+**Fecha de verificación documental:** 2026-12-26 (actualizada con passkeys/WebAuthn,
+retención programada e i18n de dominio).
 **Alcance:** documentación técnica; no modifica código, tests, esquema/migraciones ni
 catálogos `src/messages`. No se ejecutaron suites de pruebas en esta redacción; los
 comandos de verificación se incluyen para el cierre de Jaime.
@@ -29,11 +30,11 @@ Referencias relacionadas:
 | Tarea | Implementación principal | Rutas / UI | Migración / modelos | Pruebas existentes (no ejecutadas aquí) |
 | --- | --- | --- | --- | --- |
 | **BC-CLIENTS-01** | `src/domain/customer-contacts.ts`, `customer-contact-verification.ts`, `customer-identity.ts`, `customer-extensions.ts`, `public-booking-extensions.ts`; acciones panel en `src/dashild/actions/customer-accounts.ts` | `/dashboard/clientes-extensiones`, `/cuenta/reclamar`, `/cuenta/confirmar-fusion`, `/cuenta/perfil`, `/reservar` | `20261226110000_h4_clients_privacy_auth_notifications` (`CustomerContactVerification`, `CustomFieldDefinition`, `CustomerCustomFieldValue`, `ConsentDefinition`, `CustomerConsent`, `CustomerPreference`, `BookingBeneficiary`, `PublicBookingMode` y flags de `BusinessSettings`) | `tests/unit/customer-extensions.test.ts`, `settings-public-booking.test.ts`; `tests/integration/customer-extensions.integration.test.ts`, `customer-extensions-ui.integration.test.ts`, `customer-contacts.integration.test.ts`, `customer-identity.integration.test.ts` |
-| **BC-PRIV-01** | `src/domain/privacy.ts`, `src/lib/privacy-export.ts`, `src/lib/privacy-actions-core.ts`, `scripts/privacy-restore.ts`, `scripts/lib/privacy-restore.ts` | `/dashboard/privacidad`, `/cuenta/privacidad`, `/api/privacy-export/[token]` | Misma migración H4 (`PrivacyRequest`, `PrivacyRequestEvent`, `AnonymizationRecord`, `RetentionPolicy`, `RetentionRun`) | `tests/unit/privacy.test.ts`, `privacy-ui.test.ts`, `privacy-restore.test.ts`; `tests/integration/privacy.integration.test.ts`, `privacy-ui.integration.test.ts` |
-| **BC-AUTH-01** | `src/lib/auth.ts`, `src/domain/auth-security.ts`, `src/lib/auth-security.ts`, `src/app/api/auth/[...all]/route.ts`, revocaciones en `src/dashild/hooks.ts` y `src/domain/rbac.ts` | `/dashboard/seguridad`, `/login` + reto 2FA (`src/components/auth/two-factor-challenge-form.tsx`) | Misma migración H4 (`twoFactor`, `User.twoFactorEnabled`, `Session.lastActiveAt`, `BusinessSettings.requireMfa/stepUpMinutes/maxConcurrentSessions/sessionMaxAgeDays`); `20261226120000_h4_builtin_role_permissions` | `tests/unit/auth-security.test.ts`; `tests/integration/auth-security.integration.test.ts` |
+| **BC-PRIV-01** | `src/domain/privacy.ts`, `src/lib/privacy-export.ts`, `src/lib/privacy-actions-core.ts`, `src/lib/scheduler.ts`, `scripts/privacy-restore.ts`, `scripts/lib/privacy-restore.ts` | `/dashboard/privacidad`, `/cuenta/privacidad`, `/api/privacy-export/[token]` | Misma migración H4 (`PrivacyRequest`, `PrivacyRequestEvent`, `AnonymizationRecord`, `RetentionPolicy`, `RetentionRun`) | `tests/unit/privacy.test.ts`, `privacy-ui.test.ts`, `privacy-restore.test.ts`, `privacy-retention-scheduler.test.ts`; `tests/integration/privacy.integration.test.ts`, `privacy-ui.integration.test.ts`, `privacy-retention-scheduler.integration.test.ts` |
+| **BC-AUTH-01** | `src/lib/auth.ts`, `src/lib/auth-client.ts`, `src/lib/recovery-codes.ts`, `src/lib/passkey-security.ts`, `src/lib/webauthn.ts`, `src/domain/auth-security.ts`, `src/lib/auth-security.ts`, `src/app/api/auth/[...all]/route.ts`, revocaciones en `src/dashild/hooks.ts` y `src/domain/rbac.ts` | `/dashboard/seguridad` (MFA, passkeys, sesiones), `/login` + reto 2FA (`src/components/auth/two-factor-challenge-form.tsx`), `PasskeyLoginButton` (`src/components/auth/passkey-login-button.tsx`) en panel y cliente | `twoFactor`, `User.twoFactorEnabled`, `Session.lastActiveAt`, `BusinessSettings.requireMfa/stepUpMinutes/maxConcurrentSessions/sessionMaxAgeDays`; `20261226120000_h4_builtin_role_permissions`; `20261226130000_h4_hashed_recovery_codes` (`RecoveryCode`); `20261226140000_h4_passkeys` (`model Passkey @@map("passkey")`) | `tests/unit/auth-security.test.ts`, `passkey-security.test.ts`; `tests/integration/auth-security.integration.test.ts`, `passkey.integration.test.ts` |
 | **BC-NOTIF-01** | `src/lib/email.ts`, `src/lib/booking-notifications.ts`, `src/lib/notification-internal.ts`, `src/lib/notification-center.ts`, `src/domain/notification-{outbox,templates,reminders,preferences,access}.ts`, `src/lib/scheduler.ts` | `/dashboard/notificaciones`, `/cuenta/notificaciones`; Scheduled Function `netlify/functions/booking-notifications.mts`; `POST /api/scheduler/notifications` | Misma migración H4 (`NotificationTemplate`, `NotificationTemplateVersion`, `NotificationReminderRule`, `NotificationPreference`, `InternalNotification`) | `tests/unit/notification-h4.test.ts`, `notification-ui.test.ts`; `tests/integration/notifications-h4.integration.test.ts`, `notifications-ui.integration.test.ts`, `notification-outbox*.test.ts` |
 | **BC-CSV-01** | `src/domain/csv.ts`, `src/domain/customer-csv.ts`, `src/dashild/actions/customer-csv.ts` | `/api/csv-export/[token]`; acciones `Customer.previewCustomerCsv`, `confirmCustomerCsvImport`, `createCustomerCsvExport` | Misma migración H4 (`CsvImportJob`, `CsvImportRow`, `CsvExportToken`) | `tests/unit/csv.test.ts`; `tests/integration/customer-csv.integration.test.ts` |
-| **BC-I18N-01** | `next-intl` en `next.config.ts`; `src/i18n/config.ts`, `request.ts`, `messages.ts`; catálogos `src/messages/es.json` y `en.json`; `src/lib/transactional-email-locale.ts` | `LocaleSelector` (`src/components/i18n/locale-selector.tsx`) en cuenta; páginas públicas/legales/panel/cuenta localizadas | Sin migración propia; `User.locale`/`Customer.locale` añadidos en H4 | `tests/unit/i18n.test.ts`, `transactional-email-i18n.test.ts`; `tests/integration/transactional-emails-i18n.integration.test.ts` |
+| **BC-I18N-01** | `next-intl` en `next.config.ts`; `src/i18n/config.ts`, `request.ts`, `messages.ts`, `translate-domain-error.ts`; catálogos `src/messages/es.json` y `en.json`; `src/lib/transactional-email-locale.ts` | `LocaleSelector` (`src/components/i18n/locale-selector.tsx`) en cuenta; páginas públicas/legales/panel/cuenta localizadas (incluidas seguridad, reclamación y fusión) | Sin migración propia; `User.locale`/`Customer.locale` añadidos en H4 | `tests/unit/i18n.test.ts`, `transactional-email-i18n.test.ts`; `tests/integration/transactional-emails-i18n.integration.test.ts` |
 
 ### Pendientes transversales explícitos
 
@@ -42,9 +43,16 @@ Referencias relacionadas:
   Requieren revisión jurídica profesional en la jurisdicción aplicable y aprobación
   de Daljomar antes de publicar/comercializar. Ver
   [glosario i18n §4](i18n-glossary.md) y la sección 8.
-- **Passkeys:** no soportadas en Better Auth `1.7.30` sin paquete adicional ni ADR
-  que lo respalde. La implementación H4 ofrece **TOTP + códigos de recuperación
-  cifrados**; no hay passkeys/WebAuthn.
+- **Passkeys/WebAuthn (implementadas; pendiente autenticador físico):** WebAuthn
+  vía `@better-auth/passkey` `1.7.32` (con `better-auth` actualizado de `1.7.30` a
+  `1.7.32`), `model Passkey @@map("passkey")`, migración
+  `20261226140000_h4_passkeys`, rpID/origen configurables
+  (`PASSKEY_RP_ID`/`PASSKEY_ORIGIN`), registro con sesión fresca en
+  `/dashboard/seguridad`, login passkey en panel y cliente, auditoría
+  `security.passkey_registered/removed/signed_in` y alertas. **Pendiente real:**
+  prueba con un autenticador físico real (E2E con virtual authenticator WebAuthn ya cubierto por `tests/e2e/passkey.spec.ts`);
+  opciones/challenge, `Verification`, invalidación, ownership y helpers sí están
+  cubiertos por tests unitarios/integración. Ver §4.1 y [ADR-002](adr/ADR-002-autorizacion-identidad-rbac-auditoria-privacidad.md).
 - **RPO/RTO/staging:** no hay medición real de RPO/RTO ni ensayo de restore con
   privacidad en staging; pendiente documentado en
   [operations-privacy-restore.md §1 y §5](operations-privacy-restore.md).
@@ -54,12 +62,15 @@ Referencias relacionadas:
 - **`publicBookingMode` legacy:** se mantiene compatibilidad retroactiva para filas
   y formularios previos sin el campo; no se ha hecho un backfill destructivo ni
   migración contract.
-- **Retención programada:** las políticas y ejecuciones (`dry_run`/`execute`)
-  existen, pero **no están enganchadas al scheduler automático**; se ejecutan desde
-  `/dashboard/privacidad` o dominio.
-- **Límites de cobertura i18n:** algunas pantallas H4 nuevas (por ejemplo
-  `/dashboard/seguridad` y `/cuenta/reclamar` / `/cuenta/confirmar-fusion`)
-  conservan literales ES; ver §8 y §9.
+- **Retención programada:** conectada al scheduler mediante
+  `runScheduledRetention` con `RETENTION_SCHEDULER_MODE`: `dry_run` por defecto
+  (no borra), `execute` solo si se configura exactamente, `off` desactiva; dedupe
+  por política+modo con ventana de 24 h UTC y auditoría `privacy.retention_run`;
+  la ejecución manual del panel/dominio sigue disponible.
+- **Límites de cobertura i18n:** ampliada con ES/EN en seguridad, reclamación,
+  fusión, passkeys y errores de dominio traducidos con
+  `translateDomainMessage`; queda pendiente revisar etiquetas de opciones custom en
+  perfil (`labelEs`) y la validación legal de textos.
 
 ---
 
@@ -93,6 +104,17 @@ Migraciones nuevas:
    `privacy.execute`, `privacy.retention`, `security.view`,
    `security.manage_sessions`, `notification.manage`) para `owner` y los
    correspondientes de recepción (`customer.import`, `customer.edit_custom_fields`).
+3. `prisma/migrations/20261226130000_h4_hashed_recovery_codes/migration.sql`
+   (addendum BC-AUTH-01): crea `RecoveryCode` (`codeHash` único no vacío,
+   `usedAt`, `createdAt`, FK a `User` con `ON DELETE CASCADE` e índice
+   `userId, usedAt`) para códigos de recuperación de un solo uso con hash
+   HMAC-SHA256. No usa cifrado reversible ni backup codes internos del plugin.
+4. `prisma/migrations/20261226140000_h4_passkeys/migration.sql`:
+   crea `passkey` (`id`, `name`, `publicKey`, `userId`, `credentialID`,
+   `counter` con CHECK `>= 0`, `deviceType`, `backedUp`, `transports`,
+   `createdAt`, `aaguid`, CHECK de campos no vacíos, FK a `User` con
+   `ON DELETE CASCADE`, índices por `userId` y `credentialID`) para
+   `model Passkey @@map("passkey")` de `@better-auth/passkey` 1.7.32.
 
 No hay semilla SQL de plantillas/reglas/consentimientos: los valores por defecto se
 crean de forma idempotente en código (`ensureDefaultTemplates`,
@@ -355,10 +377,23 @@ Dominio: `src/domain/privacy.ts`; helpers de token/export:
   privacy_request | csv_import_job`, `retentionDays` 1–3650, `action=delete`,
   `enabled`, `legalHoldAware`) y `RetentionRun` (`mode: dry_run | execute`,
   `cutoff`, `counts`, `report`, actor). `runRetentionPolicy` con
-  `privacy.retention`; dry-run solo cuenta sin borrar; execute borra y audita
-  `privacy.retention_run`. Las solicitudes con `legalHold=true` y las solicitudes no
-  terminales nunca se eliminan en `privacy_request`. **No está conectado al
-  scheduler**; se ejecuta desde panel (`/dashboard/privacidad`) o dominio.
+  `privacy.retention` (o actor sistema cuando se invoca desde scheduler/ops);
+  dry-run solo cuenta sin borrar; execute borra y audita `privacy.retention_run`.
+  Las solicitudes no terminales nunca se eliminan en `privacy_request`; con
+  `legalHoldAware=true` (default) también se excluyen las que tienen
+  `legalHold=true` (con `legalHoldAware=false` no se aplica ese filtro).
+- `runScheduledRetention` (dominio, invocado por `runScheduler` en cada tick):
+  resuelve `RETENTION_SCHEDULER_MODE` (`dry_run` por defecto; `execute` solo si la
+  variable es exactamente `execute`; `off` desactiva; valores desconocidos fallan
+  cerrado a `dry_run`), ejecuta políticas `enabled=true` (filtrables por id/scope/
+  nombre), evita repetir el mismo `policyId`+`mode` con ventana deslizante de 24 h
+  UTC (`skippedReason: "already_ran"`), registra `RetentionRun` y auditoría
+  `privacy.retention_run` sin PII con `mode`/`scope`/`counts`/`rowsProcessed` y
+  devuelve `{ mode, policiesChecked, runs, totalMatched, skippedReason? }`. El
+  scheduler expone `retentionMode`, `retentionRuns`, `retentionMatched`,
+  `retentionSkipped` y `retentionError?`; un fallo de retención se captura y
+  sanitiza sin PII sin romper recordatorios/outbox. La UI/manual sigue disponible
+  en `/dashboard/privacidad` y dominio.
 - `redactCustomerAuditEvents` (permiso `audit.redact`) localiza eventos del cliente
   y sus reservas, aplica `redactAuditEvent` (tombstones HMAC + `AuditRedaction` +
   evento `audit.redacted`) sobre `oldValues`/`newValues`/`reason` y devuelve IDs de
@@ -377,13 +412,21 @@ ES/EN y aprobación de Daljomar antes de publicar/comercializar.
 
 ## 4. BC-AUTH-01 — Autenticación administrativa y sesiones
 
-### 4.1 MFA con Better Auth 1.7.30
+### 4.1 MFA con Better Auth 1.7.32
 
-- `src/lib/auth.ts` usa `betterAuth` con `prismaAdapter` y plugin `twoFactor`
-  (`issuer: "Booking Core"`, `backupCodeOptions.storeBackupCodes: "encrypted"`).
-  Modelo `TwoFactor` (tabla `twoFactor`) y `User.twoFactorEnabled`; TOTP y códigos
-  de recuperación cifrados por el plugin. No se usa el plugin `admin`: `User.role`
-  sigue siendo la autoridad RBAC.
+- `src/lib/auth.ts` usa `betterAuth` `1.7.32` con `prismaAdapter` y plugins
+  `twoFactor` (`issuer: "Booking Core"`) y `passkey` (`@better-auth/passkey`
+  `1.7.32`). Modelo `TwoFactor` (tabla `twoFactor`) y `User.twoFactorEnabled`;
+  TOTP. No se usa el plugin `admin`: `User.role` sigue siendo la autoridad RBAC.
+  **Códigos de recuperación 1.0:** `src/lib/recovery-codes.ts` genera códigos de un
+  solo uso y los almacena únicamente como **hash HMAC-SHA256 en `RecoveryCode`**
+  (`codeHash` con prefijo `hmac-sha256:` y `userId`), nunca en claro ni con cifrado
+  reversible; se muestran una sola vez al activar MFA. `replaceRecoveryCodes`
+  sobrescribe los backup codes internos del plugin como lista vacía cifrada (`[]`)
+  para que no queden códigos utilizables. Migración
+  `20261226130000_h4_hashed_recovery_codes`. `verifyMfaTotpSetup`/`disableMfaTotp` y
+  el login consumen TOTP o código de recuperación (`consumeRecoveryCodeForUser` con
+  `usedAt` atómico).
 - Flujos auditados en `src/lib/auth-security.ts`:
   `startMfaTotpSetup`, `verifyMfaTotpSetup`, `disableMfaTotp` (requieren contraseña
   actual y, para desactivar, código TOTP/recuperación). Las mutaciones MFA directas
@@ -393,13 +436,12 @@ ES/EN y aprobación de Daljomar antes de publicar/comercializar.
   con cookie `two_factor` y sin sesión. Rate limits compartidos en PostgreSQL:
   `/two-factor/*` 5/60 s, verificación de login 15/60 s, `sign-in/email` 20/60 s.
 - **Política MFA del negocio:** `BusinessSettings.requireMfa`; `requiresMfaEnrollment`
-  exige MFA a usuarios del panel (excluye clientes). Las páginas del panel redirigen
-  a `/dashboard/seguridad?mfa=required` si el actor aún no se ha enrolado; las
-  acciones críticas usan `assertMfaEnrollmentReady` /
-  `assertPanelActionSecurity` / `assertSecurityPolicyChangeAllowed`.
-- **Passkeys (pendiente):** Better Auth `1.7.30` no incluye passkeys/WebAuthn sin
-  paquete adicional ni ADR; no hay implementación. El TODO original mencionaba
-  passkeys; queda explícitamente pendiente (no simularlo).
+  exige enrolamiento TOTP a usuarios del panel no-cliente (excluye clientes). Las
+  páginas del panel redirigen a `/dashboard/seguridad?mfa=required` si el actor aún
+  no se ha enrolado; las acciones críticas usan `assertMfaEnrollmentReady` /
+  `assertPanelActionSecurity` / `assertSecurityPolicyChangeAllowed`. La passkey es
+  un método de acceso adicional y **no sustituye** el TOTP exigido por `requireMfa`.
+- **Passkeys/WebAuthn:** implementadas; ver §4.4.
 
 ### 4.2 Step-up / reautenticación
 
@@ -445,9 +487,48 @@ ES/EN y aprobación de Daljomar antes de publicar/comercializar.
     usuario cliente.
 - Alertas de seguridad: `recordSecurityAlert` / `auditSecurityFailure` escriben
   `security.alert` sin secretos.
-- **Pendientes/observaciones:** `src/components/dashild/security-center.tsx` y
-  `/dashboard/seguridad` tienen literales ES (no localizados con `next-intl`); ver
-  §8.
+- **Pendientes/observaciones:** la pantalla `/dashboard/seguridad` y
+  `SecurityCenter` usan `next-intl` (ES/EN); pendientes reales: prueba con
+  autenticador físico real (virtual authenticator WebAuthn ya verificado E2E) y validación legal/DJ de
+  textos.
+
+### 4.4 Passkeys/WebAuthn
+
+- **Dependencia y configuración:** `better-auth` `1.7.32` y
+  `@better-auth/passkey` `1.7.32` (upgrade desde `1.7.30`). `src/lib/auth.ts`
+  registra `passkey({ rpID, rpName: "Booking Core", origin })`;
+  `PASSKEY_RP_ID` fija el rpID (default: hostname de `BETTER_AUTH_URL`) y
+  `PASSKEY_ORIGIN` los orígenes permitidos (URLs `http`/`https` separadas por coma;
+  si se omite, usa el origen de `BETTER_AUTH_URL`/trusted origins).
+  `src/lib/auth-client.ts` registra `passkeyClient()`.
+- **Esquema:** `model Passkey @@map("passkey")` y migración
+  `20261226140000_h4_passkeys` (`credentialID`, `publicKey`, `counter`, `deviceType`,
+  `backedUp`, `transports`, `aaguid`, `name`, FK a `User` con `ON DELETE CASCADE`,
+  índices por `userId`/`credentialID`, CHECK de no vacíos y `counter >= 0`).
+- **Registro y gestión:** `PasskeyManager` en `/dashboard/seguridad` añade con
+  `authClient.passkey.addPasskey({ name })` y lista/renombra/elimina vía Server
+  Actions auditadas (`renamePasskeyAction`, `deletePasskeyAction`). El registro
+  exige **sesión fresca** (middleware de Better Auth; la UI muestra aviso de
+  reautenticación si la sesión no es fresca). `src/lib/passkey-security.ts` aplica
+  ownership, valida nombres (1–100), expone `PasskeyDTO` minimizado (sin `publicKey`
+  ni `credentialID`) y helpers `hashPasskeyCredentialId` (SHA-256),
+  `listUserPasskeys`, `deleteUserPasskey`, `renameUserPasskey`.
+- **Login:** `PasskeyLoginButton` (`src/components/auth/passkey-login-button.tsx`)
+  en el login del panel y del área cliente; detecta soporte WebAuthn con
+  `src/lib/webauthn.ts` y usa `authClient.signIn.passkey()`.
+- **Auditoría y alertas:** el handler de auth audita
+  `security.passkey_registered` (verificación de registro correcta),
+  `security.passkey_removed` (borrado con ownership), `security.passkey_signed_in`
+  (login correcto) y `security.alert` en registro/eliminación/inicio/renombrado y
+  fallos de autenticación (`/passkey/verify-authentication` 4xx responde y audita
+  fallo). Solo se guarda el hash SHA-256 del `credentialID`, nunca la credencial ni
+  la clave pública en eventos; las respuestas de lista/auditoría no filtran claves.
+- **Límite verificado:** pruebas unitarias/integración cubren opciones/challenge,
+  `Verification` con expiración, registro inválido 400 sin crear passkey, login sin
+  reto 400 auditado, borrado HTTP con ownership, listado/renombrado, hash de
+  credencial y ausencia de claves en auditoría. **Pendiente:** prueba manual/E2E con
+  autenticador físico real (la ceremonia completa con virtual authenticator WebAuthn ya está verificada E2E en `tests/e2e/passkey.spec.ts`; 
+  registro y login) y prueba de attestation/revocación en navegador real.
 
 ---
 
@@ -740,8 +821,13 @@ Dominio: `src/domain/csv.ts` (parser/serializador) y
 - **Plantillas de notificación** ES/EN versionadas con idioma del destinatario
   independiente del admin (ver §5.3 y §5.5).
 - **Errores de dominio/validaciones:** catálogo `errors` (códigos de dominio en
-  `errors.codes.*`) y claves de validación en catálogos; los textos legales viven en
-  `public.legal.*`.
+  `errors.codes.*`, 200 claves ES/EN en `errors.domain.*`) y claves de validación en
+  catálogos; los textos legales viven en `public.legal.*`. `src/i18n/translate-domain-error.ts`
+  (`translateDomainMessage`) traduce en servidor/acciones el mensaje de dominio
+  resuelto en español al inglés cuando el locale es `en` (fallback al original si
+  no hay clave, sin exponer claves crudas); aplicado en acciones de seguridad,
+  privacidad, notificaciones, clientes-extensiones y componentes/cuenta. Tablas y
+  catálogos de UI de seguridad/passkeys, reclamación y fusión están en ES/EN.
 
 ### 7.3 Textos legales y glosario
 
@@ -751,16 +837,14 @@ Dominio: `src/domain/csv.ts` (parser/serializador) y
 - Textos legales ES/EN (`/privacidad`, `/terminos`, `/cookies`, `/aviso-legal`,
   `/creditos`) con aviso de plantilla; **pendiente de revisión jurídica profesional
   ES/EN y aprobación de Daljomar** antes de publicar/comercializar.
-- **Cobertura actual / límites:** la mayor parte de la web pública, reserva,
-  cuenta, legales, notificaciones, privacidad, CSV y gestión de extensiones usa
-  `next-intl`. Sin embargo, pantallas H4 nuevas todavía tienen literales ES sin
-  traducir: `src/components/dashild/security-center.tsx` y
-  `src/app/dashboard/seguridad/page.tsx` (panel Seguridad), y
-  `src/app/cuenta/reclamar/page.tsx` / `src/app/cuenta/confirmar-fusion/page.tsx` /
-  `src/components/account/claim-legacy-form.tsx` (reclamación/fusión). También
-  `src/app/cuenta/perfil/page.tsx` muestra etiquetas de opciones de campos
-  personalizados con `labelEs` aunque la UI esté en inglés. Queda pendiente
-  completar esos textos y sus claves antes de dar la i18n por cerrada al 100 %.
+- **Cobertura actual / límites:** la web pública, reserva, cuenta, legales,
+  notificaciones, privacidad, CSV, gestión de extensiones, panel/seguridad
+  (incluidas passkeys), reclamación y fusión usan `next-intl` con catálogos ES/EN
+  ampliados y errores de dominio traducidos (`errors.domain`). Límite remanente:
+  `src/app/cuenta/perfil/page.tsx` usa `labelEs` como fallback de etiquetas de
+  opciones de campos personalizados cuando no existe `label.en`, y los textos
+  legales siguen pendientes de revisión jurídica profesional ES/EN y aprobación de
+  Daljomar.
 
 ---
 
@@ -771,13 +855,15 @@ Dominio: `src/domain/csv.ts` (parser/serializador) y
 | Variable | Uso | Notas |
 | --- | --- | --- |
 | `DATABASE_URL`, `DIRECT_URL` | PostgreSQL y migraciones | Ya documentadas en `.env.example`. |
-| `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | Better Auth y firma/cifrado (HMAC de OTP/CSV staging, clave AES derivada) | Obligatorio en producción; sin él el staging CSV falla cerrado. |
+| `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | Better Auth y firma/cifrado (HMAC de OTP/CSV staging/recuperación, clave AES derivada) | Obligatorio en producción; sin él el staging CSV y los códigos de recuperación fallan cerrado. |
+| `PASSKEY_RP_ID`, `PASSKEY_ORIGIN` | rpID y orígenes permitidos de passkeys WebAuthn | `PASSKEY_RP_ID` default: hostname de `BETTER_AUTH_URL`; `PASSKEY_ORIGIN` URLs `http`/`https` separadas por coma; documentadas en `.env.example`. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Proveedor Resend prioritario | Resend requiere ambos. |
-| `SMTP_URL` o `SMTP_HOST` + `SMTP_PORT`/`SMTP_USER`/`SMTP_PASS`/`SMTP_SECURE`/`SMTP_FROM` | Proveedor SMTP con nodemailer | `SMTP_URL` (`smtp://`/`smtps://`) tiene prioridad; `SMTP_FROM` es fallback de `EMAIL_FROM`. **No listadas aún en `.env.example`.** |
+| `SMTP_URL` o `SMTP_HOST` + `SMTP_PORT`/`SMTP_USER`/`SMTP_PASS`/`SMTP_SECURE`/`SMTP_FROM` | Proveedor SMTP con nodemailer | `SMTP_URL` (`smtp://`/`smtps://`) tiene prioridad; `SMTP_FROM` es fallback de `EMAIL_FROM`; documentadas en `.env.example`. |
 | `EMAIL_OUTBOX` | Outbox local (dev/tests) | No envía correo real. |
 | `DEMO_MODE`, `DEMO_ADMIN_EMAIL`, `DEMO_ADMIN_PASSWORD` | Demo aislada; `DEMO_MODE=true` omite envíos | Solo base de demo. |
 | `SCHEDULER_MODE`, `SCHEDULER_SECRET` | `netlify` (default) / `external` / `none`; secreto obligatorio en `external` | Endpoint `POST /api/scheduler/notifications`; falla cerrado a `none` si el valor es inválido. |
-| `PRIVACY_EXPORT_TTL_MINUTES` | TTL opcional del enlace de exportación de privacidad | Default 15; máximo 120. No listada aún en `.env.example`. |
+| `RETENTION_SCHEDULER_MODE` | `dry_run` (default) / `execute` / `off` | `execute` solo con el valor exacto `execute`; desconocido falla cerrado a `dry_run` (no borra); `off` omite retención en el scheduler; dedupe 24 h UTC por política+modo. |
+| `PRIVACY_EXPORT_TTL_MINUTES` | TTL opcional del enlace de exportación de privacidad | Default 15; máximo 120; documentada en `.env.example`. |
 | `TRUST_PROXY`, `TRUST_PROXY_HOPS`, `TRUSTED_PROXY_IPS` | IP real/rate limit | Ya documentadas en `.env.example`. |
 
 ### 8.2 Scheduler
@@ -788,9 +874,11 @@ Dominio: `src/domain/csv.ts` (parser/serializador) y
   `Authorization: Bearer <secret>` o `X-Scheduler-Secret`. La ejecución es
   concurrente/segura gracias a `SKIP LOCKED`, leases y dedupe.
 - `runScheduler` realiza: recordatorios pendientes, proceso del outbox (límite
-  configurable, default 25), caducidad de inscripciones a sesiones grupales y
-  ofertas de lista de espera. **No** ejecuta retención de privacidad ni limpieza de
-  CSV (se invocan en acciones/panel).
+  configurable, default 25), caducidad de inscripciones a sesiones grupales,
+  ofertas de lista de espera y retención programada con `runScheduledRetention`
+  (según `RETENTION_SCHEDULER_MODE`, `dry_run` por defecto). Un error de retención
+  no aborta el resto del scheduler y se reporta sanitizado en
+  `retentionError`. La limpieza de CSV sigue en acciones/panel.
 
 ### 8.3 Ejemplos ficticios (sin PII real)
 
@@ -842,7 +930,9 @@ pnpm typecheck
 # Pruebas unitarias específicas H4
 pnpm exec tsx --test tests/unit/i18n.test.ts \
   tests/unit/csv.test.ts tests/unit/privacy.test.ts \
+  tests/unit/privacy-retention-scheduler.test.ts \
   tests/unit/notification-h4.test.ts tests/unit/auth-security.test.ts \
+  tests/unit/passkey-security.test.ts \
   tests/unit/customer-extensions.test.ts tests/unit/settings-public-booking.test.ts
 
 # Pruebas de integración H4 (usar base de pruebas con escritura autorizada)
@@ -851,10 +941,12 @@ pnpm exec tsx --test --test-concurrency=1 \
   tests/integration/customer-extensions-ui.integration.test.ts \
   tests/integration/privacy.integration.test.ts \
   tests/integration/privacy-ui.integration.test.ts \
+  tests/integration/privacy-retention-scheduler.integration.test.ts \
   tests/integration/notifications-h4.integration.test.ts \
   tests/integration/notifications-ui.integration.test.ts \
   tests/integration/customer-csv.integration.test.ts \
   tests/integration/auth-security.integration.test.ts \
+  tests/integration/passkey.integration.test.ts \
   tests/integration/transactional-emails-i18n.integration.test.ts
 
 # Restore con privacidad (dry-run; nunca contra producción sin autorización)
@@ -879,10 +971,16 @@ Verificación funcional sugerida cuando el entorno esté levantado:
    repetir; verificar que el JSON no contiene notas internas ni PII ajena; ejecutar
    retención en dry-run y ejecución; ejecutar restore en copia temporal con el
    runbook.
-3. **Auth:** activar TOTP y códigos de recuperación; verificar reto 2FA en login;
-   forzar step-up tras expirar `stepUpMinutes`; comprobar límite de sesiones
-   concurrentes y `sessionMaxAgeDays`; cambiar contraseña/rol y verificar revocación
-   de sesiones; confirmar que endpoints MFA directos por HTTP devuelven 403.
+3. **Auth:** activar TOTP y códigos de recuperación (verificar un solo uso y que en
+   BD solo hay hash HMAC-SHA256 en `RecoveryCode`, sin backup codes utilizables en
+   el plugin); verificar reto 2FA en login; forzar step-up tras expirar
+   `stepUpMinutes` (contraseña + TOTP o código de recuperación con MFA activa);
+   comprobar límite de sesiones concurrentes y `sessionMaxAgeDays`; cambiar
+   contraseña/rol y verificar revocación de sesiones; confirmar que endpoints MFA
+   directos por HTTP devuelven 403; con autenticador virtual/físico, registrar una
+   passkey desde `/dashboard/seguridad` con sesión fresca, renombrarla/eliminarla y
+   probar login passkey en panel y cliente verificando auditoría
+   `security.passkey_*` y alertas sin credenciales en claro.
 4. **Notificaciones:** guardar/versionar/restaurar/previsualizar plantilla ES/EN;
    configurar reglas 1440/30 y servicio; forzar outbox en `EMAIL_OUTBOX` y revisar
    estados `sent`/`superseded`/`dead_letter`; revisar centro de notificaciones en
@@ -898,22 +996,28 @@ Verificación funcional sugerida cuando el entorno esté levantado:
 
 ## 9. Discrepancias y riesgos abiertos detectados
 
-- **`.env.example` incompleto:** no incluye `SMTP_URL`, `SMTP_HOST`, `SMTP_PORT`,
-  `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE`, `SMTP_FROM` ni
-  `PRIVACY_EXPORT_TTL_MINUTES`, aunque el código los lee. Documentado aquí; no se
-  modificó `.env.example` por el alcance de esta tarea.
-- **Passkeys:** el TODO original menciona passkeys; Better Auth `1.7.30` no las
-  soporta sin paquete/ADR. Solo TOTP + códigos de recuperación.
+- **`.env.example` actualizado:** ya incluye `SMTP_URL`, `SMTP_HOST`, `SMTP_PORT`,
+  `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE`, `SMTP_FROM`,
+  `PRIVACY_EXPORT_TTL_MINUTES`, `PASSKEY_RP_ID`, `PASSKEY_ORIGIN` y
+  `RETENTION_SCHEDULER_MODE`. Mantenerlo sincronizado al añadir variables.
+- **Passkeys/WebAuthn:** implementadas con `@better-auth/passkey` `1.7.32`
+  (`better-auth` `1.7.32`, migración `20261226140000_h4_passkeys`, `passkey`),
+  registro con sesión fresca, login panel/cliente y auditoría
+  `security.passkey_registered/removed/signed_in` + alertas. Pendiente real: prueba
+  con autenticador físico real (E2E virtual authenticator ya verificado; opciones,
+  challenge, `Verification`, invalidación y helpers tienen cobertura
+  unitaria/integración).
 - **Verificación de contactos:** canal SMS sin proveedor; no hay envío automático
   de código/token desde el dominio (el panel muestra el código/token una vez).
 - **Terceros:** no hay formulario público de beneficiario en `/reservar`; solo
   adjuntar/verificar sobre reserva existente desde panel.
-- **Retención:** políticas y ejecución existen, pero no están programadas en el
-  scheduler; ejecución manual/panel.
+- **Retención:** conectada al scheduler con `RETENTION_SCHEDULER_MODE` (`dry_run`
+  por defecto, `execute` explícito, `off`) y dedupe 24 h; la ejecución manual/panel
+  sigue disponible. Pruebas `privacy-retention-scheduler` unitarias/integración.
 - **Legal/i18n:** textos legales ES/EN pendientes de revisión jurídica y aprobación
-  DJ; pantallas `/dashboard/seguridad`, `/cuenta/reclamar`,
-  `/cuenta/confirmar-fusion` y componentes asociados conservan literales ES;
-  etiquetas de opciones custom en perfil usan `labelEs`.
+  DJ; i18n ampliada ES/EN (incluidas seguridad/passkeys, reclamación/fusión y
+  errores de dominio con `translateDomainMessage`); queda `labelEs` como fallback de
+  etiquetas de opciones de campos custom en perfil.
 - **SMTP:** implementado, sin prueba real contra proveedor externo.
 - **RPO/RTO/staging:** pendientes de ensayo cronometrado; restore de redacciones de
   auditoría (`AuditRedaction`) es manual según el runbook.
@@ -932,14 +1036,20 @@ rutas y archivos citados en este documento, incluidas:
 
 - `docs/adr/README.md`, `docs/security.md`, `docs/i18n-glossary.md`,
   `docs/operations-privacy-restore.md`, `docs/operations.md`, `docs/architecture.md`.
-- Migraciones `20261226110000_h4_clients_privacy_auth_notifications` y
-  `20261226120000_h4_builtin_role_permissions`.
-- Módulos de dominio H4 listados en §0 y rutas `/dashboard/seguridad`,
+- Migraciones `20261226110000_h4_clients_privacy_auth_notifications`,
+  `20261226120000_h4_builtin_role_permissions`,
+  `20261226130000_h4_hashed_recovery_codes` y `20261226140000_h4_passkeys`.
+- Módulos de dominio H4 listados en §0 (`passkey-security.ts`, `webauthn.ts`,
+  `recovery-codes.ts`, `translate-domain-error.ts`, componentes `passkey-manager.tsx`
+  y `passkey-login-button.tsx`) y rutas `/dashboard/seguridad`,
   `/dashboard/privacidad`, `/dashboard/notificaciones`,
   `/dashboard/clientes-extensiones`, `/cuenta/privacidad`,
   `/cuenta/notificaciones`, `/cuenta/reclamar`, `/cuenta/confirmar-fusion`,
   `/api/privacy-export/[token]`, `/api/csv-export/[token]` y
   `/api/scheduler/notifications`.
-- Tests unitarios/integración citados en §0 y §8.4.
+- Tests unitarios/integración citados en §0 y §8.4 (incluidos
+  `passkey-security.test.ts`, `passkey.integration.test.ts`,
+  `privacy-retention-scheduler.test.ts` y
+  `privacy-retention-scheduler.integration.test.ts`).
 
 Las discrepancias encontradas se listan en §9.

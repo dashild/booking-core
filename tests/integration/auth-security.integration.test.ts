@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import test from "node:test";
 
-import { hashPassword } from "better-auth/crypto";
+import { hashPassword, symmetricDecrypt } from "better-auth/crypto";
 
 import {
   applySessionCreationPolicy,
@@ -10,7 +10,6 @@ import {
   listOwnSessions,
   listUserSessionsAsAdmin,
   markStepUp,
-  recordMfaStatusAudit,
   revokeAllOwnSessions,
   revokeOtherOwnSessions,
   revokeOwnSession,
@@ -48,6 +47,12 @@ import {
   clearLoginFailures,
   recordLoginFailure,
 } from "../../src/lib/login-rate-limit";
+import {
+  currentTotpForUser,
+  hashRecoveryCode,
+  normalizeRecoveryCode,
+  replaceRecoveryCodes,
+} from "../../src/lib/recovery-codes";
 import { prisma } from "../../src/lib/prisma";
 import { rateLimitKey } from "../../src/lib/rate-limit-store";
 import { GET as authGet, POST as authPost } from "../../src/app/api/auth/[...all]/route";
@@ -662,16 +667,20 @@ test("auth-security: MFA TOTP (enable/verify/disable), backup codes cifrados y s
     await assertStepUpFromHeaders(headers);
 
     const auth = getAuth();
-    const enabled = await auth.api.enableTwoFactor({
+    const started = await startMfaTotpSetup({
       headers,
-      body: { password: PASSWORD, method: "totp" },
+      password: PASSWORD,
     });
-    assert.equal(enabled.method, "totp");
-    if (enabled.method !== "totp") return;
-    assert.match(enabled.totpURI, /^otpauth:\/\/totp\//);
-    assert.match(enabled.totpURI, /issuer=Booking\+Core/);
-    assert.ok(enabled.backupCodes.length >= 8);
-    const totpUrl = new URL(enabled.totpURI);
+    assert.equal(started.ok, true);
+    if (!started.ok) return;
+    assert.match(started.totpURI, /^otpauth:\/\/totp\//);
+    assert.match(started.totpURI, /issuer=Booking\+Core/);
+    assert.equal(started.backupCodes.length, 10);
+    for (const code of started.backupCodes) {
+      assert.match(code, /^[A-Z2-9]{5}-[A-Z2-9]{5}$/);
+      assert.equal(normalizeRecoveryCode(code).length, 10);
+    }
+    const totpUrl = new URL(started.totpURI);
     const secretParam = totpUrl.searchParams.get("secret");
     assert.ok(secretParam);
 
@@ -679,9 +688,30 @@ test("auth-security: MFA TOTP (enable/verify/disable), backup codes cifrados y s
       where: { userId: user.id },
     });
     assert.equal(stored.verified, false);
-    assert.ok(enabled.backupCodes.every((code) => !stored.backupCodes.includes(code)));
-    assert.notEqual(stored.backupCodes, enabled.backupCodes.join(","));
+    const decryptedPluginCodes = await symmetricDecrypt({
+      key: process.env.BETTER_AUTH_SECRET ?? "better-auth-secret-12345678901234567890",
+      data: stored.backupCodes,
+    });
+    assert.equal(decryptedPluginCodes, "[]");
     assert.equal(stored.secret.includes(secretParam!), false);
+    const recoveryRows = await prisma.recoveryCode.findMany({
+      where: { userId: user.id },
+      select: { id: true, codeHash: true, usedAt: true },
+    });
+    assert.equal(recoveryRows.length, 10);
+    assert.equal(new Set(recoveryRows.map((row) => row.codeHash)).size, 10);
+    const currentTotp = await currentTotpForUser(user.id);
+    assert.equal(currentTotp.totp, totpFromUriSecret(secretParam!));
+    const recoverySerialized = JSON.stringify(recoveryRows);
+    for (const row of recoveryRows) {
+      assert.match(row.codeHash, /^hmac-sha256:[a-f0-9]{64}$/);
+      assert.equal(row.usedAt, null);
+    }
+    for (const code of started.backupCodes) {
+      const normalized = normalizeRecoveryCode(code);
+      assert.equal(recoverySerialized.includes(code), false);
+      assert.equal(recoverySerialized.includes(normalized), false);
+    }
     const beforeVerify = await prisma.user.findUniqueOrThrow({
       where: { id: user.id },
       select: { twoFactorEnabled: true },
@@ -689,10 +719,11 @@ test("auth-security: MFA TOTP (enable/verify/disable), backup codes cifrados y s
     assert.equal(beforeVerify.twoFactorEnabled, false);
 
     const setupCode = totpFromUriSecret(secretParam!);
-    await auth.api.verifyTOTP({
+    const setupVerify = await verifyMfaTotpSetup({
       headers,
-      body: { code: setupCode },
+      code: setupCode,
     });
+    assert.equal(setupVerify.ok, true);
     const afterVerify = await prisma.user.findUniqueOrThrow({
       where: { id: user.id },
       select: { twoFactorEnabled: true },
@@ -790,15 +821,20 @@ test("auth-security: MFA TOTP (enable/verify/disable), backup codes cifrados y s
     const backupStepUp = await verifyStepUpPassword(
       PASSWORD,
       newSessionHeaders,
-      enabled.backupCodes[0],
+      started.backupCodes[0],
     );
     assert.equal(backupStepUp.ok, true);
-
-    const disabled = await auth.api.disableTwoFactor({
-      headers: newSessionHeaders,
-      body: { password: PASSWORD },
+    const consumedRow = await prisma.recoveryCode.findUniqueOrThrow({
+      where: { codeHash: hashRecoveryCode(started.backupCodes[0]) },
     });
-    assert.equal(disabled.status, true);
+    assert.ok(consumedRow.usedAt);
+
+    const disabled = await disableMfaTotp({
+      headers: newSessionHeaders,
+      password: PASSWORD,
+      code: totpFromUriSecret(secretParam!),
+    });
+    assert.equal(disabled.ok, true);
     const afterDisable = await prisma.user.findUniqueOrThrow({
       where: { id: user.id },
       select: { twoFactorEnabled: true },
@@ -808,17 +844,11 @@ test("auth-security: MFA TOTP (enable/verify/disable), backup codes cifrados y s
       await prisma.twoFactor.count({ where: { userId: user.id } }),
       0,
     );
+    assert.equal(
+      await prisma.recoveryCode.count({ where: { userId: user.id } }),
+      0,
+    );
 
-    await recordMfaStatusAudit({
-      userId: user.id,
-      actorUserId: user.id,
-      enabled: true,
-    });
-    await recordMfaStatusAudit({
-      userId: user.id,
-      actorUserId: user.id,
-      enabled: false,
-    });
     assert.equal(
       await prisma.auditEvent.count({
         where: {
@@ -1385,6 +1415,19 @@ test("auth-security: endpoints MFA directos por HTTP se bloquean y auditan", asy
     }),
   );
   assert.equal(blockedVerify.status, 403);
+
+  const blockedRecoveryVerify = await authPost(
+    new Request(`${base}/api/auth/two-factor/verify-backup-code`, {
+      method: "POST",
+      headers: {
+        cookie: signIn.cookie,
+        "content-type": "application/json",
+        origin: base,
+      },
+      body: JSON.stringify({ code: "AAAAA-BBBBB" }),
+    }),
+  );
+  assert.equal(blockedRecoveryVerify.status, 403);
 });
 
 test("auth-security: backoff compartido de login por cuenta+IP", async () => {
@@ -1435,4 +1478,234 @@ test("auth-security: ruta HTTP de login aplica backoff compartido tras fallos", 
   assert.equal(blocked.status, 429);
   assert.ok(Number(blocked.headers.get("retry-after") ?? 0) > 0);
   await clearLoginFailures(user.email, "local");
+});
+
+test("auth-security: login 2FA con código de recuperación por HTTP es de un solo uso y audita fallos", async () => {
+  const user = await createUser("owner", { password: PASSWORD });
+  const initial = await signInThroughHandler(user.email, PASSWORD);
+  const initialHeaders = new Headers({ cookie: initial.cookie });
+  const started = await startMfaTotpSetup({
+    headers: initialHeaders,
+    password: PASSWORD,
+  });
+  assert.equal(started.ok, true);
+  if (!started.ok) return;
+  const secret = new URL(started.totpURI).searchParams.get("secret");
+  assert.ok(secret);
+  const verifySetup = await verifyMfaTotpSetup({
+    headers: initialHeaders,
+    code: totpFromUriSecret(secret),
+  });
+  assert.equal(verifySetup.ok, true);
+
+  const base = authBaseUrl();
+  const recoveryCode = started.backupCodes[0];
+  const signInResponse = await authPost(
+    new Request(`${base}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ email: user.email, password: PASSWORD }),
+    }),
+  );
+  assert.equal(signInResponse.status, 200);
+  const signInBody = (await signInResponse.json()) as { twoFactorRedirect?: boolean };
+  assert.equal(signInBody.twoFactorRedirect, true);
+  const challengeCookie = cookieFromResponse(signInResponse);
+  assert.ok(challengeCookie);
+
+  const recoveryResponse = await authPost(
+    new Request(`${base}/api/auth/two-factor/verify-backup-code`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: challengeCookie,
+      },
+      body: JSON.stringify({ code: recoveryCode }),
+    }),
+  );
+  assert.equal(recoveryResponse.status, 200);
+  const sessionCookie = cookieFromResponse(recoveryResponse);
+  assert.ok(sessionCookie);
+  const session = await getAuth().api.getSession({
+    headers: new Headers({ cookie: sessionCookie }),
+  });
+  assert.ok(session?.session?.id);
+  assert.equal(
+    await prisma.recoveryCode.count({
+      where: {
+        userId: user.id,
+        codeHash: hashRecoveryCode(recoveryCode),
+        usedAt: { not: null },
+      },
+    }),
+    1,
+  );
+
+  // Segundo uso del mismo código: nuevo reto y fallo auditado sin el código.
+  const reuseSignIn = await authPost(
+    new Request(`${base}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ email: user.email, password: PASSWORD }),
+    }),
+  );
+  assert.equal(reuseSignIn.status, 200);
+  const reuseChallenge = cookieFromResponse(reuseSignIn);
+  const reused = await authPost(
+    new Request(`${base}/api/auth/two-factor/verify-backup-code`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: reuseChallenge,
+      },
+      body: JSON.stringify({ code: recoveryCode }),
+    }),
+  );
+  assert.equal(reused.status, 400);
+  const reusedBody = (await reused.json()) as { code?: string };
+  assert.equal(reusedBody.code, "INVALID_BACKUP_CODE");
+
+  const invalidSignIn = await authPost(
+    new Request(`${base}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ email: user.email, password: PASSWORD }),
+    }),
+  );
+  assert.equal(invalidSignIn.status, 200);
+  const invalidChallenge = cookieFromResponse(invalidSignIn);
+  const invalidCode = "AAAAA-BBBBB";
+  const invalid = await authPost(
+    new Request(`${base}/api/auth/two-factor/verify-backup-code`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: invalidChallenge,
+      },
+      body: JSON.stringify({ code: invalidCode }),
+    }),
+  );
+  assert.equal(invalid.status, 400);
+  const recoveryFailAlert = await prisma.auditEvent.findFirstOrThrow({
+    where: {
+      eventType: AUDIT_EVENT_TYPES.securityAlert,
+      entityId: "/two-factor/verify-backup-code",
+      reason: { contains: "Fallo de verificación 2FA" },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  assert.equal(
+    (recoveryFailAlert.newValues as Record<string, unknown>).method,
+    "backup_code",
+  );
+  assert.equal(JSON.stringify(recoveryFailAlert).includes(recoveryCode), false);
+  assert.equal(JSON.stringify(recoveryFailAlert).includes(invalidCode), false);
+});
+
+test("auth-security: recovery codes step-up/disable un solo uso y aislados por usuario", async () => {
+  const user = await createUser("owner", { password: PASSWORD });
+  stepUpRateLimitUserIds.push(user.id);
+  const initial = await signInThroughHandler(user.email, PASSWORD);
+  const initialHeaders = new Headers({ cookie: initial.cookie });
+  const started = await startMfaTotpSetup({
+    headers: initialHeaders,
+    password: PASSWORD,
+  });
+  assert.equal(started.ok, true);
+  if (!started.ok) return;
+  const secret = new URL(started.totpURI).searchParams.get("secret");
+  assert.ok(secret);
+  const verifySetup = await verifyMfaTotpSetup({
+    headers: initialHeaders,
+    code: totpFromUriSecret(secret),
+  });
+  assert.equal(verifySetup.ok, true);
+
+  const challenge = await signInThroughHandler(user.email, PASSWORD);
+  assert.equal(challenge.body.twoFactorRedirect, true);
+  const completed = await verifyTotpThroughHandler(
+    challenge.cookie,
+    totpFromUriSecret(secret),
+  );
+  assert.equal(completed.status, 200);
+  const headers = new Headers({ cookie: completed.cookie });
+  const session = await getAuth().api.getSession({ headers });
+  assert.ok(session?.session?.id);
+  await prisma.session.update({
+    where: { id: session.session.id },
+    data: { lastActiveAt: new Date(Date.now() - 3_600_000) },
+  });
+
+  const other = await createUser("staff");
+  const otherCodes = await replaceRecoveryCodes(other.id, 3);
+  const otherCodeTry = await verifyStepUpPassword(
+    PASSWORD,
+    headers,
+    otherCodes[0],
+  );
+  assert.equal(otherCodeTry.ok, false);
+  if (!otherCodeTry.ok) {
+    assert.equal(otherCodeTry.code, "invalid_second_factor");
+  }
+  const otherCodeRow = await prisma.recoveryCode.findUniqueOrThrow({
+    where: { codeHash: hashRecoveryCode(otherCodes[0]) },
+  });
+  assert.equal(otherCodeRow.userId, other.id);
+  assert.equal(otherCodeRow.usedAt, null);
+
+  const firstUse = await verifyStepUpPassword(
+    PASSWORD,
+    headers,
+    started.backupCodes[0],
+  );
+  assert.equal(firstUse.ok, true);
+  const reused = await verifyStepUpPassword(
+    PASSWORD,
+    headers,
+    started.backupCodes[0],
+  );
+  assert.equal(reused.ok, false);
+  if (!reused.ok) assert.equal(reused.code, "invalid_second_factor");
+
+  await prisma.session.update({
+    where: { id: session.session.id },
+    data: { lastActiveAt: new Date(Date.now() - 3_600_000) },
+  });
+  const wrongPassword = await disableMfaTotp({
+    headers,
+    password: "Contraseña-Incorrecta-2026!",
+    code: started.backupCodes[1],
+  });
+  assert.equal(wrongPassword.ok, false);
+  assert.equal(
+    (
+      await prisma.recoveryCode.findUniqueOrThrow({
+        where: { codeHash: hashRecoveryCode(started.backupCodes[1]) },
+      })
+    ).usedAt,
+    null,
+  );
+
+  const disabled = await disableMfaTotp({
+    headers,
+    password: PASSWORD,
+    code: started.backupCodes[1],
+  });
+  assert.equal(disabled.ok, true);
+  assert.equal(
+    await prisma.recoveryCode.count({ where: { userId: user.id } }),
+    0,
+  );
+  assert.equal(
+    await prisma.recoveryCode.count({ where: { userId: other.id } }),
+    3,
+  );
+  const afterDisable = await prisma.user.findUniqueOrThrow({
+    where: { id: user.id },
+    select: { twoFactorEnabled: true },
+  });
+  assert.equal(afterDisable.twoFactorEnabled, false);
 });

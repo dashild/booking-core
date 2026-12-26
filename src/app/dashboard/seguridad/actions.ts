@@ -1,6 +1,6 @@
 "use server";
 
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -32,8 +32,14 @@ import {
   verifyMfaTotpSetup,
   verifyStepUpPassword,
 } from "../../../lib/auth-security";
+import {
+  PasskeySecurityError,
+  deleteUserPasskey,
+  renameUserPasskey,
+} from "../../../lib/passkey-security";
 import { prisma } from "../../../lib/prisma";
 import { isRateLimitedForIdentifier } from "../../../lib/rate-limit";
+import { translateDomainMessage } from "../../../i18n/translate-domain-error";
 import type { SecurityActionState } from "../../../lib/security-action-types";
 import { getCurrentUser } from "../../../lib/session";
 
@@ -74,7 +80,7 @@ async function localizeSecurityResultMessage(message: string): Promise<string> {
     "Verificación en dos pasos desactivada.": t("notices.mfaDisabled"),
     "No se pudo desactivar. Revisa tu contraseña.": t("mfa.disableError"),
   };
-  return map[message] ?? message;
+  return map[message] ?? translateDomainMessage(await getLocale(), message);
 }
 
 async function isActionRateLimited(
@@ -420,6 +426,79 @@ const securityPolicySchema = z.object({
   sessionMaxAgeDays: z.coerce.number().int().min(1).max(365),
 });
 
+const passkeyIdSchema = z.string().trim().min(1).max(100);
+
+export async function renamePasskeyAction(
+  _previous: SecurityActionState,
+  formData: FormData,
+): Promise<SecurityActionState> {
+  const t = await getTranslations("security.passkeys");
+  const user = await requirePanelUser();
+  const id = passkeyIdSchema.safeParse(formData.get("passkeyId"));
+  if (!id.success) {
+    return { status: "error", message: t("renameError") };
+  }
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) {
+    return { status: "error", message: t("nameRequired") };
+  }
+  if (name.length > 100) {
+    return { status: "error", message: t("nameTooLong") };
+  }
+  try {
+    const result = await renameUserPasskey({
+      userId: user.id,
+      passkeyId: id.data,
+      name,
+      actorUserId: user.id,
+      channel: "security",
+    });
+    if (!result.updated) {
+      return { status: "error", message: t("renameError") };
+    }
+  } catch (error) {
+    if (error instanceof PasskeySecurityError) {
+      if (error.message.includes("demasiado largo")) {
+        return { status: "error", message: t("nameTooLong") };
+      }
+      if (error.message.includes("nombre")) {
+        return { status: "error", message: t("nameRequired") };
+      }
+    }
+    return { status: "error", message: t("renameError") };
+  }
+  revalidatePath(SECURITY_PATH);
+  return { status: "success", message: t("renamed") };
+}
+
+export async function deletePasskeyAction(
+  _previous: SecurityActionState,
+  formData: FormData,
+): Promise<SecurityActionState> {
+  const t = await getTranslations("security.passkeys");
+  const user = await requirePanelUser();
+  const id = passkeyIdSchema.safeParse(formData.get("passkeyId"));
+  if (!id.success) {
+    return { status: "error", message: t("deleteError") };
+  }
+  try {
+    const result = await deleteUserPasskey({
+      userId: user.id,
+      passkeyId: id.data,
+      actorUserId: user.id,
+      reason: "Clave de acceso eliminada",
+      channel: "security",
+    });
+    if (!result.removed) {
+      return { status: "error", message: t("deleteError") };
+    }
+  } catch {
+    return { status: "error", message: t("deleteError") };
+  }
+  revalidatePath(SECURITY_PATH);
+  return { status: "success", message: t("deleted") };
+}
+
 export async function updateSecurityPolicyAction(
   _previous: SecurityActionState,
   formData: FormData,
@@ -438,7 +517,10 @@ export async function updateSecurityPolicyAction(
       error instanceof StepUpRequiredError ||
       error instanceof MfaEnrollmentRequiredError
     ) {
-      return { status: "error", message: error.message };
+      return {
+        status: "error",
+        message: translateDomainMessage(await getLocale(), error.message),
+      };
     }
     return { status: "error", message: t("stepUpVerifyFailed") };
   }

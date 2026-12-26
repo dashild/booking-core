@@ -1,16 +1,20 @@
 "use client";
 
+import { useLocale, useTranslations } from "next-intl";
 import { useRef, useState, useTransition } from "react";
 import { LoaderCircle, Trash2, Upload } from "lucide-react";
 
 import type { FieldRendererProps } from "@dashild/admin";
 
 import { uploadMediaAsset } from "../../dashild/actions/media";
+import { translateDomainMessage } from "../../i18n/translate-domain-error";
 
 const inputClass =
   "min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function ImageField({ value, onChange, onBlur, id, name }: FieldRendererProps) {
+  const t = useTranslations("panel.media");
+  const locale = useLocale();
   const current = typeof value === "string" ? value : "";
   const fileInput = useRef<HTMLInputElement>(null);
   const [pending, startTransition] = useTransition();
@@ -25,12 +29,12 @@ export function ImageField({ value, onChange, onBlur, id, name }: FieldRendererP
       try {
         const result = await uploadMediaAsset(formData);
         if (!result.ok) {
-          setError(result.message);
+          setError(translateDomainMessage(locale, result.message));
           return;
         }
         onChange(result.url);
       } catch {
-        setError("No se pudo subir la imagen. Inténtalo de nuevo.");
+        setError(t("uploadError"));
       } finally {
         if (fileInput.current) fileInput.current.value = "";
       }
@@ -44,7 +48,7 @@ export function ImageField({ value, onChange, onBlur, id, name }: FieldRendererP
         <div className="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-muted">
           {current ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={current} alt="Vista previa" className="size-full object-cover" />
+            <img src={current} alt={t("previewAlt")} className="size-full object-cover" />
           ) : (
             <Upload className="size-6 text-muted-foreground" aria-hidden="true" />
           )}
@@ -70,7 +74,7 @@ export function ImageField({ value, onChange, onBlur, id, name }: FieldRendererP
               ) : (
                 <Upload className="size-4" aria-hidden="true" />
               )}
-              {pending ? "Subiendo…" : "Subir archivo"}
+              {pending ? t("uploading") : t("uploadFile")}
             </label>
             {current ? (
               <button
@@ -83,34 +87,34 @@ export function ImageField({ value, onChange, onBlur, id, name }: FieldRendererP
                 className="inline-flex min-h-11 items-center gap-2 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
               >
                 <Trash2 className="size-4" aria-hidden="true" />
-                Quitar
+                {t("remove")}
               </button>
             ) : null}
           </div>
           <p className="text-xs text-muted-foreground">
-            JPG, PNG, WebP o GIF · máximo 2 MB. También puedes pegar una URL pública.
+            {t("help")}
           </p>
         </div>
       </div>
       <label className="flex flex-col gap-1.5 text-sm font-medium">
-        <span>O usa una URL de imagen</span>
+        <span>{t("urlLabel")}</span>
         <input
           type="url"
           inputMode="url"
           value={current.startsWith("/media/") ? "" : current}
-          placeholder="https://ejemplo.com/foto.jpg"
+          placeholder={t("urlPlaceholder")}
           onChange={(event) => {
             setError(null);
             onChange(event.target.value);
           }}
           onBlur={onBlur}
           className={inputClass}
-          aria-label="URL de la imagen"
+          aria-label={t("urlAria")}
         />
       </label>
       {current.startsWith("/media/") ? (
         <p className="text-xs text-muted-foreground">
-          Imagen subida a la biblioteca del negocio.
+          {t("uploadedNotice")}
         </p>
       ) : null}
       {error ? (

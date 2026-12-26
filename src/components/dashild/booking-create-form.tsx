@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 
@@ -63,6 +64,7 @@ export function BookingCreateForm({
     staffPlural: string;
   };
 }) {
+  const t = useTranslations("panel.bookingCreate");
   const [customers, setCustomers] = useState(() => sortCustomers(initialCustomers));
   const [customerId, setCustomerId] = useState("");
   const [createdNotice, setCreatedNotice] = useState<string | null>(null);
@@ -74,8 +76,10 @@ export function BookingCreateForm({
   if (services.length === 0 || staff.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        Necesitas al menos un {labels.service.toLowerCase()} activo y un
-        miembro de {labels.staffPlural.toLowerCase()} activo.
+        {t("missingConfig", {
+          service: labels.service.toLowerCase(),
+          staff: labels.staffPlural.toLowerCase(),
+        })}
       </p>
     );
   }
@@ -115,11 +119,13 @@ export function BookingCreateForm({
       );
       setCustomerId(result.customer.id);
       setCreatedNotice(
-        `Cliente «${result.customer.firstName} ${result.customer.lastName}» creado y seleccionado.`,
+        t("createdNotice", {
+          name: `${result.customer.firstName} ${result.customer.lastName}`,
+        }),
       );
       closeModal();
     } catch {
-      setModalError("No se pudo crear el cliente. Inténtalo de nuevo.");
+      setModalError(t("createError"));
     } finally {
       setModalPending(false);
     }
@@ -141,7 +147,7 @@ export function BookingCreateForm({
               onChange={(event) => setCustomerId(event.target.value)}
               className={inputClass}
             >
-              <option value="">Selecciona</option>
+              <option value="">{t("select")}</option>
               {customers.map((customer) => (
                 <option key={customer.id} value={customer.id}>
                   {fullName(customer)}
@@ -151,8 +157,8 @@ export function BookingCreateForm({
             <button
               type="button"
               onClick={openModal}
-              aria-label={`Crear ${labels.customer.toLowerCase()}`}
-              title={`Crear ${labels.customer.toLowerCase()}`}
+              aria-label={t("createCustomerAria", { customer: labels.customer.toLowerCase() })}
+              title={t("createCustomerAria", { customer: labels.customer.toLowerCase() })}
               className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-input bg-background text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Plus className="size-5" aria-hidden="true" />
@@ -168,7 +174,7 @@ export function BookingCreateForm({
         <label className={labelClass}>
           <span>{labels.service}</span>
           <select name="serviceId" required className={inputClass}>
-            <option value="">Selecciona</option>
+            <option value="">{t("select")}</option>
             {services.map((service) => (
               <option key={service.id} value={service.id}>
                 {service.name} ({service.durationMinutes} min)
@@ -185,7 +191,7 @@ export function BookingCreateForm({
             defaultValue={selectedStaffId}
             className={inputClass}
           >
-            <option value="">Selecciona</option>
+            <option value="">{t("select")}</option>
             {staff.map((member) => (
               <option key={member.id} value={member.id}>
                 {member.firstName} {member.lastName}
@@ -195,17 +201,17 @@ export function BookingCreateForm({
         </label>
 
         <label className={labelClass}>
-          <span>Origen</span>
+          <span>{t("origin")}</span>
           <select name="source" defaultValue="manual" className={inputClass}>
-            <option value="manual">Dashboard</option>
-            <option value="phone">Teléfono</option>
-            <option value="whatsapp">WhatsApp</option>
-            <option value="walk_in">Cliente presencial</option>
+            <option value="manual">{t("sources.manual")}</option>
+            <option value="phone">{t("sources.phone")}</option>
+            <option value="whatsapp">{t("sources.whatsapp")}</option>
+            <option value="walk_in">{t("sources.walk_in")}</option>
           </select>
         </label>
 
         <label className={labelClass}>
-          <span>Fecha</span>
+          <span>{t("date")}</span>
           <input
             type="date"
             name="date"
@@ -216,12 +222,12 @@ export function BookingCreateForm({
         </label>
 
         <label className={labelClass}>
-          <span>Hora</span>
+          <span>{t("time")}</span>
           <input type="time" name="time" required className={inputClass} />
         </label>
 
         <label className={`${labelClass} sm:col-span-2`}>
-          <span>Notas del cliente</span>
+          <span>{t("customerNotes")}</span>
           <textarea
             name="customerNotes"
             rows={2}
@@ -231,7 +237,7 @@ export function BookingCreateForm({
         </label>
 
         <label className={`${labelClass} sm:col-span-2`}>
-          <span>Notas internas</span>
+          <span>{t("internalNotes")}</span>
           <textarea
             name="internalNotes"
             rows={2}
@@ -242,7 +248,7 @@ export function BookingCreateForm({
 
         <div className="sm:col-span-2">
           <button type="submit" className={buttonClass}>
-            Crear {labels.booking.toLowerCase()}
+            {t("submit", { booking: labels.booking.toLowerCase() })}
           </button>
         </div>
       </form>
@@ -266,16 +272,16 @@ export function BookingCreateForm({
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 id="quick-customer-title" className="text-lg font-semibold">
-                Nuevo {labels.customer.toLowerCase()}
+                {t("modalTitle", { customer: labels.customer.toLowerCase() })}
               </h2>
               <p className="text-sm text-muted-foreground">
-                Se guardará en Clientes y quedará seleccionado en la reserva.
+                {t("modalDescription")}
               </p>
             </div>
             <button
               type="button"
               onClick={closeModal}
-              aria-label="Cerrar"
+              aria-label={t("close")}
               className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-input text-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X className="size-4" aria-hidden="true" />
@@ -284,7 +290,7 @@ export function BookingCreateForm({
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1.5 text-sm font-medium">
-              <span>Nombre</span>
+              <span>{t("firstName")}</span>
               <input
                 name="firstName"
                 type="text"
@@ -295,7 +301,7 @@ export function BookingCreateForm({
               />
             </label>
             <label className="flex flex-col gap-1.5 text-sm font-medium">
-              <span>Apellidos</span>
+              <span>{t("lastName")}</span>
               <input
                 name="lastName"
                 type="text"
@@ -307,7 +313,7 @@ export function BookingCreateForm({
             </label>
           </div>
           <label className="flex flex-col gap-1.5 text-sm font-medium">
-            <span>Teléfono</span>
+            <span>{t("phone")}</span>
             <input
               name="phone"
               type="tel"
@@ -320,7 +326,7 @@ export function BookingCreateForm({
             />
           </label>
           <label className="flex flex-col gap-1.5 text-sm font-medium">
-            <span>Correo electrónico (opcional)</span>
+            <span>{t("emailOptional")}</span>
             <input
               name="email"
               type="email"
@@ -330,7 +336,7 @@ export function BookingCreateForm({
             />
           </label>
           <label className="flex flex-col gap-1.5 text-sm font-medium">
-            <span>Notas internas (opcional)</span>
+            <span>{t("internalNotesOptional")}</span>
             <textarea
               name="internalNotes"
               rows={2}
@@ -355,14 +361,14 @@ export function BookingCreateForm({
               disabled={modalPending}
               className="inline-flex min-h-11 items-center justify-center rounded-md border border-input px-4 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
             >
-              Cancelar
+              {t("cancel")}
             </button>
             <button
               type="submit"
               disabled={modalPending}
               className={buttonClass}
             >
-              {modalPending ? "Creando…" : "Crear cliente"}
+              {modalPending ? t("creating") : t("create")}
             </button>
           </div>
         </form>

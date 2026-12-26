@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
 import { twoFactor } from "better-auth/plugins";
+import { passkey } from "@better-auth/passkey";
 
 import { getProxyConfig } from "./client-ip";
 import { linkCustomerForVerifiedUser } from "../domain/customer-accounts";
@@ -56,6 +57,50 @@ const authRateLimitStorage = {
     };
   },
 };
+
+function passkeyRpId(): string {
+  const configured = process.env.PASSKEY_RP_ID?.trim();
+  if (configured) return configured;
+  try {
+    return new URL(process.env.BETTER_AUTH_URL ?? "http://localhost:3000").hostname;
+  } catch {
+    return "localhost";
+  }
+}
+
+function passkeyOriginOption(): string | string[] | undefined {
+  const raw = process.env.PASSKEY_ORIGIN?.trim();
+  if (!raw) {
+    // En dev/tests sin BETTER_AUTH_URL explícito, Better Auth tampoco tiene
+    // baseURL: fijamos el origen local coherente con rpID para que la
+    // ceremonia WebAuthn pueda validarse; en producción se configura la URL.
+    try {
+      return new URL(
+        process.env.BETTER_AUTH_URL?.trim() || "http://localhost:3000",
+      ).origin;
+    } catch {
+      return undefined;
+    }
+  }
+  const origins: string[] = [];
+  for (const entry of raw.split(",")) {
+    const value = entry.trim();
+    if (!value) continue;
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      throw new Error("PASSKEY_ORIGIN contiene una URL no válida.");
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      throw new Error("PASSKEY_ORIGIN solo admite orígenes http o https.");
+    }
+    origins.push(url.origin);
+  }
+  const unique = [...new Set(origins)];
+  if (unique.length === 0) return undefined;
+  return unique.length === 1 ? unique[0] : unique;
+}
 
 function authIpAddressConfig() {
   const config = getProxyConfig(process.env);
@@ -238,6 +283,15 @@ function createAuth() {
         issuer: "Booking Core",
         backupCodeOptions: {
           storeBackupCodes: "encrypted",
+        },
+      }),
+      passkey({
+        rpID: passkeyRpId(),
+        rpName: "Booking Core",
+        origin: passkeyOriginOption(),
+        authenticatorSelection: {
+          residentKey: "required",
+          userVerification: "preferred",
         },
       }),
       nextCookies(),

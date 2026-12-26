@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { NextIntlClientProvider } from "next-intl";
-import { getLocale, getMessages } from "next-intl/server";
+import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { ThemeScript } from "@dashild/admin";
 
 import { DemoBanner } from "../components/public/demo-banner";
@@ -10,7 +10,9 @@ import "calendarkit-pro/styles.css";
 import "./globals.css";
 import "./panel-fonts.css";
 
-export function generateMetadata(): Metadata {
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("public.meta");
+  const locale = await getLocale();
   const demo = isDemoMode();
   return {
     metadataBase: new URL(siteUrl("/")),
@@ -18,7 +20,7 @@ export function generateMetadata(): Metadata {
       default: "Booking Core",
       template: "%s · Booking Core",
     },
-    description: "Gestión profesional de citas y reservas.",
+    description: t("rootDescription"),
     applicationName: "Booking Core",
     manifest: "/manifest.webmanifest",
     appleWebApp: {
@@ -29,7 +31,7 @@ export function generateMetadata(): Metadata {
     formatDetection: { telephone: false },
     openGraph: {
       type: "website",
-      locale: "es_ES",
+      locale: locale === "en" ? "en_US" : "es_ES",
       siteName: "Booking Core",
     },
     ...(demo

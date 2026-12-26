@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useActionState } from "react";
 
 import { confirmAccountMergeAction } from "../../app/cuenta/actions";
@@ -14,13 +15,14 @@ import { SubmitButton } from "./submit-button";
 const initialState: AccountActionState = { status: "idle" };
 
 export function MergeConfirmForm({ verificationId }: { verificationId: string }) {
+  const t = useTranslations("account.merge");
   const [state, formAction] = useActionState(confirmAccountMergeAction, initialState);
 
   return (
     <form action={formAction} className="flex flex-col gap-5">
       <input type="hidden" name="verificationId" value={verificationId} />
       <label className={accountLabelClass}>
-        <span>Código de confirmación</span>
+        <span>{t("codeLabel")}</span>
         <input
           name="code"
           type="text"
@@ -39,7 +41,7 @@ export function MergeConfirmForm({ verificationId }: { verificationId: string })
         <AccountNotice tone="error">{state.message}</AccountNotice>
       ) : null}
       <div>
-        <SubmitButton pendingText="Confirmando…">Confirmar fusión</SubmitButton>
+        <SubmitButton pendingText={t("confirming")}>{t("confirm")}</SubmitButton>
       </div>
     </form>
   );

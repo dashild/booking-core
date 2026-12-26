@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useActionState, useState } from "react";
 
 import type { OwnSessionDTO } from "../../domain/auth-security";
+import type { PasskeyDTO } from "../../lib/passkey-security";
 import {
   changePasswordAction,
   disableMfaAction,
@@ -16,6 +17,7 @@ import {
   verifyStepUpAction,
 } from "../../app/dashboard/seguridad/actions";
 import { INITIAL_SECURITY_ACTION_STATE } from "../../lib/security-action-types";
+import { PasskeyManager } from "../auth/passkey-manager";
 
 const inputClass =
   "min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
@@ -56,6 +58,7 @@ function totpSecretFromUri(uri: string): string | null {
 
 export function SecurityCenter({
   sessions,
+  passkeys,
   mfaEnabled,
   mfaRequired,
   canManagePolicy,
@@ -65,6 +68,7 @@ export function SecurityCenter({
   warning,
 }: {
   sessions: OwnSessionDTO[];
+  passkeys: PasskeyDTO[];
   mfaEnabled: boolean;
   mfaRequired: boolean;
   canManagePolicy: boolean;
@@ -340,6 +344,8 @@ export function SecurityCenter({
           </form>
         )}
       </section>
+
+      <PasskeyManager passkeys={passkeys} timezone={timezone} />
 
       <section className="rounded-xl border p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
