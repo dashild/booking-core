@@ -129,7 +129,12 @@ export default async function ConfirmationPage({
             {[
               ["Cliente", `${booking.customer.firstName} ${booking.customer.lastName}`],
               ["Servicio", booking.service.name],
-              ["Profesional", `${booking.staff.firstName} ${booking.staff.lastName}`],
+              [
+                "Profesional",
+                booking.staff
+                  ? `${booking.staff.firstName} ${booking.staff.lastName}`
+                  : "Sin profesional asignado",
+              ],
               ["Duración", `${booking.durationMinutes} min`],
               [
                 "Fecha",

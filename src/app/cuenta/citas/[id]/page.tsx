@@ -184,7 +184,9 @@ export default async function CustomerBookingDetailPage({
               ],
               [
                 "Profesional",
-                `${booking.staff.firstName} ${booking.staff.lastName}`,
+                booking.staff
+                  ? `${booking.staff.firstName} ${booking.staff.lastName}`
+                  : "Sin profesional asignado",
               ],
               ["Duración", `${booking.durationMinutes} min`],
               ["Precio", money.format(booking.priceCents / 100)],
@@ -304,6 +306,23 @@ export default async function CustomerBookingDetailPage({
             Esta cita ya no se puede modificar. Si necesitas ayuda, contacta con el negocio.
           </p>
         )}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <a
+            href={`/api/ics/booking/${booking.id}`}
+            className="inline-flex min-h-11 items-center rounded-full border border-[#f59e0b]/50 px-4 text-sm font-semibold text-[#fbbf24] transition-colors hover:bg-[#f59e0b]/10"
+          >
+            Añadir al calendario (.ics)
+          </a>
+          {booking.seriesId ? (
+            <a
+              href={`/api/ics/series/${booking.seriesId}`}
+              className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
+            >
+              Descargar serie (.ics)
+            </a>
+          ) : null}
+        </div>
 
         <section aria-labelledby="history-heading" className="flex flex-col gap-4">
           <h2 id="history-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">

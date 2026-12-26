@@ -25,6 +25,7 @@ import { PermissionDeniedError } from "../../domain/rbac";
 import { parseTimeInput } from "../../domain/settings";
 import { prisma } from "../../lib/prisma";
 import { customerAccountActions } from "./customer-accounts";
+import { h3BookingActions, h3ServiceActions, h3StaffActions } from "./h3";
 import { notificationActions } from "./notifications";
 import { staffActions } from "./staff";
 
@@ -249,8 +250,28 @@ export const resourceActions: Record<
     releaseEarly,
     correctBookingStatus: correctStatus,
     rescheduleBooking,
+    downloadIcs: h3BookingActions.downloadIcs!,
+    cancelBookingItem: h3BookingActions.cancelBookingItem!,
+    releaseInternalHole: h3BookingActions.releaseInternalHole!,
   },
   Customer: customerAccountActions,
-  Staff: staffActions,
+  Staff: {
+    resendStaffInvite: staffActions.resendStaffInvite!,
+    saveStaffService: h3StaffActions.saveStaffService!,
+    saveStaffServiceVariant: h3StaffActions.saveStaffServiceVariant!,
+  },
+  Service: {
+    createGroupSession: h3ServiceActions.createGroupSession!,
+    createScheduleRule: h3ServiceActions.createScheduleRule!,
+    createScheduleException: h3ServiceActions.createScheduleException!,
+    createScheduleSeason: h3ServiceActions.createScheduleSeason!,
+    scheduleImpact: h3ServiceActions.scheduleImpact!,
+    previewSeries: h3ServiceActions.previewSeries!,
+    createSeries: h3ServiceActions.createSeries!,
+    createWaitlistEntry: h3ServiceActions.createWaitlistEntry!,
+    createServiceVariant: h3ServiceActions.createServiceVariant!,
+    createResource: h3ServiceActions.createResource!,
+    addResourceRequirement: h3ServiceActions.addResourceRequirement!,
+  },
   NotificationMessage: notificationActions,
 };

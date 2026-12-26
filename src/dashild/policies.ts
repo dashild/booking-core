@@ -18,6 +18,17 @@ export const policies = definePolicies<AppUser>({
         create: (ctx) => allow(ctx, "service.manage"),
         update: (ctx) => allow(ctx, "service.manage"),
         delete: () => false,
+        createGroupSession: (ctx) => allow(ctx, "availability.manage"),
+        createScheduleRule: (ctx) => allow(ctx, "availability.manage"),
+        createScheduleException: (ctx) => allow(ctx, "availability.manage"),
+        createScheduleSeason: (ctx) => allow(ctx, "availability.manage"),
+        scheduleImpact: (ctx) => allow(ctx, "availability.view"),
+        previewSeries: (ctx) => allow(ctx, "booking.manage"),
+        createSeries: (ctx) => allow(ctx, "booking.manage"),
+        createWaitlistEntry: (ctx) => allow(ctx, "booking.manage"),
+        createServiceVariant: (ctx) => allow(ctx, "service.manage"),
+        createResource: (ctx) => allow(ctx, "availability.manage"),
+        addResourceRequirement: (ctx) => allow(ctx, "availability.manage"),
       },
     },
     Customer: {
@@ -54,6 +65,8 @@ export const policies = definePolicies<AppUser>({
         create: (ctx) => allow(ctx, "staff.manage"),
         update: (ctx) => allow(ctx, "staff.manage"),
         delete: () => false,
+        saveStaffService: (ctx) => allow(ctx, "service.manage"),
+        saveStaffServiceVariant: (ctx) => allow(ctx, "service.manage"),
       },
     },
     Booking: {
@@ -74,6 +87,12 @@ export const policies = definePolicies<AppUser>({
         updateBookingStatus: (ctx) => allow(ctx, "booking.change_status"),
         rescheduleBookings: (ctx) => allow(ctx, "booking.reschedule"),
         correctBookingStatus: (ctx) => allow(ctx, "booking.correct_status"),
+        cancelBookingItem: (ctx) => allow(ctx, "booking.change_status"),
+        releaseInternalHole: (ctx) => allow(ctx, "booking.change_status"),
+        downloadIcs: (ctx) =>
+          allow(ctx, "booking.view") ||
+          allow(ctx, "booking.view_all") ||
+          allow(ctx, "booking.view_others"),
       },
     },
     NotificationMessage: {

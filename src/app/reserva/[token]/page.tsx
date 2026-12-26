@@ -133,7 +133,12 @@ export default async function GuestBookingAccessPage({
             {[
               ["Cliente", `${booking.customer.firstName} ${booking.customer.lastName}`],
               ["Servicio", booking.service.name],
-              ["Profesional", `${booking.staff.firstName} ${booking.staff.lastName}`],
+              [
+                "Profesional",
+                booking.staff
+                  ? `${booking.staff.firstName} ${booking.staff.lastName}`
+                  : "Sin profesional asignado",
+              ],
               ["Estado", statusLabels[booking.status]],
               [
                 "Fecha",
@@ -175,6 +180,15 @@ export default async function GuestBookingAccessPage({
             </form>
           </section>
         ) : null}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <a
+            href={`/api/ics/booking/${booking.id}?token=${encodeURIComponent(token)}`}
+            className="inline-flex min-h-11 items-center rounded-full border border-[#f59e0b]/50 px-4 text-sm font-semibold text-[#fbbf24] transition-colors hover:bg-[#f59e0b]/10"
+          >
+            Añadir al calendario (.ics)
+          </a>
+        </div>
 
         <div className="flex flex-wrap gap-3">
           <Link href="/" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b]">

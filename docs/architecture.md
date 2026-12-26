@@ -75,3 +75,15 @@ Netlify ejecuta el servidor de Next.js en una función Node.js por despliegue. N
 - Email Resend/SMTP, scheduler Netlify/externo, PostgreSQL estándar, Docker/VPS; ICS solo descarga; PDF/CSV como informes.
 
 Ver también: [scope-1.0.md](scope-1.0.md), [ADRs](adr/README.md), [security.md](security.md), [operations.md](operations.md), [quality.md](quality.md).
+
+## Estado de implementación H3 (2026-12-26)
+
+Motor avanzado de reservas implementado sin ampliar el alcance 1.0 ni modificar Dashild:
+
+- **Horarios avanzados:** `src/domain/h3-schedules.ts` resuelve reglas semanales, temporadas, excepciones de fecha y cierres con precedencia determinista y DST vía `Temporal`; `marginOverflowPolicy` estricto por defecto configurable desde negocio; análisis de impacto sin mutar reservas.
+- **Catálogo/multiservicio/packs:** resolver efectivo por campo ya existente, variantes excluyentes por `groupKey`, cotización multi-item/pack con hash/versión e idempotencia (`booking-quote.ts`, `pricing.ts`), confirmación atómica con locks y GiST, reprogramación por nueva cotización.
+- **Parciales/huecos:** `partial-booking.ts` cancela items, crea huecos internos no ofrecibles y libera huecos validados/auditados; `Booking.occupancyExempt` permite que la fuente de verdad sea `StaffAllocation` (GiST) en reservas con huecos liberados.
+- **Recursos:** exclusivos con GiST, compartidos por máximo simultáneo con barrido bajo lock, grupos con auto-selección, requisitos múltiples, bloqueos/horarios propios y reservas resource-only (`resources.ts` + filtrado de slots en `availability-engine.ts`).
+- **Sesiones grupales:** cupo/seats bajo lock de sesión, holds perezosos, precios por plaza/fijo, mínimo solo aviso, asistencia/no-show (`group-sessions.ts`).
+- **Recurrencia y lista de espera:** series materializadas con `occurrenceKey` único y todo-o-nada (`series.ts`); waitlist FIFO con ofertas que no bloquean plaza ni auto-reservan (`waitlist.ts`).
+- **ICS:** descarga autenticada por reserva/sesión/serie con token de invitado, sin feed/sync (`ics.ts` + `/api/ics/**`).
