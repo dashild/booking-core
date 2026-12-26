@@ -1,6 +1,5 @@
 import type { BookingStatus } from "@prisma/client";
-
-import { BOOKING_STATUS_LABELS } from "../../domain/booking-status";
+import { useTranslations } from "next-intl";
 
 export const accountInputClass =
   "min-h-12 w-full min-w-0 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-base text-[#f4efe6] outline-none transition-colors placeholder:text-[#e7e1d6]/35 focus-visible:border-[#f59e0b] focus-visible:ring-2 focus-visible:ring-[#f59e0b]/40 aria-[invalid=true]:border-red-400";
@@ -51,11 +50,12 @@ const statusTones: Record<BookingStatus, string> = {
 };
 
 export function BookingStatusPill({ status }: { status: BookingStatus }) {
+  const t = useTranslations("common.bookingStatus");
   return (
     <span
       className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${statusTones[status]}`}
     >
-      {BOOKING_STATUS_LABELS[status]}
+      {t(status)}
     </span>
   );
 }

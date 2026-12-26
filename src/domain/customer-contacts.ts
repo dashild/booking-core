@@ -7,7 +7,9 @@ import {
   writeAuditEvent,
   type AuditActorInput,
 } from "./audit";
+import { BookingError } from "./booking-error";
 import { normalizePhone } from "./phone";
+import { requireUserPermission } from "./rbac";
 
 type DbClient = Prisma.TransactionClient | PrismaClient;
 
@@ -131,6 +133,68 @@ export function isCustomerOnlineBlocked(
   return customer.onlineBookingBlockedUntil.getTime() > now.getTime();
 }
 
+/**
+ * Busca un cliente activo con bloqueo online vigente cuyo correo (contacto
+ * normalizado o campo legacy) coincide con el indicado. El teléfono no se usa
+ * como identidad porque puede compartirse entre varias personas.
+ */
+export async function findOnlineBlockedCustomerByEmail(
+  db: DbClient,
+  rawEmail: string | null | undefined,
+  now = new Date(),
+): Promise<{ id: string } | null> {
+  const email = rawEmail?.trim().toLowerCase() || "";
+  if (!email) return null;
+  const blockedWhere: Prisma.CustomerWhereInput = {
+    active: true,
+    mergedIntoId: null,
+    onlineBookingBlocked: true,
+    AND: [
+      {
+        OR: [
+          { onlineBookingBlockedUntil: null },
+          { onlineBookingBlockedUntil: { gt: now } },
+        ],
+      },
+    ],
+  };
+  const contact = await db.customerContact.findFirst({
+    where: {
+      type: "email",
+      value: email,
+      customer: { is: blockedWhere },
+    },
+    select: { customerId: true },
+  });
+  if (contact) return { id: contact.customerId };
+  const legacy = await db.customer.findFirst({
+    where: {
+      ...blockedWhere,
+      email: { equals: email, mode: "insensitive" },
+    },
+    select: { id: true },
+  });
+  return legacy ? { id: legacy.id } : null;
+}
+
+/**
+ * Rechaza una reserva online si el correo pertenece a un cliente con bloqueo
+ * online vigente, aunque la reserva se cree como invitado con ficha nueva.
+ */
+export async function assertEmailNotBlockedForOnlineBooking(
+  db: DbClient,
+  rawEmail: string | null | undefined,
+  now = new Date(),
+): Promise<void> {
+  const blocked = await findOnlineBlockedCustomerByEmail(db, rawEmail, now);
+  if (blocked) {
+    throw new BookingError(
+      "No se pueden realizar nuevas reservas online con este perfil. Contacta con el negocio.",
+      "unavailable",
+    );
+  }
+}
+
 export async function blockCustomerOnline(input: {
   customerId: string;
   reason: string;
@@ -147,6 +211,9 @@ export async function blockCustomerOnline(input: {
     throw new CustomerBlockError("La fecha de fin del bloqueo debe ser futura.");
   }
   await prisma.$transaction(async (tx) => {
+    if (input.actorUserId) {
+      await requireUserPermission(tx, input.actorUserId, "customer.block_online");
+    }
     const rows = await tx.$queryRaw<
       Array<{
         id: string;
@@ -210,6 +277,9 @@ export async function unblockCustomerOnline(input: {
 }): Promise<void> {
   const now = input.now ?? new Date();
   await prisma.$transaction(async (tx) => {
+    if (input.actorUserId) {
+      await requireUserPermission(tx, input.actorUserId, "customer.block_online");
+    }
     const rows = await tx.$queryRaw<
       Array<{
         id: string;

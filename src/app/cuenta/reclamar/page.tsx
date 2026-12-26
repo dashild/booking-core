@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { AccountNav } from "../../../components/account/account-nav";
 import { ClaimHistoryForm } from "../../../components/account/claim-history-form";
+import { ClaimLegacyForm } from "../../../components/account/claim-legacy-form";
 import { requireCustomerUser } from "../../../lib/account";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +26,23 @@ export default async function CustomerClaimPage() {
           </p>
         </div>
         <section className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
+          <h2 className="barber-display text-3xl leading-none text-[#f8f3ea]">
+            Reclamar por correo o ficha
+          </h2>
+          <p className="mb-4 mt-2 text-sm text-[#e7e1d6]/65">
+            Introduce el correo o el identificador de una ficha anterior. Te enviaremos
+            un código para confirmar que es tuya.
+          </p>
+          <ClaimLegacyForm />
+        </section>
+        <section className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
+          <h2 className="barber-display text-3xl leading-none text-[#f8f3ea]">
+            Reclamar desde una reserva
+          </h2>
+          <p className="mb-4 mt-2 text-sm text-[#e7e1d6]/65">
+            Si ya verificaste el correo de una reserva de invitado, puedes vincularla
+            indicando su referencia.
+          </p>
           <ClaimHistoryForm />
         </section>
         <Link

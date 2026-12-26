@@ -8,6 +8,10 @@ import { Temporal } from "@js-temporal/polyfill";
 
 import { prisma } from "../lib/prisma";
 import {
+  createInternalNotification,
+  dismissInternalNotificationsByDedupePrefix,
+} from "../lib/notification-internal";
+import {
   AUDIT_EVENT_TYPES,
   resolveAuditActor,
   writeAuditEvent,
@@ -274,6 +278,13 @@ export async function expireExpiredWaitlistOffers(
     where: { id: { in: offerIds } },
     data: { status: "expired" },
   });
+  for (const offerId of offerIds) {
+    await dismissInternalNotificationsByDedupePrefix(
+      db,
+      `waitlist_offer:${offerId}:`,
+      now,
+    );
+  }
   for (const entryId of entryIds) {
     const stillActive = await db.waitlistOffer.count({
       where: { entryId, status: "active" },
@@ -538,6 +549,56 @@ export async function notifyWaitlistForFreedCapacity(
         customerVisible: false,
         createdAt: now,
       });
+      const notificationPrefix = `waitlist_offer:${offer.id}:`;
+      const notificationMetadata = {
+        offerId: offer.id,
+        startsAt: slot.startsAt.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+        ...(slot.sessionId ? { sessionId: slot.sessionId } : {}),
+        ...(slot.resourceId ? { resourceId: slot.resourceId } : {}),
+      };
+      if (entry.customerId) {
+        await createInternalNotification(
+          {
+            customerId: entry.customerId,
+            kind: "waitlist_offer",
+            title: "Oferta de lista de espera disponible",
+            body: `Se ha liberado una plaza para el ${slot.startsAt.toISOString()}. La oferta caduca el ${expiresAt.toISOString()}.`,
+            metadata: notificationMetadata,
+            dedupeKey: `${notificationPrefix}customer:${entry.customerId}`,
+            createdAt: now,
+          },
+          tx,
+        );
+      }
+      const staffId = slot.staffId ?? entry.staffId ?? null;
+      const staffUser = staffId
+        ? await tx.staff.findUnique({
+            where: { id: staffId },
+            select: { userId: true },
+          })
+        : null;
+      const opsRecipients = staffUser?.userId
+        ? [{ id: staffUser.userId }]
+        : await tx.user.findMany({
+            where: { role: "owner" },
+            select: { id: true },
+            take: 20,
+          });
+      for (const ops of opsRecipients) {
+        await createInternalNotification(
+          {
+            userId: ops.id,
+            kind: "waitlist_offer",
+            title: "Oferta de lista de espera enviada",
+            body: `Nueva oferta de lista de espera para el ${slot.startsAt.toISOString()} (caduca ${expiresAt.toISOString()}).`,
+            metadata: notificationMetadata,
+            dedupeKey: `${notificationPrefix}staff:${ops.id}`,
+            createdAt: now,
+          },
+          tx,
+        );
+      }
       offers.push(offer);
       alreadyOffered.add(entry.id);
       // FIFO estricto: la primera entrada compatible recibe el aviso de este
@@ -582,6 +643,11 @@ export async function declineWaitlistOffer(input: {
       where: { id: offer.id },
       data: { status: "declined" },
     });
+    await dismissInternalNotificationsByDedupePrefix(
+      tx,
+      `waitlist_offer:${offer.id}:`,
+      input.now ?? new Date(),
+    );
     const remaining = await tx.waitlistOffer.count({
       where: { entryId: offer.entryId, status: "active" },
     });
@@ -659,6 +725,11 @@ export async function convertWaitlistOffer(input: {
         where: { id: entry.id },
         data: { status: "converted", offerExpiresAt: null },
       });
+      await dismissInternalNotificationsByDedupePrefix(
+        tx,
+        `waitlist_offer:${offer.id}:`,
+        now,
+      );
       await writeAuditEvent(tx, {
         eventType: AUDIT_EVENT_TYPES.waitlistConverted,
         entityType: "WaitlistEntry",
@@ -740,6 +811,11 @@ export async function convertWaitlistOffer(input: {
         convertedBookingId: bookingId,
       },
     });
+    await dismissInternalNotificationsByDedupePrefix(
+      tx,
+      `waitlist_offer:${offer.id}:`,
+      now,
+    );
     await writeAuditEvent(tx, {
       eventType: AUDIT_EVENT_TYPES.waitlistConverted,
       entityType: "WaitlistEntry",
@@ -773,10 +849,22 @@ export async function cancelWaitlistEntry(input: {
     if (entry.status === "converted") {
       throw new BookingError("La entrada ya se convirtió en reserva.", "conflict");
     }
+    const activeOffers = await tx.waitlistOffer.findMany({
+      where: { entryId: entry.id, status: "active" },
+      select: { id: true },
+    });
     await tx.waitlistOffer.updateMany({
       where: { entryId: entry.id, status: "active" },
       data: { status: "cancelled" },
     });
+    const now = input.now ?? new Date();
+    for (const activeOffer of activeOffers) {
+      await dismissInternalNotificationsByDedupePrefix(
+        tx,
+        `waitlist_offer:${activeOffer.id}:`,
+        now,
+      );
+    }
     return tx.waitlistEntry.update({
       where: { id: entry.id },
       data: { status: "cancelled", offerExpiresAt: null },

@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { redirect } from "next/navigation";
 
 import { AccountNav } from "../../../components/account/account-nav";
 import { CustomerBookingCard } from "../../../components/account/booking-card";
+import { LocaleSelector } from "../../../components/i18n/locale-selector";
 import { getCustomerAccount } from "../../../lib/account";
 import { prisma } from "../../../lib/prisma";
 
@@ -11,6 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function CustomerBookingsPage() {
   const { customer } = await getCustomerAccount("/cuenta/citas");
   if (!customer) redirect("/cuenta/perfil?completar=1");
+  const t = await getTranslations("account.bookings");
 
   const [settings, bookings] = await Promise.all([
     prisma.businessSettings.findUnique({
@@ -46,29 +49,32 @@ export default async function CustomerBookingsPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
-              Tu cuenta
+              {t("eyebrow")}
             </p>
             <h1 className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
-              Mis citas
+              {t("title")}
             </h1>
           </div>
-          {settings?.onlineBooking ? (
-            <Link
-              href="/reservar"
-              className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] transition-colors hover:bg-[#fbbf24]"
-            >
-              Reservar nueva cita
-            </Link>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-3">
+            <LocaleSelector />
+            {settings?.onlineBooking ? (
+              <Link
+                href="/reservar"
+                className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] transition-colors hover:bg-[#fbbf24]"
+              >
+                {t("bookNew")}
+              </Link>
+            ) : null}
+          </div>
         </div>
 
         <section aria-labelledby="upcoming-heading" className="flex flex-col gap-4">
           <h2 id="upcoming-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
-            Próximas
+            {t("upcoming")}
           </h2>
           {upcoming.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-white/15 bg-[#171717] p-5 text-sm text-[#e7e1d6]/65">
-              No tienes citas próximas.
+              {t("upcomingEmpty")}
             </p>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
@@ -87,11 +93,11 @@ export default async function CustomerBookingsPage() {
 
         <section aria-labelledby="history-heading" className="flex flex-col gap-4">
           <h2 id="history-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
-            Historial
+            {t("history")}
           </h2>
           {history.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-white/15 bg-[#171717] p-5 text-sm text-[#e7e1d6]/65">
-              Todavía no hay citas anteriores.
+              {t("historyEmpty")}
             </p>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">

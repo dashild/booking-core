@@ -56,3 +56,51 @@ export async function consumeRateLimit(
     return { allowed: true, retryAfterMs: null };
   });
 }
+
+/**
+ * Consulta el estado de una ventana de rate limit sin añadir un intento.
+ * Útil para backoff de login que solo cuenta fallos.
+ */
+export async function peekRateLimit(
+  identifier: string,
+  scope: string,
+  limit: number,
+  windowMs: number,
+  now = Date.now(),
+): Promise<RateLimitResult> {
+  if (!Number.isFinite(limit) || limit <= 0 || !Number.isFinite(windowMs) || windowMs <= 0) {
+    throw new Error("Límite o ventana de rate limit no válidos.");
+  }
+  const key = rateLimitKey(identifier, scope);
+  const since = new Date(now - windowMs);
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))::text AS locked`;
+    await tx.rateLimitEvent.deleteMany({
+      where: { key, createdAt: { lt: since } },
+    });
+    const count = await tx.rateLimitEvent.count({
+      where: { key, createdAt: { gte: since } },
+    });
+    if (count >= limit) {
+      const oldest = await tx.rateLimitEvent.findFirst({
+        where: { key, createdAt: { gte: since } },
+        orderBy: { createdAt: "asc" },
+        select: { createdAt: true },
+      });
+      const retryAfterMs = oldest
+        ? Math.max(0, oldest.createdAt.getTime() + windowMs - now)
+        : windowMs;
+      return { allowed: false, retryAfterMs };
+    }
+    return { allowed: true, retryAfterMs: null };
+  });
+}
+
+export async function resetRateLimit(
+  identifier: string,
+  scope: string,
+): Promise<void> {
+  await prisma.rateLimitEvent.deleteMany({
+    where: { key: rateLimitKey(identifier, scope) },
+  });
+}

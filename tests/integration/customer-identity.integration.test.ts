@@ -9,10 +9,12 @@ import {
   claimCustomerFromVerifiedBooking,
   confirmAccountMerge,
   linkCustomerManually,
+  listPendingCustomerClaims,
   mergeCustomers,
   requestAccountMergeConfirmations,
   reviewCustomerClaim,
   startCustomerClaim,
+  startCustomerClaimByIdentifier,
   verifyCustomerClaimCode,
 } from "../../src/domain/customer-identity";
 import {
@@ -24,10 +26,11 @@ type Ids = {
   users: string[];
   staff: string[];
   services: string[];
+  groupSessions: string[];
 };
 
 function ids(): Ids {
-  return { customers: [], users: [], staff: [], services: [] };
+  return { customers: [], users: [], staff: [], services: [], groupSessions: [] };
 }
 
 async function cleanup(created: Ids): Promise<void> {
@@ -42,6 +45,21 @@ async function cleanup(created: Ids): Promise<void> {
   if (bookings.length > 0) {
     await prisma.booking.deleteMany({
       where: { id: { in: bookings.map((row) => row.id) } },
+    });
+  }
+  if (customers.length > 0) {
+    await prisma.hold.deleteMany({ where: { customerId: { in: customers } } });
+    await prisma.waitlistEntry.deleteMany({
+      where: { customerId: { in: customers } },
+    });
+    await prisma.groupSessionEnrollment.deleteMany({
+      where: { customerId: { in: customers } },
+    });
+    await prisma.series.deleteMany({ where: { customerId: { in: customers } } });
+  }
+  if (created.groupSessions.length > 0) {
+    await prisma.groupSession.deleteMany({
+      where: { id: { in: created.groupSessions } },
     });
   }
   if (customers.length > 0 || users.length > 0) {
@@ -920,6 +938,251 @@ test("merge de dos cuentas: sin doble confirmación denegado; con ambos OTP ejec
       where: { customerId: target.id, userId: targetAccount.userId },
     });
     assert.equal(targetLink.status, "verified");
+  } finally {
+    await cleanup(created);
+  }
+});
+
+test("merge mueve todas las relaciones del origen al destino y audita contadores", async () => {
+  const created = ids();
+  try {
+    const owner = await createUser(created, { role: "owner" });
+    const user = await createUser(created, { emailVerified: true });
+    const source = await createCustomer(created, {
+      email: user.email,
+      userId: user.id,
+      identityStatus: "verified",
+    });
+    await linkCustomerForVerifiedUser(user.id);
+    const target = await createCustomer(created, {
+      phone: uniquePhone(),
+      email: `destino-${randomUUID().slice(0, 8)}@example.test`,
+    });
+    const fixture = await createBookingFixture(created, {
+      customerId: source.id,
+      guestEmailVerifiedAt: new Date(),
+    });
+    const booking = await prisma.booking.findUniqueOrThrow({
+      where: { id: fixture.bookingId },
+      select: { id: true, staffId: true, serviceId: true, startsAt: true },
+    });
+    const future = new Date(Date.now() + 120 * 86_400_000);
+    const session = await prisma.groupSession.create({
+      data: {
+        name: `Sesión ${randomUUID().slice(0, 6)}`,
+        serviceId: booking.serviceId,
+        staffId: booking.staffId,
+        startsAt: future,
+        endsAt: new Date(future.getTime() + 60 * 60_000),
+        capacityMax: 5,
+        priceCents: 2000,
+      },
+      select: { id: true },
+    });
+    created.groupSessions.push(session.id);
+
+    const enrollment = await prisma.groupSessionEnrollment.create({
+      data: {
+        sessionId: session.id,
+        customerId: source.id,
+        status: "confirmed",
+        totalPriceCents: 2000,
+      },
+      select: { id: true },
+    });
+    const series = await prisma.series.create({
+      data: {
+        customerId: source.id,
+        serviceId: booking.serviceId,
+        staffId: booking.staffId,
+        frequency: "weekly",
+        startDate: new Date(),
+        timeOfDayMinute: 600,
+        maxOccurrences: 4,
+        count: 4,
+      },
+      select: { id: true },
+    });
+    const waitlist = await prisma.waitlistEntry.create({
+      data: {
+        customerId: source.id,
+        targetType: "service",
+        serviceId: booking.serviceId,
+        staffId: booking.staffId,
+        status: "waiting",
+      },
+      select: { id: true },
+    });
+    const holdStart = new Date(future.getTime() + 2 * 86_400_000);
+    const hold = await prisma.hold.create({
+      data: {
+        bookingId: booking.id,
+        customerId: source.id,
+        staffId: booking.staffId,
+        kind: "general",
+        startsAt: holdStart,
+        endsAt: new Date(holdStart.getTime() + 30 * 60_000),
+        expiresAt: new Date(holdStart.getTime() + 60 * 60_000),
+        status: "active",
+      },
+      select: { id: true },
+    });
+
+    const summary = await mergeCustomers({
+      sourceCustomerId: source.id,
+      targetCustomerId: target.id,
+      actorUserId: owner.id,
+      reason: "Ficha duplicada con historial",
+      idempotencyKey: `merge-rel-${randomUUID()}`,
+    });
+    assert.equal(summary.movedBookings, 1);
+    assert.equal(summary.movedSeries, 1);
+    assert.equal(summary.movedEnrollments, 1);
+    assert.equal(summary.movedWaitlistEntries, 1);
+    assert.equal(summary.movedHolds, 1);
+
+    const [bookingAfter, enrollmentAfter, seriesAfter, waitlistAfter, holdAfter] =
+      await Promise.all([
+        prisma.booking.findUniqueOrThrow({
+          where: { id: booking.id },
+          select: { customerId: true },
+        }),
+        prisma.groupSessionEnrollment.findUniqueOrThrow({
+          where: { id: enrollment.id },
+          select: { customerId: true },
+        }),
+        prisma.series.findUniqueOrThrow({
+          where: { id: series.id },
+          select: { customerId: true },
+        }),
+        prisma.waitlistEntry.findUniqueOrThrow({
+          where: { id: waitlist.id },
+          select: { customerId: true },
+        }),
+        prisma.hold.findUniqueOrThrow({
+          where: { id: hold.id },
+          select: { customerId: true },
+        }),
+      ]);
+    assert.equal(bookingAfter.customerId, target.id);
+    assert.equal(enrollmentAfter.customerId, target.id);
+    assert.equal(seriesAfter.customerId, target.id);
+    assert.equal(waitlistAfter.customerId, target.id);
+    assert.equal(holdAfter.customerId, target.id);
+
+    const remaining = await Promise.all([
+      prisma.booking.count({ where: { customerId: source.id } }),
+      prisma.groupSessionEnrollment.count({ where: { customerId: source.id } }),
+      prisma.series.count({ where: { customerId: source.id } }),
+      prisma.waitlistEntry.count({ where: { customerId: source.id } }),
+      prisma.hold.count({ where: { customerId: source.id } }),
+      prisma.customerContact.count({ where: { customerId: source.id } }),
+      prisma.customerBlockEvent.count({ where: { customerId: source.id } }),
+    ]);
+    assert.deepEqual(remaining, [0, 0, 0, 0, 0, 0, 0]);
+
+    const mergeRow = await prisma.customerMerge.findUniqueOrThrow({
+      where: { sourceCustomerId: source.id },
+    });
+    const storedSummary = mergeRow.summary as Record<string, unknown>;
+    assert.equal(storedSummary.movedSeries, 1);
+    assert.equal(storedSummary.movedEnrollments, 1);
+    assert.equal(storedSummary.movedWaitlistEntries, 1);
+    assert.equal(storedSummary.movedHolds, 1);
+    const audit = await prisma.auditEvent.findFirstOrThrow({
+      where: {
+        eventType: "customer.merged",
+        entityId: source.id,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    const auditNew = audit.newValues as Record<string, unknown>;
+    assert.equal(auditNew.movedSeries, 1);
+    assert.equal(auditNew.movedEnrollments, 1);
+    assert.equal(auditNew.movedWaitlistEntries, 1);
+    assert.equal(auditNew.movedHolds, 1);
+  } finally {
+    await cleanup(created);
+  }
+});
+
+test("claim por identificador: correo, ID de ficha, ambiguo y listado de revisión sanitizado", async () => {
+  const created = ids();
+  try {
+    const userByEmail = await createUser(created, { emailVerified: true });
+    const legacyEmail = await createCustomer(created, {
+      email: userByEmail.email.toUpperCase(),
+      identityStatus: "legacy_unverified",
+    });
+    const startedByEmail = await startCustomerClaimByIdentifier({
+      userId: userByEmail.id,
+      identifier: ` ${userByEmail.email.toUpperCase()} `,
+    });
+    const verifiedByEmail = await verifyCustomerClaimCode({
+      userId: userByEmail.id,
+      verificationId: startedByEmail.verificationId,
+      code: startedByEmail.code,
+    });
+    assert.equal(verifiedByEmail.status, "verified");
+    assert.equal(
+      (await prisma.customer.findUniqueOrThrow({ where: { id: legacyEmail.id } })).userId,
+      userByEmail.id,
+    );
+
+    const userById = await createUser(created, { emailVerified: true });
+    const legacyId = await createCustomer(created, {
+      email: userById.email,
+      identityStatus: "legacy_unverified",
+    });
+    const startedById = await startCustomerClaimByIdentifier({
+      userId: userById.id,
+      identifier: legacyId.id,
+    });
+    const verifiedById = await verifyCustomerClaimCode({
+      userId: userById.id,
+      verificationId: startedById.verificationId,
+      code: startedById.code,
+    });
+    assert.equal(verifiedById.status, "verified");
+    assert.equal(verifiedById.customerId, legacyId.id);
+
+    const ambiguousUser = await createUser(created, { emailVerified: true });
+    await createCustomer(created, { email: ambiguousUser.email });
+    await createCustomer(created, { email: ambiguousUser.email });
+    await assert.rejects(
+      startCustomerClaimByIdentifier({
+        userId: ambiguousUser.id,
+        identifier: ambiguousUser.email,
+      }),
+      /varias fichas/,
+    );
+
+    const reviewUser = await createUser(created, { emailVerified: true });
+    const sharedPhone = uniquePhone();
+    const legacy = await createCustomer(created, {
+      email: reviewUser.email,
+      phone: sharedPhone,
+    });
+    await createCustomer(created, {
+      email: reviewUser.email,
+      phone: sharedPhone,
+    });
+    const started = await startCustomerClaim({ userId: reviewUser.id, customerId: legacy.id });
+    assert.equal(started.requiresReview, true);
+    const pending = await verifyCustomerClaimCode({
+      userId: reviewUser.id,
+      verificationId: started.verificationId,
+      code: started.code,
+    });
+    assert.equal(pending.status, "awaiting_review");
+    const listed = await listPendingCustomerClaims();
+    const entry = listed.find((row) => row.verificationId === started.verificationId);
+    assert.ok(entry);
+    assert.equal(entry?.customerId, legacy.id);
+    assert.equal(entry?.purpose, "claim_customer");
+    const serialized = JSON.stringify(listed);
+    assert.equal(serialized.includes(reviewUser.email), false);
+    assert.equal(serialized.includes(started.code), false);
   } finally {
     await cleanup(created);
   }

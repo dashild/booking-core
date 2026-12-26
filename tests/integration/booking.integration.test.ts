@@ -551,6 +551,7 @@ test("el panel reprograma una reserva validando disponibilidad y auditoría aunq
   let staffId = "";
   let serviceId = "";
   let customerId = "";
+  const userIds: string[] = [];
 
   try {
     await prisma.businessHour.deleteMany();
@@ -613,6 +614,28 @@ test("el panel reprograma una reserva validando disponibilidad y auditoría aunq
       },
     });
     customerId = customer.id;
+    const adminUser = await prisma.user.create({
+      data: {
+        id: randomUUID(),
+        name: "Admin reprograma",
+        email: `admin-reschedule-${suffix}@example.test`,
+        emailVerified: true,
+        role: "owner",
+      },
+      select: { id: true },
+    });
+    userIds.push(adminUser.id);
+    const customerUser = await prisma.user.create({
+      data: {
+        id: randomUUID(),
+        name: "Cliente sin permiso de panel",
+        email: `customer-reschedule-${suffix}@example.test`,
+        emailVerified: true,
+        role: "customer",
+      },
+      select: { id: true },
+    });
+    userIds.push(customerUser.id);
 
     const now = new Date();
     const startsAt = localTimeToInstant(date, 3 * 60, "Europe/Madrid");
@@ -633,10 +656,19 @@ test("el panel reprograma una reserva validando disponibilidad y auditoría aunq
       },
     });
 
+    await assert.rejects(
+      rescheduleBookingAsAdmin({
+        bookingId: booking.id,
+        startsAt: movedAt,
+        actorUserId: customerUser.id,
+        now,
+      }),
+      /No tienes permiso/,
+    );
     const moved = await rescheduleBookingAsAdmin({
       bookingId: booking.id,
       startsAt: movedAt,
-      actorUserId: "admin-user",
+      actorUserId: adminUser.id,
       now,
     });
     assert.equal(moved.startsAt.getTime(), movedAt.getTime());
@@ -672,7 +704,7 @@ test("el panel reprograma una reserva validando disponibilidad y auditoría aunq
       rescheduleBookingAsAdmin({
         bookingId: booking.id,
         startsAt: occupiedAt,
-        actorUserId: "admin-user",
+        actorUserId: adminUser.id,
         now,
       }),
       /ya no está disponible/,
@@ -682,6 +714,9 @@ test("el panel reprograma una reserva validando disponibilidad y auditoría aunq
     if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } });
     if (serviceId) await prisma.service.deleteMany({ where: { id: serviceId } });
     if (customerId) await prisma.customer.deleteMany({ where: { id: customerId } });
+    if (userIds.length > 0) {
+      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    }
     await prisma.businessHour.deleteMany();
     if (previousHours.length > 0) await prisma.businessHour.createMany({ data: previousHours });
     if (previousSettings) {

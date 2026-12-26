@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useFormStatus } from "react-dom";
 
 /**
@@ -7,6 +8,7 @@ import { useFormStatus } from "react-dom";
  * the Server Action creates the booking and sends the confirmation email.
  */
 export function BookingSubmitButton() {
+  const t = useTranslations("public.booking");
   const { pending } = useFormStatus();
 
   return (
@@ -39,10 +41,10 @@ export function BookingSubmitButton() {
               strokeLinecap="round"
             />
           </svg>
-          Confirmando reserva…
+          {t("confirmPending")}
         </>
       ) : (
-        "Confirmar reserva"
+        t("confirm")
       )}
     </button>
   );

@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { preload } from "react-dom";
 
 import { PublicHeader } from "../components/public/public-header";
 import { PublicFooter } from "../components/public/public-footer";
-import { DAY_NAMES, formatMinute } from "../domain/settings";
+import { formatMinute } from "../domain/settings";
 import { safeImageUrl } from "../lib/media-url";
 import { prisma } from "../lib/prisma";
 import { siteUrl } from "../lib/site";
@@ -21,14 +22,24 @@ const SCHEMA_DAYS = [
   "Saturday",
 ] as const;
 
+const DAY_KEYS = [
+  "sunday",
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+] as const;
+
 const galleryImages = [
-  { src: "/images/barber/chair-1000.webp", alt: "Sillón de barbero de cuero clásico" },
-  { src: "/images/barber/fade-1000.webp", alt: "Degradado de precisión con máquina" },
-  { src: "/images/barber/beard-1000.webp", alt: "Afeitado y perfilado de barba con navaja" },
-  { src: "/images/barber/tools-1000.webp", alt: "Herramientas de barbería sobre mesa de madera" },
-  { src: "/images/barber/cut-1000.webp", alt: "Corte urbano visto desde atrás" },
-  { src: "/images/barber/barber-1000.webp", alt: "Barbero trabajando en la barbería" },
-];
+  { src: "/images/barber/chair-1000.webp", altKey: "chair" },
+  { src: "/images/barber/fade-1000.webp", altKey: "fade" },
+  { src: "/images/barber/beard-1000.webp", altKey: "beard" },
+  { src: "/images/barber/tools-1000.webp", altKey: "tools" },
+  { src: "/images/barber/cut-1000.webp", altKey: "cut" },
+  { src: "/images/barber/barber-1000.webp", altKey: "barber" },
+] as const;
 
 async function landingData() {
   const [settings, services, hours, staff] = await Promise.all([
@@ -65,16 +76,18 @@ async function landingData() {
 }
 
 export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("public");
   const { settings } = await landingData();
   const name = settings?.name ?? "Booking Core";
   const description =
-    settings?.shortDescription ||
-    "Barbería urbana. Cortes de precisión, afeitado clásico y reserva online.";
+    settings?.shortDescription || t("meta.defaultDescription");
   const ogImage = siteUrl("/images/barber/og.jpg");
   return {
     metadataBase: new URL(siteUrl("/")),
     title: {
-      absolute: settings?.city ? `${name} · Barbería en ${settings.city}` : name,
+      absolute: settings?.city
+        ? t("meta.titleWithCity", { name, city: settings.city })
+        : name,
     },
     description,
     alternates: { canonical: "/" },
@@ -90,7 +103,7 @@ export async function generateMetadata(): Promise<Metadata> {
           url: ogImage,
           width: 1200,
           height: 630,
-          alt: `${name} — barbería urbana`,
+          alt: t("meta.ogAlt", { name }),
         },
       ],
     },
@@ -110,6 +123,7 @@ function safeExternalUrl(value: unknown): string | null {
 }
 
 export default async function Home() {
+  const t = await getTranslations("public");
   const { settings, services, hours, staff } = await landingData();
   const name = settings?.name || "Booking Core";
   const locale = settings?.locale ?? "es-ES";
@@ -143,12 +157,8 @@ export default async function Home() {
     rangesByDay.set(hour.dayOfWeek, list);
   }
   const logo = safeImageUrl(settings?.logoUrl);
-  const shortDescription =
-    settings?.shortDescription ||
-    "Cortes de precisión, afeitado clásico y cuidado real. Sin prisas. Con carácter.";
-  const longDescription =
-    settings?.longDescription ||
-    "Somos una barbería urbana para gente que cuida su estilo. Trabajamos el detalle, respetamos tu tiempo y te enviamos a la calle con una imagen que habla por ti.";
+  const shortDescription = settings?.shortDescription || t("description.short");
+  const longDescription = settings?.longDescription || t("description.long");
   const whatsapp = settings?.whatsapp?.replace(/[^\d+]/g, "");
   const socialSameAs = socialLinks.map(([, href]) => href);
   const businessSchema = {
@@ -256,11 +266,11 @@ export default async function Home() {
           <div className="mx-auto flex min-h-[calc(100svh-4.5rem)] w-full max-w-6xl flex-col justify-end px-4 pb-14 pt-24 sm:px-6 sm:pb-20">
             <p className="mb-5 flex items-center gap-3 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
               <span className="inline-block h-px w-10 bg-[#f59e0b]" aria-hidden="true" />
-              Barbería urbana
+              {t("hero.eyebrow")}
             </p>
             <h1 className="barber-display max-w-4xl text-[clamp(3.8rem,13vw,8.8rem)] leading-[0.86] text-[#f8f3ea]">
-              Corte clásico.
-              <span className="block text-[#f59e0b]">Actitud urbana.</span>
+              {t("hero.titleLine1")}
+              <span className="block text-[#f59e0b]">{t("hero.titleAccent")}</span>
             </h1>
             <p className="mt-6 max-w-xl text-base leading-relaxed text-[#e7e1d6]/85 sm:text-lg">
               {shortDescription}
@@ -272,18 +282,18 @@ export default async function Home() {
                   href="/reservar"
                   className="inline-flex min-h-12 items-center rounded-full bg-[#f59e0b] px-6 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] transition-colors hover:bg-[#fbbf24] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f59e0b]"
                 >
-                  Reservar cita
+                  {t("hero.book")}
                 </Link>
               ) : (
                 <span className="rounded-full border border-white/15 px-4 py-3 text-sm text-[#e7e1d6]/80">
-                  Reservas online pausadas
+                  {t("hero.bookingPaused")}
                 </span>
               )}
               <Link
                 href="#servicios"
                 className="inline-flex min-h-12 items-center rounded-full border border-white/20 px-6 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
               >
-                Ver servicios
+                {t("hero.viewServices")}
               </Link>
               {settings?.phone ? (
                 <a
@@ -298,9 +308,9 @@ export default async function Home() {
 
             <dl className="mt-12 grid max-w-2xl grid-cols-3 gap-4 border-t border-white/15 pt-5 text-xs uppercase tracking-[0.18em] text-[#e7e1d6]/70 sm:gap-8 sm:text-sm">
               {[
-                ["01", "Tradición"],
-                ["02", "Precisión"],
-                ["03", "Actitud"],
+                ["01", t("hero.values.tradition")],
+                ["02", t("hero.values.precision")],
+                ["03", t("hero.values.attitude")],
               ].map(([number, label]) => (
                 <div key={number} className="flex flex-col gap-1">
                   <dt className="barber-display text-2xl tracking-normal text-[#f59e0b]">
@@ -323,24 +333,23 @@ export default async function Home() {
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
               <div>
                 <p className="mb-3 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
-                  La carta
+                  {t("services.eyebrow")}
                 </p>
                 <h2
                   id="services-heading"
                   className="barber-display text-5xl leading-none text-[#f8f3ea] sm:text-7xl"
                 >
-                  Servicios y precios
+                  {t("services.title")}
                 </h2>
               </div>
               <p className="max-w-md text-sm leading-relaxed text-[#e7e1d6]/65">
-                Elige lo que necesitas. Nosotros ponemos el oficio, el producto y
-                el tiempo para hacerlo bien.
+                {t("services.description")}
               </p>
             </div>
 
             {services.length === 0 ? (
               <p className="mt-10 rounded-2xl border border-dashed border-white/15 p-6 text-sm text-[#e7e1d6]/70">
-                Todavía no hay servicios publicados.
+                {t("services.empty")}
               </p>
             ) : (
               <ul className="mt-10 grid gap-4 md:grid-cols-2">
@@ -354,7 +363,7 @@ export default async function Home() {
                         {String(index + 1).padStart(2, "0")}
                       </span>
                       <span className="rounded-full border border-white/10 px-3 py-1 text-xs font-medium text-[#e7e1d6]/70">
-                        {service.durationMinutes} min
+                        {t("services.duration", { minutes: service.durationMinutes })}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -374,9 +383,9 @@ export default async function Home() {
                       <Link
                         href={`/reservar?service=${service.id}`}
                         className="mt-auto inline-flex min-h-11 items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#f4efe6] transition-colors group-hover:text-[#f59e0b]"
-                        aria-label={`Reservar ${service.name}`}
+                        aria-label={t("services.bookAria", { service: service.name })}
                       >
-                        Reservar
+                        {t("services.book")}
                         <span aria-hidden="true">→</span>
                       </Link>
                     ) : null}
@@ -394,7 +403,7 @@ export default async function Home() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/images/barber/beard-1000.webp"
-                alt="Barbero perfilando una barba con navaja"
+                alt={t("philosophy.images.beardAlt")}
                 width={1000}
                 height={1500}
                 loading="lazy"
@@ -404,7 +413,7 @@ export default async function Home() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/images/barber/shave-1000.webp"
-                alt="Cliente recibiendo un afeitado clásico"
+                alt={t("philosophy.images.shaveAlt")}
                 width={1000}
                 height={667}
                 loading="lazy"
@@ -414,19 +423,19 @@ export default async function Home() {
             </div>
             <div>
               <p className="mb-3 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
-                Nuestra forma de trabajar
+                {t("philosophy.eyebrow")}
               </p>
               <h2 className="barber-display text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
-                No es solo un corte.
+                {t("philosophy.title")}
               </h2>
               <p className="mt-5 whitespace-pre-line text-base leading-relaxed text-[#e7e1d6]/75">
                 {longDescription}
               </p>
               <ul className="mt-7 flex flex-col gap-3 text-sm text-[#e7e1d6]/85">
                 {[
-                  "Asesoría de estilo según tu pelo y tu rutina.",
-                  "Acabados limpios, productos de calidad y cero prisas.",
-                  "Reserva online rápida y recordatorio antes de tu cita.",
+                  t("philosophy.bullets.style"),
+                  t("philosophy.bullets.finish"),
+                  t("philosophy.bullets.booking"),
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-3">
                     <span
@@ -450,13 +459,13 @@ export default async function Home() {
           >
             <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
               <p className="mb-3 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
-                Las manos detrás de la silla
+                {t("team.eyebrow")}
               </p>
               <h2
                 id="team-heading"
                 className="barber-display text-5xl leading-none text-[#f8f3ea] sm:text-7xl"
               >
-                El equipo
+                {t("team.title")}
               </h2>
               <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {staff.map((member) => {
@@ -493,7 +502,7 @@ export default async function Home() {
                           {member.firstName} {member.lastName}
                         </h3>
                         <p className="text-sm font-medium text-[#f59e0b]">
-                          {member.specialty || "Barbero"}
+                          {member.specialty || t("team.fallbackRole")}
                         </p>
                         {member.bio ? (
                           <p className="text-sm leading-relaxed text-[#e7e1d6]/65">
@@ -521,18 +530,17 @@ export default async function Home() {
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
               <div>
                 <p className="mb-3 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
-                  El taller
+                  {t("gallery.eyebrow")}
                 </p>
                 <h2
                   id="gallery-heading"
                   className="barber-display text-5xl leading-none text-[#f8f3ea] sm:text-7xl"
                 >
-                  Galería
+                  {t("gallery.title")}
                 </h2>
               </div>
               <p className="max-w-sm text-sm leading-relaxed text-[#e7e1d6]/65">
-                Cuero, acero, luz cálida y el sonido de la máquina. Así se
-                trabaja aquí.
+                {t("gallery.description")}
               </p>
             </div>
             <ul className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -544,7 +552,7 @@ export default async function Home() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={image.src}
-                    alt={image.alt}
+                    alt={t(`gallery.images.${image.altKey}`)}
                     width={1000}
                     height={667}
                     loading="lazy"
@@ -567,18 +575,17 @@ export default async function Home() {
             <div className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16">
               <div>
                 <p className="mb-3 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
-                  Te esperamos
+                  {t("location.eyebrow")}
                 </p>
                 <h2
                   id="location-heading"
                   className="barber-display text-5xl leading-none text-[#f8f3ea] sm:text-7xl"
                 >
-                  Tu próximo corte
-                  <span className="block text-[#f59e0b]">empieza aquí.</span>
+                  {t("location.titleLine1")}
+                  <span className="block text-[#f59e0b]">{t("location.titleAccent")}</span>
                 </h2>
                 <p className="mt-5 max-w-xl text-base leading-relaxed text-[#e7e1d6]/70">
-                  Reserva en menos de un minuto. Si tienes cualquier duda,
-                  llámanos o escríbenos por WhatsApp.
+                  {t("location.description")}
                 </p>
                 <div className="mt-7 flex flex-wrap gap-3">
                   {onlineBooking ? (
@@ -586,7 +593,7 @@ export default async function Home() {
                       href="/reservar"
                       className="inline-flex min-h-12 items-center rounded-full bg-[#f59e0b] px-6 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] transition-colors hover:bg-[#fbbf24]"
                     >
-                      Reservar cita
+                      {t("location.book")}
                     </Link>
                   ) : null}
                   {settings?.phone ? (
@@ -594,7 +601,7 @@ export default async function Home() {
                       href={`tel:${settings.phone}`}
                       className="inline-flex min-h-12 items-center rounded-full border border-white/20 px-6 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
                     >
-                      Llamar {settings.phone}
+                      {t("location.call", { phone: settings.phone })}
                     </a>
                   ) : null}
                   {whatsapp ? (
@@ -604,7 +611,7 @@ export default async function Home() {
                       rel="noreferrer"
                       className="inline-flex min-h-12 items-center rounded-full border border-white/20 px-6 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
                     >
-                      WhatsApp
+                      {t("location.whatsapp")}
                     </a>
                   ) : null}
                 </div>
@@ -612,7 +619,7 @@ export default async function Home() {
                 <div className="mt-10 grid gap-6 sm:grid-cols-2">
                   <div className="rounded-2xl border border-white/10 bg-[#171717] p-5">
                     <h3 className="barber-display text-2xl text-[#f8f3ea]">
-                      Horario
+                      {t("location.hoursTitle")}
                     </h3>
                     <dl className="mt-3 flex flex-col gap-2 text-sm">
                       {days.map((day) => {
@@ -623,11 +630,11 @@ export default async function Home() {
                             className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 border-b border-white/5 pb-2 last:border-b-0 last:pb-0"
                           >
                             <dt className="font-medium text-[#e7e1d6]">
-                              {DAY_NAMES[day]}
+                              {t(`days.${DAY_KEYS[day]}`)}
                             </dt>
                             <dd className="text-right text-[#e7e1d6]/65">
                               {ranges.length === 0
-                                ? "Cerrado"
+                                ? t("location.closed")
                                 : ranges
                                     .map(
                                       (range) =>
@@ -643,14 +650,14 @@ export default async function Home() {
 
                   <div className="rounded-2xl border border-white/10 bg-[#171717] p-5">
                     <h3 className="barber-display text-2xl text-[#f8f3ea]">
-                      Dónde estamos
+                      {t("location.whereTitle")}
                     </h3>
                     <div className="mt-3 flex flex-col gap-2 text-sm text-[#e7e1d6]/75">
                       {address ? (
                         <p className="leading-relaxed">{address}</p>
                       ) : (
                         <p className="text-[#e7e1d6]/65">
-                          Dirección no configurada.
+                          {t("location.addressMissing")}
                         </p>
                       )}
                       {mapUrl ? (
@@ -660,7 +667,7 @@ export default async function Home() {
                           rel="noreferrer"
                           className="inline-flex min-h-11 items-center font-semibold text-[#f59e0b] hover:text-[#fbbf24]"
                         >
-                          Ver en Google Maps →
+                          {t("location.openMaps")}
                         </a>
                       ) : null}
                       {settings?.email ? (
@@ -696,7 +703,7 @@ export default async function Home() {
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/images/barber/hero-800.webp"
-                  alt="Interior de la barbería con sillones y espejos"
+                  alt={t("location.images.interiorAlt")}
                   width={800}
                   height={532}
                   loading="lazy"
@@ -707,7 +714,7 @@ export default async function Home() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/images/barber/chair-1000.webp"
-                    alt="Sillón de barbero de cuero"
+                    alt={t("location.images.chairAlt")}
                     width={1000}
                     height={667}
                     loading="lazy"
@@ -717,7 +724,7 @@ export default async function Home() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/images/barber/tools-1000.webp"
-                    alt="Herramientas de barbería"
+                    alt={t("location.images.toolsAlt")}
                     width={1000}
                     height={667}
                     loading="lazy"

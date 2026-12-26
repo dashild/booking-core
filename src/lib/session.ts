@@ -2,8 +2,11 @@
 import { cache } from "react";
 import { headers } from "next/headers";
 
+import type { Locale } from "@dashild/core";
+
 import { getAuth } from "./auth";
 import { loadAuthorization } from "../domain/rbac";
+import { normalizeLocale } from "../i18n/config";
 import { prisma } from "./prisma";
 
 export interface AppCurrentUser {
@@ -14,6 +17,7 @@ export interface AppCurrentUser {
   role: string;
   roles: string[];
   permissions: string[];
+  locale: Locale | undefined;
 }
 
 /**
@@ -30,12 +34,13 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<App
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, name: true, email: true, emailVerified: true, role: true },
+    select: { id: true, name: true, email: true, emailVerified: true, role: true, locale: true },
   });
   if (!user) return null;
   const authorization = await loadAuthorization(prisma, user.id);
   return {
     ...user,
+    locale: user.locale ? normalizeLocale(user.locale) : undefined,
     roles: [user.role],
     permissions: authorization.permissions,
   };

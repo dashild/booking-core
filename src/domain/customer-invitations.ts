@@ -280,7 +280,13 @@ export async function unlinkCustomerAccount(
         identifier: { startsWith: INVITATION_PREFIX },
       },
     });
-    await tx.session.deleteMany({ where: { userId: customer.userId } });
+    const sessionsRevoked = await tx.session.deleteMany({
+      where: { userId: customer.userId },
+    });
+    const actor = await resolveAuditActor(tx, {
+      actorUserId,
+      channel: "panel",
+    });
     const removePending =
       Boolean(user) &&
       user!.role === "customer" &&
@@ -289,14 +295,37 @@ export async function unlinkCustomerAccount(
     if (removePending) {
       await tx.user.deleteMany({ where: { id: customer.userId, role: "customer" } });
     }
+    if (sessionsRevoked.count > 0) {
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.securitySessionsRevokedAll,
+        entityType: "User",
+        entityId: customer.userId,
+        actor,
+        reason: "Cuenta web desvinculada: sesiones revocadas",
+        newValues: {
+          sessionCount: sessionsRevoked.count,
+          scope: "customer_unlink",
+        },
+        customerVisible: false,
+      });
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.securityAlert,
+        entityType: "User",
+        entityId: customer.userId,
+        actor,
+        reason: "Sesiones revocadas al desvincular cuenta web",
+        newValues: {
+          sessionCount: sessionsRevoked.count,
+          scope: "customer_unlink",
+        },
+        customerVisible: false,
+      });
+    }
     await writeAuditEvent(tx, {
       eventType: AUDIT_EVENT_TYPES.customerIdentityUnlinked,
       entityType: "Customer",
       entityId: customer.id,
-      actor: await resolveAuditActor(tx, {
-        actorUserId,
-        channel: "panel",
-      }),
+      actor,
       reason: removePending
         ? "Invitación pendiente eliminada y cuenta desvinculada"
         : "Cuenta web desvinculada",

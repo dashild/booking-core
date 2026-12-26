@@ -445,6 +445,15 @@ async function applyBookingStatusCore(
     data: updateData,
   });
 
+  if (input.target === "cancelled" || input.target === "expired") {
+    // Un enlace de gestión de invitado no debe seguir operativo tras cancelar
+    // o caducar la reserva.
+    await tx.bookingAccessToken.updateMany({
+      where: { bookingId: booking.id, revokedAt: null },
+      data: { revokedAt: input.now },
+    });
+  }
+
   const itemData: Prisma.BookingItemUpdateManyMutationInput = {
     fulfillment: statuses.fulfillmentStatus,
     ...(input.actualStartedAt !== undefined
@@ -1456,6 +1465,13 @@ export async function correctBookingStatus(
               }),
         },
       });
+
+      if (input.toStatus === "cancelled" || input.toStatus === "expired") {
+        await tx.bookingAccessToken.updateMany({
+          where: { bookingId: booking.id, revokedAt: null },
+          data: { revokedAt: now },
+        });
+      }
 
       if (targetRange) {
         const active = state.allocation;

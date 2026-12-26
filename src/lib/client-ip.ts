@@ -81,6 +81,9 @@ export function extractClientIp(
   }
 
   if (config.mode === "proxy") {
+    // Sin TRUSTED_PROXY_IPS el modo proxy falla cerrado: no se confía en
+    // cabeceras que el cliente podría falsificar directamente.
+    if (config.trustedProxies.length === 0) return "local";
     const forwarded = headers.get("x-forwarded-for");
     if (forwarded) {
       const hops = forwarded

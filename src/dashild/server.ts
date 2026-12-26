@@ -17,6 +17,8 @@ import type {
 
 import { panel } from "./panel";
 import { runtime } from "./runtime";
+import { StepUpRequiredError } from "../domain/auth-security";
+import { assertPanelActionSecurity } from "../lib/auth-security";
 import { assertDemoDatabaseIsolation, isDemoMode } from "../lib/demo";
 import { kickNotificationOutbox } from "../lib/outbox-kick";
 import { DEMO_PANEL_WRITE_BUDGET, isDemoRateLimited } from "../lib/rate-limit";
@@ -45,6 +47,28 @@ async function demoPanelWriteLimited(): Promise<boolean> {
     DEMO_PANEL_WRITE_BUDGET.limit,
     DEMO_PANEL_WRITE_BUDGET.windowMs,
   );
+}
+
+async function panelSecurityMessage(user: unknown): Promise<string | null> {
+  try {
+    await assertPanelActionSecurity(
+      user as {
+        id?: string | null;
+        role?: string | null;
+        roles?: readonly string[] | null;
+      },
+    );
+    return null;
+  } catch (error) {
+    if (error instanceof StepUpRequiredError) return error.message;
+    if (error instanceof Error && "code" in error && error.code === "MFA_ENROLLMENT_REQUIRED") {
+      return error.message;
+    }
+    console.error("No se pudo comprobar la seguridad de la sesión del panel", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return "No se pudo verificar tu sesión. Vuelve a iniciar sesión o confirma tu identidad para continuar.";
+  }
 }
 
 export async function toggleTheme(formData: FormData): Promise<void> {
@@ -85,6 +109,8 @@ export async function saveResource(input: {
   if (!user) {
     return { ok: false, message: translate(panel.locale, "error.session") };
   }
+  const securityMessage = await panelSecurityMessage(user);
+  if (securityMessage) return { ok: false, message: securityMessage };
   assertDemoRuntime();
   if (await demoPanelWriteLimited()) {
     return { ok: false, message: DEMO_WRITE_LIMIT_MESSAGE };
@@ -113,6 +139,8 @@ export async function deleteResource(input: {
   if (!user) {
     return { ok: false, message: translate(panel.locale, "error.session") };
   }
+  const securityMessage = await panelSecurityMessage(user);
+  if (securityMessage) return { ok: false, message: securityMessage };
   assertDemoRuntime();
   if (await demoPanelWriteLimited()) {
     return { ok: false, message: DEMO_WRITE_LIMIT_MESSAGE };
@@ -132,6 +160,8 @@ export async function runResourceAction(
   if (!user) {
     return { ok: false, message: translate(panel.locale, "error.session") };
   }
+  const securityMessage = await panelSecurityMessage(user);
+  if (securityMessage) return { ok: false, message: securityMessage };
   assertDemoRuntime();
   if (await demoPanelWriteLimited()) {
     return { ok: false, message: DEMO_WRITE_LIMIT_MESSAGE };
@@ -149,6 +179,8 @@ export async function runRelationAction(
   if (!user) {
     return { ok: false, message: translate(panel.locale, "error.session") };
   }
+  const securityMessage = await panelSecurityMessage(user);
+  if (securityMessage) return { ok: false, message: securityMessage };
   assertDemoRuntime();
   if (await demoPanelWriteLimited()) {
     return { ok: false, message: DEMO_WRITE_LIMIT_MESSAGE };

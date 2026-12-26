@@ -28,6 +28,7 @@ import {
 } from "./booking-lifecycle";
 import { expireExpiredHolds } from "./holds";
 import { lockOccupancyScopes } from "./locks";
+import { requireUserPermission } from "./rbac";
 import {
   allocateResourcesForBookingItem,
   releaseResourcesForBooking,
@@ -264,6 +265,9 @@ async function rescheduleBookingCore(input: {
         );
       }
     }
+    if (input.actor === "admin" && input.actorUserId) {
+      await requireUserPermission(prisma, input.actorUserId, "booking.reschedule");
+    }
     const actor = await resolveAuditActor(prisma, {
       actorUserId: input.actorUserId ?? null,
       actorType: input.actor === "admin" ? "admin" : "customer",
@@ -289,6 +293,9 @@ async function rescheduleBookingCore(input: {
   let updated: { id: string; startsAt: Date; endsAt: Date };
   try {
     updated = await prisma.$transaction(async (tx) => {
+      if (input.actor === "admin" && input.actorUserId) {
+        await requireUserPermission(tx, input.actorUserId, "booking.reschedule");
+      }
       const initial = await tx.booking.findUnique({
         where: { id: input.bookingId },
         select: {

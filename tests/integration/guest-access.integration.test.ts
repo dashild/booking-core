@@ -8,6 +8,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import type { Prisma } from "@prisma/client";
 
 import { dateInTimeZone, localTimeToInstant } from "../../src/domain/availability";
+import { expirePendingBooking } from "../../src/domain/booking-lifecycle";
 import { BookingError, createBooking } from "../../src/domain/bookings";
 import {
   cancelGuestBooking,
@@ -277,6 +278,48 @@ test("invitado: enlace caducado/inválido no da acceso y cancelación respeta re
     assert.equal(cancelled.status, "cancelled");
     assert.equal(cancelled.cancellationReason, "Imprevisto");
     assert.ok(cancelled.events.some((event) => event.type === "cancelled"));
+    assert.equal(await getBookingForGuestToken(artifacts.accessToken, now), null);
+    const revoked = await prisma.bookingAccessToken.findFirstOrThrow({
+      where: { bookingId: booking.id },
+    });
+    assert.ok(revoked.revokedAt);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("invitado: caducar una reserva revoca los tokens de acceso activos", async () => {
+  const f = await prepareFixture(false);
+  try {
+    const now = new Date();
+    const booking = await createBooking({
+      customerId: f.customer.id,
+      staffId: f.staff.id,
+      serviceId: f.service.id,
+      startsAt: f.startsAt,
+      source: "online",
+      guestVerificationRequired: true,
+      actor: { type: "customer" },
+    }, now);
+    const artifacts = await createGuestBookingArtifacts(booking.id, {
+      requireVerification: false,
+      method: "link",
+      now,
+    });
+    assert.ok(await getBookingForGuestToken(artifacts.accessToken, now));
+
+    await expirePendingBooking({
+      bookingId: booking.id,
+      force: true,
+      reason: "Caducada en prueba",
+      now,
+    });
+    assert.equal(await getBookingForGuestToken(artifacts.accessToken, now), null);
+    const tokens = await prisma.bookingAccessToken.findMany({
+      where: { bookingId: booking.id },
+    });
+    assert.ok(tokens.length > 0);
+    assert.ok(tokens.every((token) => token.revokedAt !== null));
   } finally {
     await f.cleanup();
   }

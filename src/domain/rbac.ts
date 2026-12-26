@@ -5,6 +5,12 @@ import type {
 } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
+import {
+  AUDIT_EVENT_TYPES,
+  resolveAuditActor,
+  writeAuditEvent,
+  type AuditActorInput,
+} from "./audit";
 
 type DbClient = Prisma.TransactionClient | PrismaClient;
 
@@ -39,6 +45,16 @@ export const PERMISSION_CATALOG = [
   { key: "customer.block_online", group: "Clientes", label: "Bloquear reservas online" },
   { key: "customer.review_claim", group: "Clientes", label: "Revisar reclamaciones" },
   { key: "customer.export", group: "Clientes", label: "Exportar clientes" },
+  { key: "customer.import", group: "Clientes", label: "Importar clientes" },
+  { key: "customer.manage_custom_fields", group: "Clientes", label: "Definir campos personalizados" },
+  { key: "customer.edit_custom_fields", group: "Clientes", label: "Editar valores de campos personalizados" },
+  { key: "privacy.view", group: "Privacidad", label: "Ver solicitudes y retención" },
+  { key: "privacy.review", group: "Privacidad", label: "Revisar y aprobar solicitudes de privacidad" },
+  { key: "privacy.execute", group: "Privacidad", label: "Ejecutar exportación, rectificación o anonimización" },
+  { key: "privacy.retention", group: "Privacidad", label: "Gestionar políticas y ejecuciones de retención" },
+  { key: "security.view", group: "Seguridad", label: "Ver sesiones y alertas de seguridad" },
+  { key: "security.manage_sessions", group: "Seguridad", label: "Revocar sesiones de usuarios" },
+  { key: "notification.manage", group: "Notificaciones", label: "Gestionar plantillas, recordatorios y preferencias" },
   { key: "staff.view", group: "Personal", label: "Ver personal" },
   { key: "staff.view_others", group: "Personal", label: "Ver otros profesionales" },
   { key: "staff.view_contact", group: "Personal", label: "Ver contacto del personal" },
@@ -112,6 +128,8 @@ const RECEPTIONIST_PERMISSIONS: readonly PermissionKey[] = [
   "customer.block_online",
   "customer.review_claim",
   "customer.export",
+  "customer.import",
+  "customer.edit_custom_fields",
   "staff.view",
   "staff.view_others",
   "staff.view_contact",
@@ -261,9 +279,21 @@ export async function loadAuthorization(
   ]);
   const allowStaffOtherAgendas =
     options.allowStaffOtherAgendas ?? settings?.allowStaffOtherAgendas ?? false;
+  // Los roles integrados no se editan: su catálogo base en código es la
+  // garantía de que permisos nuevos (p. ej. security.*) llegan al owner sin
+  // depender de una semilla histórica incompleta. Las excepciones siguen
+  // aplicando deny > allow > rol.
+  const rolePermissionKeys = new Set(
+    rolePermissions.map((entry) => entry.permission),
+  );
+  if (isBuiltInRole(user.role)) {
+    for (const permission of BUILT_IN_ROLE_PERMISSIONS[user.role]) {
+      rolePermissionKeys.add(permission);
+    }
+  }
   const resolved = resolvePermissions({
     role: user.role,
-    rolePermissions: rolePermissions.map((entry) => entry.permission),
+    rolePermissions: [...rolePermissionKeys],
     exceptions: exceptions.map((entry) => ({
       permission: entry.permission,
       effect: entry.effect,
@@ -358,9 +388,13 @@ async function countOtherRbacManagers(
   const roleKeys = new Set(rolePermissions.map((entry) => entry.roleKey));
   let managers = 0;
   for (const user of users) {
+    const rolePermissionSet = new Set<string>(
+      isBuiltInRole(user.role) ? BUILT_IN_ROLE_PERMISSIONS[user.role] : [],
+    );
+    if (roleKeys.has(user.role)) rolePermissionSet.add("rbac.manage");
     const allowed = resolvePermissions({
       role: user.role,
-      rolePermissions: roleKeys.has(user.role) ? ["rbac.manage"] : [],
+      rolePermissions: [...rolePermissionSet],
       exceptions: exceptions
         .filter((entry) => entry.userId === user.id)
         .map((entry) => ({ permission: "rbac.manage", effect: entry.effect })),
@@ -380,6 +414,60 @@ async function assertNotLastRbacManager(
   if ((await countOtherRbacManagers(tx, userId)) === 0) {
     throw new RbacError("Debe quedar al menos un usuario con permiso para gestionar roles y permisos.");
   }
+}
+
+async function revokeSessionsForRbac(
+  tx: Prisma.TransactionClient,
+  input: {
+    userId: string;
+    actor: AuditActorInput;
+    reason: string;
+    scope: "role_change" | "permission_exception" | "role_permissions";
+    now?: Date;
+  },
+): Promise<number> {
+  const now = input.now ?? new Date();
+  const deleted = await tx.session.deleteMany({
+    where: { userId: input.userId },
+  });
+  await writeAuditEvent(tx, {
+    eventType: AUDIT_EVENT_TYPES.securitySessionsRevokedAll,
+    entityType: "User",
+    entityId: input.userId,
+    actor: input.actor,
+    reason: input.reason,
+    newValues: {
+      sessionCount: deleted.count,
+      scope: input.scope,
+      revokedAt: now.toISOString(),
+    },
+    customerVisible: false,
+    createdAt: now,
+  });
+  return deleted.count;
+}
+
+async function writeRbacSecurityAlert(
+  tx: Prisma.TransactionClient,
+  input: {
+    actor: AuditActorInput;
+    entityType: string;
+    entityId: string;
+    reason: string;
+    newValues?: Record<string, unknown>;
+    now?: Date;
+  },
+): Promise<void> {
+  await writeAuditEvent(tx, {
+    eventType: AUDIT_EVENT_TYPES.securityAlert,
+    entityType: input.entityType,
+    entityId: input.entityId,
+    actor: input.actor,
+    reason: input.reason,
+    newValues: input.newValues ?? null,
+    customerVisible: false,
+    createdAt: input.now ?? new Date(),
+  });
 }
 
 export async function createCustomRole(input: {
@@ -419,21 +507,21 @@ export async function updateCustomRolePermissions(input: {
 }): Promise<void> {
   const permissions = validatePermissionList(input.permissions);
   await prisma.$transaction(async (tx) => {
-    await requireUserPermission(tx, input.actorUserId, "rbac.manage");
+    const authorization = await requireUserPermission(tx, input.actorUserId, "rbac.manage");
     const role = await tx.role.findUnique({
       where: { key: input.roleKey },
       select: { key: true, builtIn: true },
     });
     if (!role) throw new RbacError("Rol no encontrado.");
     if (role.builtIn) throw new RbacError("Los roles integrados no se modifican.");
-    const hadRbacManage = Boolean(
-      await tx.rolePermission.findUnique({
-        where: {
-          roleKey_permission: { roleKey: role.key, permission: "rbac.manage" },
-        },
+    const previousPermissions = (
+      await tx.rolePermission.findMany({
+        where: { roleKey: role.key },
         select: { permission: true },
-      }),
-    );
+        orderBy: { permission: "asc" },
+      })
+    ).map((entry) => entry.permission);
+    const hadRbacManage = previousPermissions.includes("rbac.manage");
     if (hadRbacManage && !permissions.includes("rbac.manage")) {
       const users = await tx.user.findMany({
         where: { role: role.key },
@@ -456,6 +544,44 @@ export async function updateCustomRolePermissions(input: {
         })),
       });
     }
+    const actor = await resolveAuditActor(tx, {
+      actorUserId: input.actorUserId,
+      actorRole: authorization.role,
+      channel: "panel",
+    });
+    const affectedUsers = await tx.user.findMany({
+      where: { role: role.key },
+      select: { id: true },
+    });
+    let revokedSessions = 0;
+    for (const user of affectedUsers) {
+      revokedSessions += await revokeSessionsForRbac(tx, {
+        userId: user.id,
+        actor,
+        reason: `Permisos del rol ${role.key} actualizados`,
+        scope: "role_permissions",
+      });
+    }
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.rbacRoleUpdated,
+      entityType: "Role",
+      entityId: role.key,
+      actor,
+      reason: "Permisos de rol personalizado actualizados",
+      oldValues: { permissions: previousPermissions },
+      newValues: { permissions: [...permissions], sessionCount: revokedSessions },
+      customerVisible: false,
+    });
+    await writeRbacSecurityAlert(tx, {
+      actor,
+      entityType: "Role",
+      entityId: role.key,
+      reason: "Cambio de permisos de rol",
+      newValues: {
+        permissions: [...permissions],
+        sessionCount: revokedSessions,
+      },
+    });
   });
 }
 
@@ -486,7 +612,7 @@ export async function assignUserRole(input: {
 }): Promise<void> {
   const roleKey = normalizeRoleKey(input.roleKey);
   await prisma.$transaction(async (tx) => {
-    await requireUserPermission(tx, input.actorUserId, "rbac.manage");
+    const authorization = await requireUserPermission(tx, input.actorUserId, "rbac.manage");
     const [user, role] = await Promise.all([
       tx.user.findUnique({
         where: { id: input.userId },
@@ -507,6 +633,38 @@ export async function assignUserRole(input: {
       where: { userId: user.id },
       data: { panelRole: roleKey === "customer" ? null : roleKey },
     });
+    const actor = await resolveAuditActor(tx, {
+      actorUserId: input.actorUserId,
+      actorRole: authorization.role,
+      channel: "panel",
+    });
+    const revokedSessions = await revokeSessionsForRbac(tx, {
+      userId: user.id,
+      actor,
+      reason: "Rol de usuario actualizado",
+      scope: "role_change",
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.rbacUserRoleChanged,
+      entityType: "User",
+      entityId: user.id,
+      actor,
+      reason: "Rol de usuario actualizado",
+      oldValues: { role: user.role },
+      newValues: { role: roleKey, sessionCount: revokedSessions },
+      customerVisible: false,
+    });
+    await writeRbacSecurityAlert(tx, {
+      actor,
+      entityType: "User",
+      entityId: user.id,
+      reason: "Cambio de rol de usuario",
+      newValues: {
+        role: roleKey,
+        previousRole: user.role,
+        sessionCount: revokedSessions,
+      },
+    });
   });
 }
 
@@ -524,11 +682,22 @@ export async function setUserPermissionException(input: {
     throw new RbacError("Efecto no válido.");
   }
   await prisma.$transaction(async (tx) => {
-    await requireUserPermission(tx, input.actorUserId, "rbac.manage");
-    const user = await tx.user.findUnique({
-      where: { id: input.userId },
-      select: { id: true },
-    });
+    const authorization = await requireUserPermission(tx, input.actorUserId, "rbac.manage");
+    const [user, previous] = await Promise.all([
+      tx.user.findUnique({
+        where: { id: input.userId },
+        select: { id: true },
+      }),
+      tx.userPermission.findUnique({
+        where: {
+          userId_permission: {
+            userId: input.userId,
+            permission: input.permission,
+          },
+        },
+        select: { effect: true, reason: true },
+      }),
+    ]);
     if (!user) throw new RbacError("Usuario no encontrado.");
     if (input.effect === "deny" && input.permission === "rbac.manage") {
       await assertNotLastRbacManager(tx, user.id);
@@ -551,6 +720,44 @@ export async function setUserPermissionException(input: {
         reason: input.reason?.trim().slice(0, 500) || null,
       },
     });
+    const actor = await resolveAuditActor(tx, {
+      actorUserId: input.actorUserId,
+      actorRole: authorization.role,
+      channel: "panel",
+    });
+    const revokedSessions = await revokeSessionsForRbac(tx, {
+      userId: user.id,
+      actor,
+      reason: `Excepción de permiso ${input.permission} actualizada`,
+      scope: "permission_exception",
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.rbacUserPermissionChanged,
+      entityType: "User",
+      entityId: user.id,
+      actor,
+      reason: input.reason?.trim() || "Excepción individual de permiso actualizada",
+      oldValues: previous
+        ? { permission: input.permission, effect: previous.effect }
+        : null,
+      newValues: {
+        permission: input.permission,
+        effect: input.effect,
+        sessionCount: revokedSessions,
+      },
+      customerVisible: false,
+    });
+    await writeRbacSecurityAlert(tx, {
+      actor,
+      entityType: "User",
+      entityId: user.id,
+      reason: "Excepción individual de permiso modificada",
+      newValues: {
+        permission: input.permission,
+        effect: input.effect,
+        sessionCount: revokedSessions,
+      },
+    });
   });
 }
 
@@ -560,9 +767,49 @@ export async function removeUserPermissionException(input: {
   actorUserId: string;
 }): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    await requireUserPermission(tx, input.actorUserId, "rbac.manage");
-    await tx.userPermission.deleteMany({
+    const authorization = await requireUserPermission(tx, input.actorUserId, "rbac.manage");
+    const previous = await tx.userPermission.findUnique({
+      where: {
+        userId_permission: {
+          userId: input.userId,
+          permission: input.permission,
+        },
+      },
+      select: { effect: true },
+    });
+    const deleted = await tx.userPermission.deleteMany({
       where: { userId: input.userId, permission: input.permission },
+    });
+    if (deleted.count === 0) return;
+    const actor = await resolveAuditActor(tx, {
+      actorUserId: input.actorUserId,
+      actorRole: authorization.role,
+      channel: "panel",
+    });
+    const revokedSessions = await revokeSessionsForRbac(tx, {
+      userId: input.userId,
+      actor,
+      reason: `Excepción de permiso ${input.permission} eliminada`,
+      scope: "permission_exception",
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.rbacUserPermissionChanged,
+      entityType: "User",
+      entityId: input.userId,
+      actor,
+      reason: "Excepción individual de permiso eliminada",
+      oldValues: previous
+        ? { permission: input.permission, effect: previous.effect }
+        : null,
+      newValues: { permission: input.permission, sessionCount: revokedSessions },
+      customerVisible: false,
+    });
+    await writeRbacSecurityAlert(tx, {
+      actor,
+      entityType: "User",
+      entityId: input.userId,
+      reason: "Excepción individual de permiso eliminada",
+      newValues: { permission: input.permission, sessionCount: revokedSessions },
     });
   });
 }

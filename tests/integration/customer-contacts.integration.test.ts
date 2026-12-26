@@ -11,9 +11,13 @@ import {
   blockCustomerOnline,
   createCustomerWithContacts,
   detectCustomerDuplicates,
+  findOnlineBlockedCustomerByEmail,
   syncPrimaryContacts,
   unblockCustomerOnline,
 } from "../../src/domain/customer-contacts";
+import { createGuestBookingArtifacts } from "../../src/domain/guest-access";
+import { resourceActions } from "../../src/dashild/actions";
+import { customerResource } from "../../src/dashild/resources/customer";
 import { prisma } from "../../src/lib/prisma";
 
 test("contactos compartidos: dos clientes pueden compartir teléfono y el primario se mantiene normalizado", async () => {
@@ -97,6 +101,7 @@ test("bloqueo online: impide nuevas reservas online, conserva historial y permit
   let customerId = "";
   let serviceId = "";
   let staffId = "";
+  const userIds: string[] = [];
 
   try {
     await prisma.businessHour.deleteMany();
@@ -157,6 +162,24 @@ test("bloqueo online: impide nuevas reservas online, conserva historial y permit
     });
     customerId = customer.id;
 
+    const makeActor = async (role: string, label: string) => {
+      const user = await prisma.user.create({
+        data: {
+          id: randomUUID(),
+          name: label,
+          email: `${label}-${suffix}@example.test`,
+          emailVerified: true,
+          role,
+        },
+        select: { id: true },
+      });
+      userIds.push(user.id);
+      return user;
+    };
+    const ownerOne = await makeActor("owner", "owner-uno");
+    const ownerTwo = await makeActor("owner", "owner-dos");
+    const staffActor = await makeActor("staff", "staff-sin-permiso");
+
     const first = await createBooking(
       {
         customerId,
@@ -170,11 +193,20 @@ test("bloqueo online: impide nuevas reservas online, conserva historial y permit
     assert.equal(first.status, "confirmed");
 
     const until = new Date(Date.now() + 2 * 86_400_000);
+    await assert.rejects(
+      blockCustomerOnline({
+        customerId,
+        reason: "Intento sin permiso",
+        until,
+        actorUserId: staffActor.id,
+      }),
+      /No tienes permiso/,
+    );
     await blockCustomerOnline({
       customerId,
       reason: "Impago repetido",
       until,
-      actorUserId: "owner-1",
+      actorUserId: ownerOne.id,
     });
     await assert.rejects(
       blockCustomerOnline({ customerId: "missing", reason: "Prueba" }),
@@ -219,16 +251,24 @@ test("bloqueo online: impide nuevas reservas online, conserva historial y permit
     assert.equal(blocked.active, true);
     assert.equal(blocked.onlineBookingBlocked, true);
     assert.equal(blocked.onlineBookingBlockReason, "Impago repetido");
-    assert.equal(blocked.onlineBookingBlockedById, "owner-1");
+    assert.equal(blocked.onlineBookingBlockedById, ownerOne.id);
     assert.equal(blocked.blockEvents.length, 1);
     assert.equal(blocked.blockEvents[0]?.action, "blocked");
     const savedBookings = await prisma.booking.findMany({ where: { staffId } });
     assert.equal(savedBookings.length, 2);
 
+    await assert.rejects(
+      unblockCustomerOnline({
+        customerId,
+        reason: "Intento sin permiso",
+        actorUserId: staffActor.id,
+      }),
+      /No tienes permiso/,
+    );
     await unblockCustomerOnline({
       customerId,
       reason: "Revisado",
-      actorUserId: "owner-2",
+      actorUserId: ownerTwo.id,
     });
     const unblocked = await prisma.customer.findUniqueOrThrow({
       where: { id: customerId },
@@ -239,8 +279,8 @@ test("bloqueo online: impide nuevas reservas online, conserva historial y permit
     assert.deepEqual(
       unblocked.blockEvents.map((event) => [event.action, event.actorUserId, event.reason]),
       [
-        ["blocked", "owner-1", "Impago repetido"],
-        ["unblocked", "owner-2", "Revisado"],
+        ["blocked", ownerOne.id, "Impago repetido"],
+        ["unblocked", ownerTwo.id, "Revisado"],
       ],
     );
 
@@ -271,6 +311,9 @@ test("bloqueo online: impide nuevas reservas online, conserva historial y permit
       await prisma.customerBlockEvent.deleteMany({ where: { customerId } });
       await prisma.customer.deleteMany({ where: { id: customerId } });
     }
+    if (userIds.length > 0) {
+      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    }
     await prisma.businessHour.deleteMany();
     if (previousHours.length > 0) {
       await prisma.businessHour.createMany({ data: previousHours });
@@ -286,6 +329,289 @@ test("bloqueo online: impide nuevas reservas online, conserva historial y permit
       });
     } else {
       await prisma.businessSettings.deleteMany({ where: { id: 1 } });
+    }
+  }
+});
+
+test("bloqueo online por correo: impide ficha nueva de invitado y creación de artefactos online", async () => {
+  const previousSettings = await prisma.businessSettings.findUnique({ where: { id: 1 } });
+  const previousHours = await prisma.businessHour.findMany();
+  const suffix = randomUUID().slice(0, 8);
+  const customerIds: string[] = [];
+  let staffId = "";
+  let serviceId = "";
+
+  try {
+    await prisma.businessHour.deleteMany();
+    await prisma.businessSettings.upsert({
+      where: { id: 1 },
+      update: {
+        timezone: "Europe/Madrid",
+        slotMinutes: 15,
+        minLeadMinutes: 0,
+        maxLeadDays: 365,
+        gapMinutes: 0,
+        autoConfirm: true,
+        onlineBooking: true,
+        allowGuests: true,
+      },
+      create: {
+        id: 1,
+        name: "Prueba bloqueo correo",
+        timezone: "Europe/Madrid",
+        slotMinutes: 15,
+        minLeadMinutes: 0,
+        maxLeadDays: 365,
+        gapMinutes: 0,
+        autoConfirm: true,
+        onlineBooking: true,
+        allowGuests: true,
+      },
+    });
+    const date = dateInTimeZone(new Date(Date.now() + 7 * 86_400_000), "Europe/Madrid");
+    const dayOfWeek = Temporal.PlainDate.from(date).dayOfWeek % 7;
+    await prisma.businessHour.create({
+      data: { dayOfWeek, opensMinute: 3 * 60, closesMinute: 8 * 60 },
+    });
+    const service = await prisma.service.create({
+      data: {
+        name: `Servicio bloqueo correo ${suffix}`,
+        slug: `block-email-${suffix}`,
+        priceCents: 1500,
+        durationMinutes: 30,
+        bufferMinutes: 0,
+      },
+    });
+    serviceId = service.id;
+    const staff = await prisma.staff.create({
+      data: {
+        firstName: "Profesional",
+        lastName: suffix,
+        services: { connect: { id: service.id } },
+      },
+    });
+    staffId = staff.id;
+    const sharedPhone = `+3465${Math.floor(1000000 + Math.random() * 8999999)}`;
+    const blockedEmail = `bloqueado-${suffix}@example.test`;
+    const blocked = await createCustomerWithContacts(prisma, {
+      firstName: "Bloqueado",
+      lastName: suffix,
+      phone: sharedPhone,
+      email: blockedEmail,
+    });
+    customerIds.push(blocked.id);
+    const blockedOwner = await prisma.user.create({
+      data: {
+        id: randomUUID(),
+        name: "Owner bloqueo",
+        email: `owner-block-${suffix}@example.test`,
+        emailVerified: true,
+        role: "owner",
+      },
+      select: { id: true },
+    });
+    await blockCustomerOnline({
+      customerId: blocked.id,
+      reason: "Impago",
+      actorUserId: blockedOwner.id,
+    });
+
+    assert.deepEqual(
+      await findOnlineBlockedCustomerByEmail(prisma, blockedEmail.toUpperCase()),
+      { id: blocked.id },
+    );
+    // Compartir teléfono no bloquea: solo identifica el correo.
+    assert.equal(
+      await findOnlineBlockedCustomerByEmail(
+        prisma,
+        `otro-${suffix}@example.test`,
+      ),
+      null,
+    );
+
+    const guestSameEmail = await createCustomerWithContacts(prisma, {
+      firstName: "Invitada",
+      lastName: suffix,
+      phone: `+3466${Math.floor(1000000 + Math.random() * 8999999)}`,
+      email: blockedEmail,
+    });
+    customerIds.push(guestSameEmail.id);
+
+    await assert.rejects(
+      createBooking(
+        {
+          customerId: guestSameEmail.id,
+          staffId,
+          serviceId,
+          startsAt: localTimeToInstant(date, 3 * 60, "Europe/Madrid"),
+          source: "online",
+        },
+        new Date(),
+      ),
+      (error: unknown) =>
+        error instanceof BookingError && /No se pueden realizar nuevas reservas online/.test(error.message),
+    );
+
+    // La reserva manual del panel no se bloquea por correo.
+    const manual = await createBooking(
+      {
+        customerId: guestSameEmail.id,
+        staffId,
+        serviceId,
+        startsAt: localTimeToInstant(date, 5 * 60, "Europe/Madrid"),
+        source: "manual",
+      },
+      new Date(),
+    );
+    assert.equal(manual.source, "manual");
+
+    // Mismo teléfono pero otro correo: puede reservar online.
+    const guestSharedPhone = await createCustomerWithContacts(prisma, {
+      firstName: "Comparte teléfono",
+      lastName: suffix,
+      phone: sharedPhone,
+      email: `distinto-${suffix}@example.test`,
+    });
+    customerIds.push(guestSharedPhone.id);
+    const online = await createBooking(
+      {
+        customerId: guestSharedPhone.id,
+        staffId,
+        serviceId,
+        startsAt: localTimeToInstant(date, 4 * 60, "Europe/Madrid"),
+        source: "online",
+      },
+      new Date(),
+    );
+    assert.equal(online.status, "confirmed");
+
+    // Defensa en profundidad: una reserva online ya creada para el correo
+    // bloqueado no puede emitir token/verificación de invitado.
+    const now = new Date();
+    const directStartsAt = localTimeToInstant(date, 6 * 60, "Europe/Madrid");
+    const directBooking = await prisma.booking.create({
+      data: {
+        reference: `BLK-${suffix.toUpperCase()}`,
+        customerId: guestSameEmail.id,
+        staffId,
+        serviceId,
+        startsAt: directStartsAt,
+        endsAt: new Date(directStartsAt.getTime() + 30 * 60_000),
+        occupiedUntil: new Date(directStartsAt.getTime() + 30 * 60_000),
+        durationMinutes: 30,
+        priceCents: 1500,
+        status: "pending",
+        source: "online",
+        guestVerificationRequired: true,
+      },
+      select: { id: true },
+    });
+    await assert.rejects(
+      createGuestBookingArtifacts(directBooking.id, {
+        requireVerification: true,
+        method: "link",
+        now,
+      }),
+      (error: unknown) =>
+        error instanceof BookingError && /No se pueden realizar nuevas reservas online/.test(error.message),
+    );
+    assert.equal(
+      await prisma.bookingAccessToken.count({ where: { bookingId: directBooking.id } }),
+      0,
+    );
+    await prisma.user.deleteMany({ where: { id: blockedOwner.id } });
+  } finally {
+    if (staffId) {
+      await prisma.booking.deleteMany({ where: { staffId } });
+      await prisma.staff.deleteMany({ where: { id: staffId } });
+    }
+    if (serviceId) await prisma.service.deleteMany({ where: { id: serviceId } });
+    if (customerIds.length > 0) {
+      await prisma.customerBlockEvent.deleteMany({
+        where: { customerId: { in: customerIds } },
+      });
+      await prisma.customerContact.deleteMany({
+        where: { customerId: { in: customerIds } },
+      });
+      await prisma.customer.deleteMany({ where: { id: { in: customerIds } } });
+    }
+    await prisma.businessHour.deleteMany();
+    if (previousHours.length > 0) {
+      await prisma.businessHour.createMany({ data: previousHours });
+    }
+    if (previousSettings) {
+      const { id, createdAt, updatedAt, ...restore } = previousSettings;
+      void id;
+      void createdAt;
+      void updatedAt;
+      await prisma.businessSettings.update({
+        where: { id: 1 },
+        data: restore as Prisma.BusinessSettingsUncheckedUpdateInput,
+      });
+    } else {
+      await prisma.businessSettings.deleteMany({ where: { id: 1 } });
+    }
+  }
+});
+
+test("acción de panel: findCustomerDuplicates avisa duplicados sin fusionar y exige customer.view", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const phone = `+3468${Math.floor(1000000 + Math.random() * 8999999)}`;
+  const customerIds: string[] = [];
+  try {
+    const first = await createCustomerWithContacts(prisma, {
+      firstName: "Duplicada",
+      lastName: suffix,
+      phone,
+      email: `dup-uno-${suffix}@example.test`,
+    });
+    const second = await createCustomerWithContacts(prisma, {
+      firstName: "Duplicada",
+      lastName: suffix,
+      phone,
+      email: `dup-dos-${suffix}@example.test`,
+    });
+    customerIds.push(first.id, second.id);
+
+    const allowedUser = {
+      id: "view-user",
+      roles: ["receptionist"],
+      permissions: ["customer.view"],
+    };
+    const allowed = await resourceActions.Customer.findCustomerDuplicates!({
+      resource: customerResource,
+      user: allowedUser,
+      id: first.id,
+      values: {},
+    });
+    assert.equal(allowed.ok, true);
+    assert.match(allowed.message ?? "", new RegExp(second.id));
+    assert.match(allowed.message ?? "", /sin fusionar/i);
+
+    const deniedUser = { id: "no-perm", roles: ["staff"], permissions: [] };
+    const denied = await resourceActions.Customer.findCustomerDuplicates!({
+      resource: customerResource,
+      user: deniedUser,
+      id: first.id,
+      values: {},
+    });
+    assert.equal(denied.ok, false);
+    assert.match(denied.message ?? "", /No tienes permiso/);
+
+    // Sigue habiendo dos fichas: nunca fusiona automáticamente.
+    assert.equal(
+      await prisma.customer.count({ where: { id: { in: customerIds } } }),
+      2,
+    );
+  } finally {
+    if (customerIds.length > 0) {
+      await prisma.customerBlockEvent.deleteMany({
+        where: { customerId: { in: customerIds } },
+      });
+      await prisma.customerContact.deleteMany({
+        where: { customerId: { in: customerIds } },
+      });
+      await prisma.customer.deleteMany({ where: { id: { in: customerIds } } });
     }
   }
 });

@@ -1,3 +1,5 @@
+import { getTranslations } from "next-intl/server";
+
 import { CustomerResetForm } from "../../../components/account/customer-reset-form";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +14,7 @@ export default async function CustomerResetPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
+  const t = await getTranslations("auth.customer");
   const token = first(params.token) ?? "";
   const queryError = first(params.error);
 
@@ -19,26 +22,26 @@ export default async function CustomerResetPage({
     <main id="contenido" className="mx-auto flex w-full max-w-md flex-1 flex-col gap-6 px-4 py-12 sm:px-6">
       <div>
         <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
-          Área de cliente
+          {t("areaEyebrow")}
         </p>
         <h1 id="reset-heading" className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea]">
-          Nueva contraseña
+          {t("resetTitle")}
         </h1>
         <p className="mt-3 text-sm text-[#e7e1d6]/65">
-          Elige una contraseña de al menos 12 caracteres para tu cuenta.
+          {t("resetSubtitle")}
         </p>
       </div>
       <section className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
         {queryError ? (
           <div className="flex flex-col gap-4">
             <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
-              El enlace no es válido o ha caducado. Solicita uno nuevo.
+              {t("resetInvalidLink")}
             </p>
             <a
               href="/cuenta/recuperar"
               className="inline-flex min-h-12 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
             >
-              Pedir otro enlace
+              {t("resetRequestNew")}
             </a>
           </div>
         ) : (

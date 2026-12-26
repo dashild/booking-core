@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import type { BookingStatus } from "@prisma/client";
 
 import { BookingStatusPill } from "./account-ui";
@@ -27,6 +28,7 @@ export function CustomerBookingCard({
   currency: string;
   past?: boolean;
 }) {
+  const t = useTranslations("account.bookings.card");
   const dateFormatter = new Intl.DateTimeFormat(locale, {
     timeZone: timezone,
     weekday: "long",
@@ -55,25 +57,25 @@ export function CustomerBookingCard({
       </div>
       <dl className="grid gap-1.5 text-sm text-[#e7e1d6]/80 sm:grid-cols-2">
         <div>
-          <dt className="inline text-[#e7e1d6]/65">Fecha: </dt>
+          <dt className="inline text-[#e7e1d6]/65">{t("date")}: </dt>
           <dd className="inline capitalize">{dateFormatter.format(booking.startsAt)}</dd>
         </div>
         <div>
-          <dt className="inline text-[#e7e1d6]/65">Hora: </dt>
+          <dt className="inline text-[#e7e1d6]/65">{t("time")}: </dt>
           <dd className="inline">
             {timeFormatter.format(booking.startsAt)}–{timeFormatter.format(booking.endsAt)}
           </dd>
         </div>
         <div>
-          <dt className="inline text-[#e7e1d6]/65">Profesional: </dt>
+          <dt className="inline text-[#e7e1d6]/65">{t("professional")}: </dt>
           <dd className="inline">
             {booking.staff
               ? `${booking.staff.firstName} ${booking.staff.lastName}`
-              : "Sin profesional asignado"}
+              : t("unassigned")}
           </dd>
         </div>
         <div>
-          <dt className="inline text-[#e7e1d6]/65">Precio: </dt>
+          <dt className="inline text-[#e7e1d6]/65">{t("price")}: </dt>
           <dd className="inline">{money.format(booking.priceCents / 100)}</dd>
         </div>
       </dl>
@@ -82,7 +84,7 @@ export function CustomerBookingCard({
           href={`/cuenta/citas/${booking.id}`}
           className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f59e0b]"
         >
-          {past ? "Ver detalle" : "Gestionar cita"}
+          {past ? t("detail") : t("manage")}
         </Link>
       </div>
     </article>

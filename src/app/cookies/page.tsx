@@ -1,69 +1,48 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
+import { getTranslations } from "next-intl/server";
 
 import { LegalPage } from "../../components/public/legal-page";
 import { prisma } from "../../lib/prisma";
 
-export const metadata: Metadata = {
-  title: "Política de cookies",
-  description: "Uso de cookies y almacenamiento local en este sitio web.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("public.legal.pages.cookies");
+  return {
+    title: t("metaTitle"),
+    description: t("description"),
+  };
+}
 
 export const dynamic = "force-dynamic";
 
 export default async function CookiesPage() {
   const settings = await prisma.businessSettings.findUnique({ where: { id: 1 } });
+  const t = await getTranslations("public.legal.pages.cookies");
+  const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
+  const code = (chunks: ReactNode) => <code>{chunks}</code>;
 
   return (
     <LegalPage
-      title="Política de cookies"
-      updated="22 de diciembre de 2026"
+      title={t("title")}
+      updated={t("updated")}
       settings={settings}
     >
-      <h2>1. Qué son las cookies</h2>
-      <p>
-        Las cookies y tecnologías similares son archivos o registros que se
-        almacenan en tu navegador cuando visitas un sitio web. Pueden servir
-        para hacer funcionar la página, recordar preferencias o medir el uso.
-      </p>
+      <h2>{t("sections.what.heading")}</h2>
+      <p>{t("sections.what.body")}</p>
 
-      <h2>2. Cookies que utiliza este sitio</h2>
-      <p>
-        Actualmente este sitio utiliza únicamente cookies técnicas o de
-        preferencias necesarias para su funcionamiento:
-      </p>
+      <h2>{t("sections.used.heading")}</h2>
+      <p>{t("sections.used.intro")}</p>
       <ul>
-        <li>
-          <strong>Preferencia de tema del panel:</strong> la cookie{" "}
-          <code>dashild_theme</code> guarda la elección de modo claro, oscuro o
-          sistema del panel de administración durante un máximo de un año.
-        </li>
-        <li>
-          <strong>Sesión de autenticación:</strong> las cookies de sesión de
-          Better Auth permiten mantener la sesión iniciada del personal y del
-          panel. Sin ellas no es posible autenticarse.
-        </li>
+        <li>{t.rich("sections.used.items.theme", { strong, code })}</li>
+        <li>{t.rich("sections.used.items.session", { strong })}</li>
       </ul>
-      <p>
-        No utilizamos actualmente cookies publicitarias, de perfilado ni
-        herramientas de analítica de terceros. Si en el futuro se añaden,
-        actualizaremos esta política y solicitaremos el consentimiento cuando
-        sea legalmente necesario.
-      </p>
+      <p>{t("sections.used.after")}</p>
 
-      <h2>3. Cómo gestionar o eliminar cookies</h2>
-      <p>
-        Puedes bloquear, eliminar o restringir cookies desde la configuración
-        de tu navegador. Ten en cuenta que bloquear las cookies técnicas puede
-        impedir el inicio de sesión en el panel o el correcto funcionamiento de
-        algunas funciones. Las cookies ya instaladas pueden borrarse desde el
-        historial o la configuración de tu navegador.
-      </p>
+      <h2>{t("sections.manage.heading")}</h2>
+      <p>{t("sections.manage.body")}</p>
 
-      <h2>4. Cambios en esta política</h2>
-      <p>
-        Podemos actualizar esta política si cambian las cookies utilizadas o la
-        normativa aplicable. La fecha de actualización indica la versión vigente.
-      </p>
+      <h2>{t("sections.changes.heading")}</h2>
+      <p>{t("sections.changes.body")}</p>
     </LegalPage>
   );
 }

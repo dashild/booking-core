@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useActionState } from "react";
 
 import { acceptCustomerInvitationAction } from "../../app/cuenta/actions";
@@ -23,6 +24,7 @@ export function AcceptInvitationForm({
   email: string;
   name: string;
 }) {
+  const t = useTranslations("auth.customer");
   const [state, formAction] = useActionState(acceptCustomerInvitationAction, initialState);
 
   return (
@@ -30,31 +32,31 @@ export function AcceptInvitationForm({
       <input type="hidden" name="token" value={token} />
       <div className="grid gap-4 sm:grid-cols-2">
         <label className={accountLabelClass}>
-          <span>Cuenta</span>
+          <span>{t("acceptAccount")}</span>
           <input type="text" value={email} readOnly className={`${accountInputClass} cursor-not-allowed opacity-70`} />
         </label>
         <label className={accountLabelClass}>
-          <span>Titular</span>
+          <span>{t("acceptHolder")}</span>
           <input type="text" value={name} readOnly className={`${accountInputClass} cursor-not-allowed opacity-70`} />
         </label>
       </div>
       <PasswordField
         name="password"
-        label="Nueva contraseña"
+        label={t("acceptNewPassword")}
         autoComplete="new-password"
         minLength={12}
-        description="Mínimo 12 caracteres. Puedes usar una contraseña generada por tu navegador."
+        description={t("acceptPasswordDescription")}
       />
       <PasswordField
         name="confirmPassword"
-        label="Repetir contraseña"
+        label={t("acceptRepeatPassword")}
         autoComplete="new-password"
         minLength={12}
       />
       {state.status === "error" && state.message ? (
         <AccountNotice tone="error">{state.message}</AccountNotice>
       ) : null}
-      <SubmitButton pendingText="Activando cuenta…">Activar mi cuenta</SubmitButton>
+      <SubmitButton pendingText={t("acceptPending")}>{t("acceptSubmit")}</SubmitButton>
     </form>
   );
 }

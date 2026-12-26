@@ -9,11 +9,13 @@ import { BookingError, createBooking } from "../../domain/bookings";
 import { createGuestBookingArtifacts } from "../../domain/guest-access";
 import {
   createCustomerWithContacts,
+  findOnlineBlockedCustomerByEmail,
   isCustomerOnlineBlocked,
 } from "../../domain/customer-contacts";
 import { linkCustomerForVerifiedUser } from "../../domain/customer-accounts";
 import { verifyCustomerIdentityInTransaction } from "../../domain/customer-identity";
 import { normalizeOptionalEmail, normalizePhone } from "../../domain/phone";
+import { resolvePublicBookingCapabilities } from "../../domain/public-booking-extensions";
 import { parseTimeInput } from "../../domain/settings";
 import {
   sendGuestAccessMessage,
@@ -79,6 +81,8 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
     select: {
       onlineBooking: true,
       allowGuests: true,
+      publicRegistration: true,
+      publicBookingMode: true,
       timezone: true,
       requireGuestVerification: true,
       guestVerificationMethod: true,
@@ -87,6 +91,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
   if (!settings?.onlineBooking) {
     back(selection, "Las reservas online no están disponibles en este momento.");
   }
+  const capabilities = resolvePublicBookingCapabilities(settings);
   const timezone = settings.timezone;
   const user = await getCurrentUser();
   let customerId: string;
@@ -94,7 +99,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
 
   try {
     if (!user) {
-      if (!settings.allowGuests) {
+      if (!capabilities.allowGuests) {
         back(selection, "Inicia sesión o crea una cuenta para reservar.");
       }
       if (!input.firstName || !input.lastName || !input.phone) {
@@ -107,6 +112,14 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
       if (!phone) back(selection, "Introduce un teléfono válido.");
       guestName = `${input.firstName} ${input.lastName}`.trim();
       const email = normalizeOptionalEmail(input.email) as string | null;
+      // El correo sí identifica el bloqueo online: no se permite crear una
+      // ficha nueva de invitado para saltarse un bloqueo vigente.
+      if (email && (await findOnlineBlockedCustomerByEmail(prisma, email))) {
+        back(
+          selection,
+          "No se pueden realizar nuevas reservas online con este perfil. Contacta con el negocio.",
+        );
+      }
       // Nunca reutilizar una ficha existente solo por teléfono: un número puede
       // ser compartido y no prueba identidad. Se crea una ficha nueva para este
       // invitado y el acceso queda acotado por token/verificación.
@@ -121,6 +134,12 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
       );
       customerId = created.id;
     } else {
+      if (!capabilities.allowRegistered) {
+        back(
+          selection,
+          "Las reservas públicas no están disponibles para cuentas registradas en este momento.",
+        );
+      }
       await linkCustomerForVerifiedUser(user.id);
       const linked = await prisma.customer.findUnique({
         where: { userId: user.id },
@@ -148,6 +167,12 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
         const firstName = input.firstName || fallbackFirst || "Cliente";
         const lastName = input.lastName || rest.join(" ") || ".";
         const email = input.email || user.email?.toLowerCase() || null;
+        if (email && (await findOnlineBlockedCustomerByEmail(prisma, email))) {
+          back(
+            selection,
+            "No se pueden realizar nuevas reservas online con este perfil. Contacta con el negocio.",
+          );
+        }
         try {
           const created = await prisma.$transaction(async (tx) => {
             const customer = await createCustomerWithContacts(tx, {

@@ -2,17 +2,19 @@ import { randomUUID } from "node:crypto";
 
 import type { CurrentUser } from "@dashild/core";
 import type { WriteHooks } from "@dashild/core/server";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 
 import {
   createInvitationRecord,
   deleteUserInvitations,
 } from "../domain/customer-invitations";
-import {
-  normalizeOptionalEmail,
-  normalizePhone,
-} from "../domain/phone";
+import { normalizeOptionalEmail, normalizePhone } from "../domain/phone";
 import { currentUserCan } from "../domain/rbac";
+import {
+  AUDIT_EVENT_TYPES,
+  auditActorFromUser,
+  writeAuditEvent,
+} from "../domain/audit";
 import {
   sendTeamInvitationMessage,
   teamInvitationUrl,
@@ -72,6 +74,61 @@ function fullName(firstName: unknown, lastName: unknown): string {
 
 async function emailOwnerCount(client: PrismaClient): Promise<number> {
   return client.user.count({ where: { role: "owner" } });
+}
+
+async function auditStaffAuthChange(
+  tx: Prisma.TransactionClient,
+  input: {
+    userId: string;
+    actor: ReturnType<typeof auditActorFromUser>;
+    roleChanged: boolean;
+    previousRole: string | null;
+    nextRole: string | null;
+    emailChanged: boolean;
+    sessionCount: number;
+    reason: string;
+  },
+): Promise<void> {
+  if (input.roleChanged) {
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.rbacUserRoleChanged,
+      entityType: "User",
+      entityId: input.userId,
+      actor: input.actor,
+      reason: input.reason,
+      oldValues: { role: input.previousRole },
+      newValues: { role: input.nextRole, sessionCount: input.sessionCount },
+      customerVisible: false,
+    });
+  }
+  if (input.roleChanged || input.emailChanged) {
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.securitySessionsRevokedAll,
+      entityType: "User",
+      entityId: input.userId,
+      actor: input.actor,
+      reason: input.reason,
+      newValues: {
+        sessionCount: input.sessionCount,
+        scope: input.emailChanged ? "staff_email_change" : "staff_role_change",
+      },
+      customerVisible: false,
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.securityAlert,
+      entityType: "User",
+      entityId: input.userId,
+      actor: input.actor,
+      reason: input.reason,
+      newValues: {
+        ...(input.roleChanged
+          ? { role: input.nextRole, previousRole: input.previousRole }
+          : {}),
+        sessionCount: input.sessionCount,
+      },
+      customerVisible: false,
+    });
+  }
 }
 
 /**
@@ -201,8 +258,35 @@ export const writeHooks: WriteHooks<CurrentUser> = {
           }
           await client.$transaction(async (tx) => {
             await deleteUserInvitations(tx, existingUser.id);
-            await tx.session.deleteMany({ where: { userId: existingUser.id } });
+            const revoked = await tx.session.deleteMany({
+              where: { userId: existingUser.id },
+            });
             await tx.user.delete({ where: { id: existingUser.id } });
+            const actor = auditActorFromUser(user, { channel: "panel" });
+            await writeAuditEvent(tx, {
+              eventType: AUDIT_EVENT_TYPES.rbacUserRoleChanged,
+              entityType: "User",
+              entityId: existingUser.id,
+              actor,
+              reason: "Acceso al panel retirado desde Personal",
+              oldValues: { role: existingUser.role },
+              newValues: { role: null, sessionCount: revoked.count },
+              customerVisible: false,
+            });
+            if (revoked.count > 0) {
+              await writeAuditEvent(tx, {
+                eventType: AUDIT_EVENT_TYPES.securitySessionsRevokedAll,
+                entityType: "User",
+                entityId: existingUser.id,
+                actor,
+                reason: "Acceso al panel retirado desde Personal",
+                newValues: {
+                  sessionCount: revoked.count,
+                  scope: "staff_unassign",
+                },
+                customerVisible: false,
+              });
+            }
           });
         }
         next.user = null;
@@ -249,15 +333,35 @@ export const writeHooks: WriteHooks<CurrentUser> = {
             };
           }
         }
-        await client.user.update({
-          where: { id: existingUser.id },
-          data: {
-            role: desiredRole,
-            name,
-            ...(staffEmail !== existingUser.email.trim().toLowerCase()
-              ? { email: staffEmail }
-              : {}),
-          },
+        const roleChanged = existingUser.role !== desiredRole;
+        const emailChanged =
+          staffEmail !== existingUser.email.trim().toLowerCase();
+        const actor = auditActorFromUser(user, { channel: "panel" });
+        await client.$transaction(async (tx) => {
+          await tx.user.update({
+            where: { id: existingUser.id },
+            data: {
+              role: desiredRole,
+              name,
+              ...(emailChanged ? { email: staffEmail } : {}),
+            },
+          });
+          if (!roleChanged && !emailChanged) return;
+          const revoked = await tx.session.deleteMany({
+            where: { userId: existingUser.id },
+          });
+          await auditStaffAuthChange(tx, {
+            userId: existingUser.id,
+            actor,
+            roleChanged,
+            previousRole: existingUser.role,
+            nextRole: desiredRole,
+            emailChanged,
+            sessionCount: revoked.count,
+            reason: roleChanged
+              ? "Rol de acceso al panel actualizado"
+              : "Correo de acceso al panel actualizado",
+          });
         });
         next.user = existingUser.id;
         return next;
@@ -299,9 +403,27 @@ export const writeHooks: WriteHooks<CurrentUser> = {
             },
           };
         }
-        await client.user.update({
-          where: { id: found.id },
-          data: { role: desiredRole, name },
+        const roleChanged = found.role !== desiredRole;
+        const actor = auditActorFromUser(user, { channel: "panel" });
+        await client.$transaction(async (tx) => {
+          await tx.user.update({
+            where: { id: found.id },
+            data: { role: desiredRole, name },
+          });
+          if (!roleChanged) return;
+          const revoked = await tx.session.deleteMany({
+            where: { userId: found.id },
+          });
+          await auditStaffAuthChange(tx, {
+            userId: found.id,
+            actor,
+            roleChanged,
+            previousRole: found.role,
+            nextRole: desiredRole,
+            emailChanged: false,
+            sessionCount: revoked.count,
+            reason: "Rol de acceso al panel actualizado",
+          });
         });
         next.user = found.id;
         return next;

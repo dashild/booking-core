@@ -64,8 +64,22 @@ test("auto detecta Netlify por entorno, pero no confía en otras cabeceras", () 
   );
 });
 
+test("modo proxy falla cerrado si no declara TRUSTED_PROXY_IPS", () => {
+  const env = { TRUST_PROXY: "proxy" };
+  assert.equal(
+    extractClientIp(
+      headers({
+        "x-forwarded-for": "198.51.100.7",
+        "x-real-ip": "203.0.113.20",
+      }),
+      env,
+    ),
+    "local",
+  );
+});
+
 test("modo proxy toma la IP correcta desde la derecha según los saltos confiables", () => {
-  const env1 = { TRUST_PROXY: "proxy" };
+  const env1 = { TRUST_PROXY: "proxy", TRUSTED_PROXY_IPS: "10.0.0.1" };
   assert.equal(
     extractClientIp(
       headers({ "x-forwarded-for": "198.51.100.7" }),
@@ -80,7 +94,11 @@ test("modo proxy toma la IP correcta desde la derecha según los saltos confiabl
     ),
     "198.51.100.7",
   );
-  const env2 = { TRUST_PROXY: "proxy", TRUST_PROXY_HOPS: "2" };
+  const env2 = {
+    TRUST_PROXY: "proxy",
+    TRUST_PROXY_HOPS: "2",
+    TRUSTED_PROXY_IPS: "10.0.0.1",
+  };
   assert.equal(
     extractClientIp(
       headers({ "x-forwarded-for": "198.51.100.7, 10.0.0.1" }),
@@ -98,7 +116,7 @@ test("modo proxy acepta x-real-ip del proxy y modo cloudflare su cabecera", () =
   assert.equal(
     extractClientIp(
       headers({ "x-real-ip": "203.0.113.20" }),
-      { TRUST_PROXY: "proxy" },
+      { TRUST_PROXY: "proxy", TRUSTED_PROXY_IPS: "10.0.0.1" },
     ),
     "203.0.113.20",
   );

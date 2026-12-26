@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { Button } from "@dashild/admin/ui/button";
@@ -16,6 +17,7 @@ import { Spinner } from "@dashild/admin/ui/spinner";
 import { authClient } from "../../lib/auth-client";
 
 export function ForgotPasswordForm() {
+  const t = useTranslations("auth.forgot");
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [pending, setPending] = useState(false);
@@ -33,7 +35,7 @@ export function ForgotPasswordForm() {
 
     setPending(false);
     if (result.error) {
-      setError(result.error.message ?? "Could not send the reset link.");
+      setError(result.error.message ?? t("errorFallback"));
       return;
     }
     setSent(true);
@@ -43,10 +45,10 @@ export function ForgotPasswordForm() {
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
-          If that email exists, we sent a reset link.
+          {t("sentNotice")}
         </p>
         <Link className="text-sm underline underline-offset-4" href="/login">
-          Back to sign in
+          {t("backToLogin")}
         </Link>
       </div>
     );
@@ -56,7 +58,7 @@ export function ForgotPasswordForm() {
     <form onSubmit={onSubmit} method="post" action="/forgot-password" className="flex flex-col gap-6">
       <FieldGroup>
         <Field>
-          <FieldLabel htmlFor="email">Email</FieldLabel>
+          <FieldLabel htmlFor="email">{t("emailLabel")}</FieldLabel>
           <Input
             id="email"
             name="email"
@@ -65,7 +67,7 @@ export function ForgotPasswordForm() {
             required
           />
           <FieldDescription>
-            We will send a link to reset your password.
+            {t("emailHelp")}
           </FieldDescription>
         </Field>
         {error ? (
@@ -76,10 +78,10 @@ export function ForgotPasswordForm() {
         <Field>
           <Button type="submit" disabled={pending} className="w-full">
             {pending ? <Spinner data-icon="inline-start" /> : null}
-            {pending ? "Sending…" : "Send reset link"}
+            {pending ? t("submitting") : t("submit")}
           </Button>
           <FieldDescription className="text-center">
-            <Link href="/login">Back to sign in</Link>
+            <Link href="/login">{t("backToLogin")}</Link>
           </FieldDescription>
         </Field>
       </FieldGroup>

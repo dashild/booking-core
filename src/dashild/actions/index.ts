@@ -25,6 +25,7 @@ import { PermissionDeniedError } from "../../domain/rbac";
 import { parseTimeInput } from "../../domain/settings";
 import { prisma } from "../../lib/prisma";
 import { customerAccountActions } from "./customer-accounts";
+import { customerCsvActions } from "./customer-csv";
 import { h3BookingActions, h3ServiceActions, h3StaffActions } from "./h3";
 import { notificationActions } from "./notifications";
 import { staffActions } from "./staff";
@@ -234,6 +235,11 @@ const rescheduleBooking: ActionHandler<CurrentUser> = async ({
   }
 };
 
+const customerCombinedActions: Record<string, ActionHandler<CurrentUser>> = {
+  ...customerAccountActions,
+  ...customerCsvActions,
+};
+
 export const resourceActions: Record<
   string,
   Record<string, ActionHandler<CurrentUser>>
@@ -255,7 +261,7 @@ export const resourceActions: Record<
     releaseInternalHole: h3BookingActions.releaseInternalHole!,
     changeBookingTerms: h3BookingActions.changeBookingTerms!,
   },
-  Customer: customerAccountActions,
+  Customer: customerCombinedActions,
   Staff: {
     resendStaffInvite: staffActions.resendStaffInvite!,
     saveStaffService: h3StaffActions.saveStaffService!,

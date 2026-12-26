@@ -22,6 +22,7 @@ import {
 } from "./audit";
 import { cancelBookingInTransaction } from "./booking-lifecycle";
 import { BookingError } from "./bookings";
+import { assertEmailNotBlockedForOnlineBooking } from "./customer-contacts";
 
 export const BOOKING_ACCESS_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000;
 export const GUEST_VERIFICATION_TTL_MS = 30 * 60_000;
@@ -115,6 +116,34 @@ export async function createGuestBookingArtifacts(
 ): Promise<GuestBookingArtifacts> {
   const now = options.now ?? new Date();
   return prisma.$transaction(async (tx) => {
+    const booking = await tx.booking.findUnique({
+      where: { id: bookingId },
+      select: {
+        id: true,
+        source: true,
+        customer: {
+          select: {
+            email: true,
+            contacts: {
+              where: { type: "email" },
+              select: { value: true },
+            },
+          },
+        },
+      },
+    });
+    if (!booking) {
+      throw new BookingError("La reserva no existe.", "invalid");
+    }
+    if (booking.source === "online") {
+      const emails = [
+        booking.customer.email,
+        ...booking.customer.contacts.map((contact) => contact.value),
+      ];
+      for (const email of emails) {
+        await assertEmailNotBlockedForOnlineBooking(tx, email, now);
+      }
+    }
     const access = await createAccessToken(tx, bookingId, now);
     const verification = options.requireVerification
       ? await createVerification(tx, bookingId, options.method, now)

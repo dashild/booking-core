@@ -1,112 +1,70 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
+import { getTranslations } from "next-intl/server";
 
 import { LegalPage, describeBusiness } from "../../components/public/legal-page";
 import { prisma } from "../../lib/prisma";
 
-export const metadata: Metadata = {
-  title: "Política de privacidad",
-  description: "Información sobre el tratamiento de datos personales.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("public.legal.pages.privacy");
+  return {
+    title: t("metaTitle"),
+    description: t("description"),
+  };
+}
 
 export const dynamic = "force-dynamic";
 
 export default async function PrivacyPage() {
   const settings = await prisma.businessSettings.findUnique({ where: { id: 1 } });
-  const business = describeBusiness(settings);
+  const t = await getTranslations("public.legal.pages.privacy");
+  const legal = await getTranslations("public.legal");
+  const business = describeBusiness(settings, legal("business.pending"));
+  const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
+  const mailto = (chunks: ReactNode) => (
+    <a href={`mailto:${business.email}`}>{chunks}</a>
+  );
 
   return (
     <LegalPage
-      title="Política de privacidad"
-      updated="22 de diciembre de 2026"
+      title={t("title")}
+      updated={t("updated")}
       settings={settings}
     >
-      <h2>1. Responsable del tratamiento</h2>
+      <h2>{t("sections.controller.heading")}</h2>
       <ul>
-        <li><strong>Titular:</strong> {business.controller}</li>
-        <li><strong>NIF/CIF:</strong> {business.taxId}</li>
-        <li><strong>Domicilio:</strong> {business.address}</li>
-        <li><strong>Correo electrónico:</strong> {business.email}</li>
-        <li><strong>Teléfono:</strong> {business.phone}</li>
+        <li>{t.rich("sections.controller.items.titular", { strong, controller: business.controller })}</li>
+        <li>{t.rich("sections.controller.items.taxId", { strong, taxId: business.taxId })}</li>
+        <li>{t.rich("sections.controller.items.address", { strong, address: business.address })}</li>
+        <li>{t.rich("sections.controller.items.email", { strong, email: business.email })}</li>
+        <li>{t.rich("sections.controller.items.phone", { strong, phone: business.phone })}</li>
       </ul>
 
-      <h2>2. Datos que tratamos</h2>
-      <p>
-        Tratamos los datos identificativos y de contacto que facilitas al
-        reservar o contactar con el negocio: nombre, apellidos, teléfono,
-        correo electrónico, notas de la cita y datos de la reserva (servicio,
-        profesional, fecha, hora y estado). Si accedes a un área privada,
-        podemos tratar además tus credenciales de acceso y el historial de
-        citas.
-      </p>
-      <p>
-        También podemos registrar datos técnicos básicos derivados de la
-        navegación y seguridad (dirección IP, fecha y hora de la petición)
-        para prevenir abusos y mantener el servicio.
-      </p>
+      <h2>{t("sections.data.heading")}</h2>
+      <p>{t("sections.data.p1")}</p>
+      <p>{t("sections.data.p2")}</p>
 
-      <h2>3. Finalidades y bases jurídicas</h2>
+      <h2>{t("sections.purposes.heading")}</h2>
       <ul>
-        <li>
-          <strong>Gestionar tu reserva y tu relación con el negocio:</strong>{" "}
-          ejecución del contrato o aplicación de medidas precontractuales.
-        </li>
-        <li>
-          <strong>Enviarte confirmaciones, cambios o recordatorios de tu cita:</strong>{" "}
-          ejecución de la reserva y, cuando corresponda, tu consentimiento.
-        </li>
-        <li>
-          <strong>Atender consultas y solicitudes de derechos:</strong>{" "}
-          cumplimiento de obligaciones legales e interés legítimo.
-        </li>
-        <li>
-          <strong>Prevenir el fraude y garantizar la seguridad del sitio:</strong>{" "}
-          interés legítimo del responsable.
-        </li>
+        <li>{t.rich("sections.purposes.items.service", { strong })}</li>
+        <li>{t.rich("sections.purposes.items.notifications", { strong })}</li>
+        <li>{t.rich("sections.purposes.items.rights", { strong })}</li>
+        <li>{t.rich("sections.purposes.items.security", { strong })}</li>
       </ul>
 
-      <h2>4. Conservación</h2>
-      <p>
-        Conservaremos los datos mientras se mantenga la relación con el negocio
-        y durante los plazos necesarios para cumplir obligaciones legales,
-        fiscales o de responsabilidad. Cuando dejen de ser necesarios, se
-        suprimirán o anonimizarán de forma segura.
-      </p>
+      <h2>{t("sections.retention.heading")}</h2>
+      <p>{t("sections.retention.body")}</p>
 
-      <h2>5. Destinatarios y encargados</h2>
-      <p>
-        Para prestar el servicio utilizamos proveedores tecnológicos que actúan
-        como encargados del tratamiento: alojamiento web y funciones (Netlify),
-        base de datos gestionada (Neon) y envío de correo transaccional
-        (Resend). No vendemos tus datos ni los cedemos a terceros con fines
-        publicitarios. Podrán comunicarse datos cuando exista obligación legal.
-      </p>
-      <p>
-        Algunos proveedores pueden tratar datos fuera del Espacio Económico
-        Europeo con las garantías contractuales adecuadas.
-      </p>
+      <h2>{t("sections.recipients.heading")}</h2>
+      <p>{t("sections.recipients.p1")}</p>
+      <p>{t("sections.recipients.p2")}</p>
 
-      <h2>6. Tus derechos</h2>
-      <p>
-        Puedes solicitar el acceso, la rectificación, la supresión, la
-        limitación, la portabilidad o la oposición al tratamiento, así como
-        retirar tu consentimiento cuando el tratamiento se base en él,
-        escribiendo a <a href={`mailto:${business.email}`}>{business.email}</a>.
-        Debes indicar el derecho que ejercitas y acompañar un medio que permita
-        identificarte.
-      </p>
-      <p>
-        Si consideras que no hemos atendido correctamente tu solicitud, puedes
-        presentar una reclamación ante la Agencia Española de Protección de
-        Datos (www.aepd.es) o la autoridad de control que corresponda.
-      </p>
+      <h2>{t("sections.rights.heading")}</h2>
+      <p>{t.rich("sections.rights.p1", { mailto, email: business.email })}</p>
+      <p>{t("sections.rights.p2")}</p>
 
-      <h2>7. Seguridad y cambios</h2>
-      <p>
-        Aplicamos medidas técnicas y organizativas razonables para proteger la
-        información frente a accesos no autorizados, pérdida o alteración.
-        Podemos actualizar esta política para reflejar cambios en el servicio o
-        en la normativa; publicaremos la versión vigente en esta página.
-      </p>
+      <h2>{t("sections.security.heading")}</h2>
+      <p>{t("sections.security.body")}</p>
     </LegalPage>
   );
 }

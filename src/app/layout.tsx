@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from "next";
+import { NextIntlClientProvider } from "next-intl";
+import { getLocale, getMessages } from "next-intl/server";
 import { ThemeScript } from "@dashild/admin";
 
 import { DemoBanner } from "../components/public/demo-banner";
@@ -47,19 +49,23 @@ export const viewport: Viewport = {
   colorScheme: "light dark",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
   const demo = isDemoMode();
   if (demo) assertDemoDatabaseIsolation();
+  const locale = await getLocale();
+  const messages = await getMessages();
   return (
-    <html lang="es" data-scroll-behavior="smooth" suppressHydrationWarning>
+    <html lang={locale} data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
         <meta name="color-scheme" content="light dark" />
         {/* Keep the same default as panel.theme.defaultMode ("system"). */}
         <ThemeScript defaultMode="system" />
       </head>
       <body className={demo ? "pb-24 sm:pb-16" : undefined}>
-        {demo ? <DemoBanner /> : null}
-        {children}
+        <NextIntlClientProvider locale={locale} messages={messages}>
+          {demo ? <DemoBanner /> : null}
+          {children}
+        </NextIntlClientProvider>
       </body>
     </html>
   );

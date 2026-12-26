@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 
 import { accountInputClass, accountLabelClass } from "./account-ui";
@@ -25,6 +26,7 @@ export function PasswordField({
   description,
   error,
 }: PasswordFieldProps) {
+  const t = useTranslations("auth.password");
   const id = useId();
   const descriptionId = `${id}-description`;
   const errorId = `${id}-error`;
@@ -58,7 +60,7 @@ export function PasswordField({
           onClick={() => setVisible((value) => !value)}
           className="absolute inset-y-0 right-1 my-auto inline-flex h-10 min-w-16 items-center justify-center rounded-lg px-2 text-xs font-semibold text-[#e7e1d6]/75 transition-colors hover:text-[#f59e0b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b]"
         >
-          {visible ? "Ocultar" : "Mostrar"}
+          {visible ? t("hide") : t("show")}
         </button>
       </div>
       {description ? (

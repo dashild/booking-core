@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 
 import { AcceptInvitationForm } from "../../../components/account/accept-invitation-form";
 import { AccountNotice } from "../../../components/account/account-ui";
@@ -16,6 +17,7 @@ export default async function AcceptCustomerInvitationPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
+  const t = await getTranslations("auth.customer");
   const token = first(params.token) ?? "";
   const invitation = await getPendingInvitation(token);
   const isTeam = Boolean(invitation && invitation.user.role !== "customer");
@@ -26,38 +28,36 @@ export default async function AcceptCustomerInvitationPage({
     <main id="contenido" className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-12 sm:px-6">
       <div>
         <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
-          {isTeam ? "Acceso al panel" : "Área de cliente"}
+          {isTeam ? t("acceptTeamEyebrow") : t("acceptCustomerEyebrow")}
         </p>
         <h1 id="accept-heading" className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
-          {isTeam ? "Activa tu cuenta de equipo" : "Activa tu cuenta"}
+          {isTeam ? t("acceptTeamTitle") : t("acceptCustomerTitle")}
         </h1>
         <p className="mt-3 text-sm text-[#e7e1d6]/65">
-          {isTeam
-            ? "Crea tu contraseña para acceder al panel de administración del negocio."
-            : "Crea tu contraseña para entrar en tu área de cliente y gestionar tus citas."}
+          {isTeam ? t("acceptTeamSubtitle") : t("acceptCustomerSubtitle")}
         </p>
       </div>
       <section className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
         {!invitation ? (
           <div className="flex flex-col gap-4">
             <AccountNotice tone="error">
-              El enlace de invitación no es válido o ha caducado. Pide al negocio que te envíe uno nuevo.
+              {t("acceptInvalidInvitation")}
             </AccountNotice>
             <Link
               href={loginHref}
               className="inline-flex min-h-12 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
             >
-              Ir a iniciar sesión
+              {t("acceptGoLogin")}
             </Link>
           </div>
         ) : invitation.user.emailVerified ? (
           <div className="flex flex-col gap-4">
-            <AccountNotice>Esta cuenta ya está activada. Ya puedes iniciar sesión.</AccountNotice>
+            <AccountNotice>{t("acceptAlreadyActive")}</AccountNotice>
             <Link
               href={activeLoginHref}
               className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] hover:bg-[#fbbf24]"
             >
-              Iniciar sesión
+              {t("acceptLogin")}
             </Link>
           </div>
         ) : (
@@ -69,15 +69,18 @@ export default async function AcceptCustomerInvitationPage({
         )}
       </section>
       <p className="text-xs leading-relaxed text-[#e7e1d6]/65">
-        Al activar tu cuenta aceptas la{" "}
-        <Link href="/privacidad" className="text-[#f59e0b] underline underline-offset-4">
-          política de privacidad
-        </Link>{" "}
-        y las{" "}
-        <Link href="/terminos" className="text-[#f59e0b] underline underline-offset-4">
-          condiciones de reserva
-        </Link>
-        .
+        {t.rich("acceptPrivacy", {
+          privacy: (chunks) => (
+            <Link href="/privacidad" className="text-[#f59e0b] underline underline-offset-4">
+              {chunks}
+            </Link>
+          ),
+          terms: (chunks) => (
+            <Link href="/terminos" className="text-[#f59e0b] underline underline-offset-4">
+              {chunks}
+            </Link>
+          ),
+        })}
       </p>
     </main>
   );

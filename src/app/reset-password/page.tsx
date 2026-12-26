@@ -1,3 +1,5 @@
+import { getTranslations } from "next-intl/server";
+
 import {
   Card,
   CardContent,
@@ -13,13 +15,14 @@ export default async function ResetPasswordPage({
   searchParams: Promise<{ token?: string }>;
 }) {
   const { token } = await searchParams;
+  const t = await getTranslations("auth.reset");
 
   return (
     <main className="flex min-h-svh items-center justify-center p-6">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <h1 className="font-heading text-base leading-snug font-medium">Restablecer contraseña</h1>
-          <CardDescription>Choose a new password for your account.</CardDescription>
+          <h1 className="font-heading text-base leading-snug font-medium">{t("title")}</h1>
+          <CardDescription>{t("subtitle")}</CardDescription>
         </CardHeader>
         <CardContent>
           <ResetPasswordForm token={token ?? ""} />

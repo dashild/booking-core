@@ -30,6 +30,32 @@ import {
 } from "../../domain/resources";
 import { createWaitlistEntry } from "../../domain/waitlist";
 import { prisma } from "../../lib/prisma";
+import { StepUpRequiredError } from "../../domain/auth-security";
+import { assertPanelActionSecurity } from "../../lib/auth-security";
+
+async function stepUpError(
+  user: CurrentUser,
+): Promise<{ ok: false; message: string } | null> {
+  try {
+    await assertPanelActionSecurity(user);
+    return null;
+  } catch (error) {
+    if (error instanceof StepUpRequiredError) {
+      return { ok: false, message: error.message };
+    }
+    if (error instanceof Error && "code" in error && error.code === "MFA_ENROLLMENT_REQUIRED") {
+      return { ok: false, message: error.message };
+    }
+    console.error("No se pudo comprobar la reautenticación en acción de agenda/servicio", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return {
+      ok: false,
+      message:
+        "No se pudo verificar tu sesión. Vuelve a iniciar sesión o confirma tu identidad para continuar.",
+    };
+  }
+}
 
 function errorResponse(error: unknown, fallback: string): {
   ok: false;
@@ -103,6 +129,8 @@ export const h3BookingActions: Record<string, ActionHandler<CurrentUser>> = {
     if (!parsed.success) {
       return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa los datos." };
     }
+    const stepUp = await stepUpError(user);
+    if (stepUp) return stepUp;
     try {
       const hasDate = Boolean(parsed.data.date);
       const hasTime = Boolean(parsed.data.time);
@@ -546,6 +574,8 @@ export const h3ServiceActions: Record<string, ActionHandler<CurrentUser>> = {
     if (!parsed.success) {
       return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa la variante." };
     }
+    const stepUp = await stepUpError(user);
+    if (stepUp) return stepUp;
     try {
       const row = await createVariantAdmin({
         actorUserId: user.id,
@@ -737,6 +767,8 @@ export const h3StaffActions: Record<string, ActionHandler<CurrentUser>> = {
     if (!parsed.success) {
       return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa el servicio del profesional." };
     }
+    const stepUp = await stepUpError(user);
+    if (stepUp) return stepUp;
     try {
       await saveCatalogStaffService({
         actorUserId: user.id,
@@ -773,6 +805,8 @@ export const h3StaffActions: Record<string, ActionHandler<CurrentUser>> = {
     if (!parsed.success) {
       return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa la variante del profesional." };
     }
+    const stepUp = await stepUpError(user);
+    if (stepUp) return stepUp;
     try {
       await saveStaffServiceVariantAdmin({
         actorUserId: user.id,

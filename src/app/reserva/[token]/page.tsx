@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 
 import type { BookingStatus } from "@prisma/client";
 
@@ -15,21 +16,13 @@ import { cancelGuestBookingAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Mi reserva",
-  robots: { index: false, follow: false },
-};
-
-const statusLabels: Record<BookingStatus, string> = {
-  pending: "Pendiente",
-  confirmed: "Confirmada",
-  in_progress: "En curso",
-  completed: "Completada",
-  cancelled: "Cancelada",
-  no_show: "No presentada",
-  interrupted: "Interrumpida",
-  expired: "Caducada",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("public.guest");
+  return {
+    title: t("title"),
+    robots: { index: false, follow: false },
+  };
+}
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -44,6 +37,8 @@ export default async function GuestBookingAccessPage({
 }) {
   const { token } = await params;
   const query = await searchParams;
+  const t = await getTranslations("public.guest");
+  const common = await getTranslations("common.actions");
   const [settings, booking] = await Promise.all([
     prisma.businessSettings.findUnique({ where: { id: 1 } }),
     getBookingForGuestToken(token),
@@ -66,13 +61,12 @@ export default async function GuestBookingAccessPage({
           homePrefix="/"
         />
         <main id="contenido" className="mx-auto flex min-h-[70svh] max-w-xl flex-col justify-center gap-4 px-4 py-12">
-          <h1 className="barber-display text-5xl leading-none">Mi reserva</h1>
+          <h1 className="barber-display text-5xl leading-none">{t("title")}</h1>
           <p role="alert" className="text-sm text-[#e7e1d6]/70">
-            El enlace no es válido o ha caducado. Contacta con el negocio si necesitas
-            ayuda con tu cita.
+            {t("invalidLink")}
           </p>
           <Link href="/" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b]">
-            ← Volver al inicio
+            {common("backHomeArrow")}
           </Link>
         </main>
       </div>
@@ -84,6 +78,16 @@ export default async function GuestBookingAccessPage({
   const active = booking.status === "pending" || booking.status === "confirmed";
   const error = first(query.error);
   const cancelled = query.cancelada === "1";
+  const statusLabels: Record<BookingStatus, string> = {
+    pending: t("statuses.pending"),
+    confirmed: t("statuses.confirmed"),
+    in_progress: t("statuses.in_progress"),
+    completed: t("statuses.completed"),
+    cancelled: t("statuses.cancelled"),
+    no_show: t("statuses.no_show"),
+    interrupted: t("statuses.interrupted"),
+    expired: t("statuses.expired"),
+  };
 
   return (
     <div className="barber-page flex min-h-svh flex-col bg-[#0b0b0c] text-[#f4efe6]">
@@ -100,53 +104,52 @@ export default async function GuestBookingAccessPage({
           <p className="mb-2 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
             {businessName}
           </p>
-          <h1 className="barber-display text-5xl leading-none text-[#f8f3ea] sm:text-6xl">Mi reserva</h1>
+          <h1 className="barber-display text-5xl leading-none text-[#f8f3ea] sm:text-6xl">{t("title")}</h1>
           <p className="mt-3 text-sm text-[#e7e1d6]/70">
-            Referencia {booking.reference}
+            {t("reference", { reference: booking.reference })}
           </p>
         </div>
 
         {cancelled ? (
           <p role="status" className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-3 text-sm text-emerald-200">
-            La reserva se ha cancelado correctamente.
+            {t("cancelledNotice")}
           </p>
         ) : null}
         {error === "rate" ? (
           <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-            Demasiados intentos. Espera unos minutos antes de volver a intentarlo.
+            {t("errors.rate")}
           </p>
         ) : null}
         {error === "motivo" ? (
           <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-            El motivo no puede superar los 1000 caracteres.
+            {t("errors.reasonTooLong")}
           </p>
         ) : null}
         {error === "cancel" ? (
           <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-            No se pudo cancelar la reserva. Puede que ya no esté dentro del plazo permitido
-            o que el negocio no permita cancelaciones online.
+            {t("errors.cancel")}
           </p>
         ) : null}
 
         <section className="rounded-2xl border border-white/10 bg-[#171717] p-5 text-sm sm:p-6">
           <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
             {[
-              ["Cliente", `${booking.customer.firstName} ${booking.customer.lastName}`],
-              ["Servicio", booking.service.name],
+              [t("labels.customer"), `${booking.customer.firstName} ${booking.customer.lastName}`],
+              [t("labels.service"), booking.service.name],
               [
-                "Profesional",
+                t("labels.professional"),
                 booking.staff
                   ? `${booking.staff.firstName} ${booking.staff.lastName}`
-                  : "Sin profesional asignado",
+                  : t("labels.unassignedProfessional"),
               ],
-              ["Estado", statusLabels[booking.status]],
+              [t("labels.status"), statusLabels[booking.status]],
               [
-                "Fecha",
+                t("labels.date"),
                 `${formatCalendarDate(day, locale, { weekday: "long" })} · ${formatTime(booking.startsAt, timezone, locale)}–${formatTime(booking.endsAt, timezone, locale)}`,
               ],
-              ["Precio estimado", money.format(booking.priceCents / 100)],
+              [t("labels.estimatedPrice"), money.format(booking.priceCents / 100)],
             ].map(([label, value]) => (
-              <div key={String(label)} className="flex flex-col gap-0.5">
+              <div key={label} className="flex flex-col gap-0.5">
                 <dt className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">{label}</dt>
                 <dd className="font-medium text-[#f4efe6]">{value}</dd>
               </div>
@@ -154,7 +157,7 @@ export default async function GuestBookingAccessPage({
           </dl>
           {booking.customerNotes ? (
             <div className="mt-5 border-t border-white/10 pt-4 text-sm">
-              <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">Notas para el negocio</p>
+              <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">{t("labels.notes")}</p>
               <p className="mt-1 whitespace-pre-wrap text-[#e7e1d6]/80">{booking.customerNotes}</p>
             </div>
           ) : null}
@@ -162,19 +165,19 @@ export default async function GuestBookingAccessPage({
 
         {active && settings?.allowCancellation ? (
           <section className="rounded-2xl border border-white/10 bg-[#171717] p-5">
-            <h2 className="barber-display text-3xl leading-none text-[#f8f3ea]">Cancelar cita</h2>
+            <h2 className="barber-display text-3xl leading-none text-[#f8f3ea]">{t("cancelTitle")}</h2>
             <p className="mt-2 text-sm text-[#e7e1d6]/70">
-              Puedes cancelar esta cita mientras esté dentro del plazo permitido.
+              {t("cancelDescription")}
             </p>
             <form action={cancelGuestBookingAction} className="mt-4 flex flex-col gap-3">
               <input type="hidden" name="token" value={token} />
               <label className="flex flex-col gap-1.5 text-sm font-medium text-[#e7e1d6]">
-                <span>Motivo (opcional)</span>
+                <span>{t("reasonLabel")}</span>
                 <textarea name="reason" rows={2} maxLength={1000} className="min-h-11 w-full rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-base text-[#f4efe6] outline-none focus-visible:border-[#f59e0b]" />
               </label>
               <div>
                 <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full border border-red-500/40 px-4 text-sm font-semibold text-red-300 hover:bg-red-500/10">
-                  Cancelar reserva
+                  {t("cancelSubmit")}
                 </button>
               </div>
             </form>
@@ -186,16 +189,16 @@ export default async function GuestBookingAccessPage({
             href={`/api/ics/booking/${booking.id}?token=${encodeURIComponent(token)}`}
             className="inline-flex min-h-11 items-center rounded-full border border-[#f59e0b]/50 px-4 text-sm font-semibold text-[#fbbf24] transition-colors hover:bg-[#f59e0b]/10"
           >
-            Añadir al calendario (.ics)
+            {t("addToCalendar")}
           </a>
         </div>
 
         <div className="flex flex-wrap gap-3">
           <Link href="/" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b]">
-            ← Volver al inicio
+            {common("backHomeArrow")}
           </Link>
           <Link href="/reservar" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b]">
-            Reservar otra cita
+            {t("bookAgain")}
           </Link>
         </div>
       </main>

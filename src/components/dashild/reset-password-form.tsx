@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -17,6 +18,7 @@ import { Spinner } from "@dashild/admin/ui/spinner";
 import { authClient } from "../../lib/auth-client";
 
 export function ResetPasswordForm({ token }: { token: string }) {
+  const t = useTranslations("auth.reset");
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -30,11 +32,11 @@ export function ResetPasswordForm({ token }: { token: string }) {
     const confirm = String(data.get("confirmPassword") ?? "");
 
     if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
+      setError(t("minLength"));
       return;
     }
     if (password !== confirm) {
-      setError("Passwords do not match.");
+      setError(t("mismatch"));
       return;
     }
 
@@ -45,7 +47,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
     });
 
     if (result.error) {
-      setError(result.error.message ?? "Could not reset the password.");
+      setError(result.error.message ?? t("errorFallback"));
       setPending(false);
       return;
     }
@@ -58,13 +60,13 @@ export function ResetPasswordForm({ token }: { token: string }) {
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
-          This link is invalid or expired.
+          {t("invalidToken")}
         </p>
         <Link
           className="text-sm underline underline-offset-4"
           href="/forgot-password"
         >
-          Request a new link
+          {t("requestNew")}
         </Link>
       </div>
     );
@@ -74,7 +76,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
     <form onSubmit={onSubmit} method="post" action="/reset-password" className="flex flex-col gap-6">
       <FieldGroup>
         <Field>
-          <FieldLabel htmlFor="password">New password</FieldLabel>
+          <FieldLabel htmlFor="password">{t("newPassword")}</FieldLabel>
           <Input
             id="password"
             name="password"
@@ -83,10 +85,10 @@ export function ResetPasswordForm({ token }: { token: string }) {
             minLength={8}
             required
           />
-          <FieldDescription>At least 8 characters.</FieldDescription>
+          <FieldDescription>{t("help")}</FieldDescription>
         </Field>
         <Field>
-          <FieldLabel htmlFor="confirmPassword">Confirm password</FieldLabel>
+          <FieldLabel htmlFor="confirmPassword">{t("confirmPassword")}</FieldLabel>
           <Input
             id="confirmPassword"
             name="confirmPassword"
@@ -104,7 +106,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
         <Field>
           <Button type="submit" disabled={pending} className="w-full">
             {pending ? <Spinner data-icon="inline-start" /> : null}
-            {pending ? "Saving…" : "Set new password"}
+            {pending ? t("submitting") : t("submit")}
           </Button>
         </Field>
       </FieldGroup>

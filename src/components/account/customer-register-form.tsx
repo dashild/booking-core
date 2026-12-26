@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { useActionState } from "react";
 
 import { registerCustomerAction } from "../../app/cuenta/actions";
@@ -16,6 +17,7 @@ import { SubmitButton } from "./submit-button";
 const initialState: AccountActionState = { status: "idle" };
 
 export function CustomerRegisterForm() {
+  const t = useTranslations("auth.customer");
   const [state, formAction] = useActionState(registerCustomerAction, initialState);
 
   if (state.status === "success") {
@@ -26,7 +28,7 @@ export function CustomerRegisterForm() {
           href="/cuenta/login"
           className="inline-flex min-h-12 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
         >
-          Volver a iniciar sesión
+          {t("backToLogin")}
         </Link>
       </div>
     );
@@ -40,7 +42,7 @@ export function CustomerRegisterForm() {
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <label className={accountLabelClass}>
-          <span>Nombre</span>
+          <span>{t("firstName")}</span>
           <input
             name="firstName"
             type="text"
@@ -51,7 +53,7 @@ export function CustomerRegisterForm() {
           />
         </label>
         <label className={accountLabelClass}>
-          <span>Apellidos</span>
+          <span>{t("lastName")}</span>
           <input
             name="lastName"
             type="text"
@@ -63,7 +65,7 @@ export function CustomerRegisterForm() {
         </label>
       </div>
       <label className={accountLabelClass}>
-        <span>Teléfono</span>
+        <span>{t("phone")}</span>
         <input
           name="phone"
           type="tel"
@@ -75,7 +77,7 @@ export function CustomerRegisterForm() {
         />
       </label>
       <label className={accountLabelClass}>
-        <span>Correo electrónico</span>
+        <span>{t("email")}</span>
         <input
           name="email"
           type="email"
@@ -96,14 +98,14 @@ export function CustomerRegisterForm() {
       />
       <PasswordField
         name="password"
-        label="Contraseña"
+        label={t("password")}
         autoComplete="new-password"
         minLength={12}
-        description="Mínimo 12 caracteres. Puedes usar una contraseña generada por tu navegador."
+        description={t("passwordDescription")}
       />
       <PasswordField
         name="confirmPassword"
-        label="Repetir contraseña"
+        label={t("repeatPassword")}
         autoComplete="new-password"
         minLength={12}
       />
@@ -115,25 +117,28 @@ export function CustomerRegisterForm() {
           className="mt-0.5 size-5 shrink-0 accent-[#f59e0b]"
         />
         <span>
-          Acepto la{" "}
-          <Link href="/privacidad" className="text-[#f59e0b] underline underline-offset-4">
-            política de privacidad
-          </Link>{" "}
-          y las{" "}
-          <Link href="/terminos" className="text-[#f59e0b] underline underline-offset-4">
-            condiciones de reserva
-          </Link>
-          .
+          {t.rich("privacyAccepted", {
+            privacy: (chunks) => (
+              <Link href="/privacidad" className="text-[#f59e0b] underline underline-offset-4">
+                {chunks}
+              </Link>
+            ),
+            terms: (chunks) => (
+              <Link href="/terminos" className="text-[#f59e0b] underline underline-offset-4">
+                {chunks}
+              </Link>
+            ),
+          })}
         </span>
       </label>
       {state.status === "error" && state.message ? (
         <AccountNotice tone="error">{state.message}</AccountNotice>
       ) : null}
-      <SubmitButton pendingText="Creando cuenta…">Crear cuenta</SubmitButton>
+      <SubmitButton pendingText={t("registerPending")}>{t("registerSubmit")}</SubmitButton>
       <p className="text-center text-sm text-[#e7e1d6]/65">
-        ¿Ya tienes cuenta?{" "}
+        {t("alreadyHaveAccount")}{" "}
         <Link href="/cuenta/login" className="font-semibold text-[#f59e0b] underline underline-offset-4">
-          Inicia sesión
+          {t("loginLink")}
         </Link>
       </p>
     </form>

@@ -51,6 +51,8 @@ Para Neon, si la restauración es puntual, crea una rama desde el punto PITR des
 
 El procedimiento `pg_dump`/`pg_restore` se probó con la base de pruebas local: copia completa, restauración en una base temporal y comprobación de tablas y migraciones. La suite `tests/integration/foundation-regression.integration.test.ts` automatiza un simulacro completo con fixture legacy: migración H2, verificación `pnpm db:verify`, restore post-migración y rollback a la copia previa. Repite el simulacro mensualmente o antes de cada release.
 
+**Restore con privacidad:** si la copia es anterior a anonimizaciones, redacciones de auditoría o revocaciones de tokens, sigue el runbook [Restore con privacidad](operations-privacy-restore.md): conserva/restaura el ledger fuera del backup, ejecuta el dry-run `pnpm exec tsx scripts/privacy-restore.ts --dry-run`, reaplica con `--apply` y no abras tráfico hasta verificar que no quedan PII residuales.
+
 ## Monitorización y alertas
 
 - **Errores de servidor**: `src/instrumentation.ts` exporta `onRequestError` y escribe una línea JSON en los logs de la función de Netlify con mensaje, digest, método, ruta sin query y contexto de la ruta. No instala un proveedor externo; si el negocio usa Sentry, Datadog o similar, conecta ahí el manejador.

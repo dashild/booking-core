@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { CalendarDays, Pencil, ShieldCheck, UserRound } from "lucide-react";
 
 import type { CurrentUser } from "@dashild/core";
@@ -24,6 +25,7 @@ export async function PanelAccountPage({
   basePath: string;
   canEditStaff: boolean;
 }) {
+  const t = await getTranslations("panel.account");
   const role = user.roles?.[0] ?? "staff";
   const staff = await prisma.staff.findUnique({
     where: { userId: user.id },
@@ -37,14 +39,14 @@ export async function PanelAccountPage({
       active: true,
     },
   });
-  const name = user.name?.trim() || user.email || "Mi cuenta";
+  const name = user.name?.trim() || user.email || t("title");
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Mi cuenta</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
         <p className="text-sm text-muted-foreground">
-          Datos de acceso y ficha de personal vinculada.
+          {t("subtitle")}
         </p>
       </div>
 
@@ -77,18 +79,49 @@ export async function PanelAccountPage({
         </div>
         <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2">
           <div>
-            <dt className="text-xs text-muted-foreground">Correo de acceso</dt>
+            <dt className="text-xs text-muted-foreground">{t("accessEmailLabel")}</dt>
             <dd className="mt-0.5 break-all font-medium">{user.email ?? "—"}</dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">Rol en el panel</dt>
+            <dt className="text-xs text-muted-foreground">{t("panelRoleLabel")}</dt>
             <dd className="mt-0.5 font-medium">{panelRoleLabel(role)}</dd>
           </div>
         </dl>
         <p className="mt-4 text-xs text-muted-foreground">
-          Un administrador puede cambiar tu rol y tu correo desde Personal. Para
-          cambiar la contraseña, cierra sesión y usa «¿Olvidaste la contraseña?»
-          en el acceso.
+          {t.rich("roleAndEmailHelp", {
+            security: (chunks) => (
+              <Link
+                href={`${basePath}/seguridad`}
+                className="font-medium text-foreground underline underline-offset-4"
+              >
+                {chunks}
+              </Link>
+            ),
+            notifications: (chunks) => (
+              <Link
+                href={`${basePath}/notificaciones`}
+                className="font-medium text-foreground underline underline-offset-4"
+              >
+                {chunks}
+              </Link>
+            ),
+            privacy: (chunks) => (
+              <Link
+                href={`${basePath}/privacidad`}
+                className="font-medium text-foreground underline underline-offset-4"
+              >
+                {chunks}
+              </Link>
+            ),
+            extensions: (chunks) => (
+              <Link
+                href={`${basePath}/clientes-extensiones`}
+                className="font-medium text-foreground underline underline-offset-4"
+              >
+                {chunks}
+              </Link>
+            ),
+          })}
         </p>
       </section>
 
@@ -96,13 +129,13 @@ export async function PanelAccountPage({
         <section className="rounded-xl border p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-base font-semibold">Ficha de personal</h2>
+              <h2 className="text-base font-semibold">{t("staffCardTitle")}</h2>
               <p className="text-sm text-muted-foreground">
                 {staff.firstName} {staff.lastName}
                 {staff.specialty ? ` · ${staff.specialty}` : ""}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                {staff.active ? "Activo" : "Inactivo"}
+                {staff.active ? t("active") : t("inactive")}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -111,7 +144,7 @@ export async function PanelAccountPage({
                 className="inline-flex min-h-10 items-center gap-2 rounded-md border border-input px-3 text-sm font-medium hover:bg-accent hover:text-accent-foreground"
               >
                 <CalendarDays className="size-4" aria-hidden="true" />
-                Mi calendario
+                {t("myCalendar")}
               </Link>
               {canEditStaff ? (
                 <Link
@@ -119,7 +152,7 @@ export async function PanelAccountPage({
                   className="inline-flex min-h-10 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                 >
                   <Pencil className="size-4" aria-hidden="true" />
-                  Editar ficha
+                  {t("editStaff")}
                 </Link>
               ) : null}
             </div>
@@ -127,8 +160,7 @@ export async function PanelAccountPage({
         </section>
       ) : (
         <section className="rounded-xl border border-dashed p-5 text-sm text-muted-foreground">
-          Tu cuenta todavía no tiene una ficha de personal vinculada. Pide a un
-          administrador que te añada en Personal.
+          {t("noStaff")}
         </section>
       )}
     </div>

@@ -44,16 +44,22 @@ La matriz está cubierta por `tests/unit/policies.test.ts`, `tests/integration/r
 
 | Flujo | Límite | Almacenamiento |
 | --- | --- | --- |
-| Reserva pública | 20 intentos / 15 min por IP | `RateLimitEvent` |
-| Registro público de cliente | 10 / 30 min por IP | `RateLimitEvent` |
-| Aceptar invitación | 10 / 30 min por IP | `RateLimitEvent` |
-| Reprogramar desde `/cuenta` | 20 / 15 min por IP | `RateLimitEvent` |
-| API de Better Auth (global) | 100 peticiones / 60 s | Memoria del proceso |
-| Inicio de sesión | 20 / 60 s | Memoria del proceso |
-| Solicitud de recuperación / envío de verificación | 5 / 15 min | Memoria del proceso |
-| Restablecer contraseña | 10 / 15 min | Memoria del proceso |
+| Reserva pública | 20 intentos / 15 min por IP | `RateLimitEvent` (PostgreSQL) |
+| Registro público de cliente | 10 / 30 min por IP | `RateLimitEvent` (PostgreSQL) |
+| Aceptar invitación | 10 / 30 min por IP | `RateLimitEvent` (PostgreSQL) |
+| Reprogramar desde `/cuenta` | 20 / 15 min por IP | `RateLimitEvent` (PostgreSQL) |
+| API de Better Auth (global) | 100 peticiones / 60 s por IP | PostgreSQL (`RateLimitEvent` compartido) |
+| Inicio de sesión (IP) | 20 / 60 s | PostgreSQL (`RateLimitEvent` compartido) |
+| Fallos de inicio de sesión (cuenta+IP) | 5 / 5 min y 8 / 30 min | PostgreSQL (`RateLimitEvent` compartido) |
+| Fallos de inicio de sesión (cuenta) | 15 / 15 min entre IPs | PostgreSQL (`RateLimitEvent` compartido) |
+| Solicitud de recuperación / envío de verificación | 5 / 15 min | PostgreSQL (`RateLimitEvent` compartido) |
+| Restablecer contraseña | 10 / 15 min | PostgreSQL (`RateLimitEvent` compartido) |
+| Cambio de contraseña / correo (Better Auth) | 5 / 15 min | PostgreSQL (`RateLimitEvent` compartido) |
+| Endpoints MFA (`/two-factor/*`) | 5 / 60 s por IP (verificación de login 15 / 60 s) | PostgreSQL (`RateLimitEvent` compartido) |
+| Reautenticación/step-up | 10 / 15 min por usuario | PostgreSQL (`RateLimitEvent` compartido) |
+| Acciones MFA del panel | 10-20 / 15 min por usuario | PostgreSQL (`RateLimitEvent` compartido) |
 
-En Netlify cada instancia de función tiene su propia memoria; para un ataque distribuido o escalado horizontal conviene añadir un almacén compartido (por ejemplo Redis/Upstash) o reglas en el borde. El límite por IP de los formularios sí usa PostgreSQL y es compartido entre instancias.
+Los límites de Better Auth y de los formularios usan el mismo almacén atómico en PostgreSQL (`RateLimitEvent` + advisory lock), por lo que se comparten entre instancias/serverless. El login añade backoff por cuenta+IP y por cuenta sobre los fallos, sin contar intentos correctos. En modo `TRUST_PROXY="proxy"` es obligatorio declarar `TRUSTED_PROXY_IPS`; sin esa lista se falla cerrado a `local` y se ignora `X-Forwarded-For`/`X-Real-IP`. Las mutaciones MFA (`enable`, `disable`, `generate-backup-codes`, `get-totp-uri`) están bloqueadas por HTTP y solo se ejecutan desde Server Actions auditadas; `verify-totp`/`verify-backup-code` por HTTP solo se permiten en el reto de login con cookie `two_factor` y sin sesión. Las sesiones tienen límite absoluto desde `Session.createdAt` según `BusinessSettings.sessionMaxAgeDays` además del refresco deslizante, y `maxConcurrentSessions` se aplica con advisory lock por usuario.
 
 ## Cabeceras y transporte
 

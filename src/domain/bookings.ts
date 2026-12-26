@@ -13,7 +13,10 @@ import {
   bookingStatusesFor,
   createBookingFoundation,
 } from "./booking-foundation";
-import { isCustomerOnlineBlocked } from "./customer-contacts";
+import {
+  assertEmailNotBlockedForOnlineBooking,
+  isCustomerOnlineBlocked,
+} from "./customer-contacts";
 import { isExclusionViolation } from "./db-errors";
 import { resolveStaffService } from "./effective-service";
 import { expireExpiredHolds } from "./holds";
@@ -192,6 +195,20 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
           "El cliente no puede realizar nuevas reservas online. Contacta con el negocio.",
           "unavailable",
         );
+      }
+      if (input.source === "online") {
+        // Defensa en profundidad: una ficha nueva de invitado no debe saltarse
+        // el bloqueo online de otra ficha activa con el mismo correo.
+        const emailContacts = await tx.customerContact.findMany({
+          where: { customerId: customer.id, type: "email" },
+          select: { value: true },
+        });
+        for (const email of [
+          customer.email,
+          ...emailContacts.map((contact) => contact.value),
+        ]) {
+          await assertEmailNotBlockedForOnlineBooking(tx, email, now);
+        }
       }
 
       const availabilitySettings = availabilitySettingsFrom(settings);

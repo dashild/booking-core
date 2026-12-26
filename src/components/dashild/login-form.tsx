@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -16,19 +17,28 @@ import { Spinner } from "@dashild/admin/ui/spinner";
 
 import { authClient } from "../../lib/auth-client";
 import { safeRedirectPath } from "../../lib/safe-redirect";
+import { TwoFactorChallengeForm } from "../auth/two-factor-challenge-form";
 
 export function LoginForm({
   next,
   demo,
-  demoResetLabel = "cada 6 horas",
+  demoResetLabel,
 }: {
   next?: string;
   demo?: { email: string; password: string } | null;
   demoResetLabel?: string;
 }) {
+  const t = useTranslations("auth.login");
+  const resetLabel = demoResetLabel ?? t("demoResetDefault");
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [twoFactorRequired, setTwoFactorRequired] = useState(false);
+
+  function finishLogin() {
+    router.push(safeRedirectPath(next, "/dashboard"));
+    router.refresh();
+  }
 
   async function signIn(email: string, password: string) {
     setError(null);
@@ -40,14 +50,19 @@ export function LoginForm({
       });
 
       if (result.error) {
-        setError("No se pudo iniciar sesión. Revisa tus credenciales.");
+        setError(t("invalid"));
         return;
       }
 
-      router.push(safeRedirectPath(next, "/dashboard"));
-      router.refresh();
+      const data = result.data as { twoFactorRedirect?: boolean } | null;
+      if (data?.twoFactorRedirect) {
+        setTwoFactorRequired(true);
+        return;
+      }
+
+      finishLogin();
     } catch {
-      setError("No se pudo conectar. Inténtalo de nuevo.");
+      setError(t("networkError"));
     } finally {
       setPending(false);
     }
@@ -59,15 +74,27 @@ export function LoginForm({
     await signIn(String(data.get("email") ?? ""), String(data.get("password") ?? ""));
   }
 
+  if (twoFactorRequired) {
+    return (
+      <TwoFactorChallengeForm
+        variant="panel"
+        onVerified={finishLogin}
+        onCancel={() => {
+          setTwoFactorRequired(false);
+          setError(null);
+        }}
+      />
+    );
+  }
+
   return (
     <>
       {demo ? (
         <div className="mb-5 flex flex-col gap-3 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm">
           <div>
-            <p className="font-medium">Acceso de demostración</p>
+            <p className="font-medium">{t("demoTitle")}</p>
             <p className="text-xs text-muted-foreground">
-              Cuenta compartida de administrador para probar el panel. Los datos
-              y cambios se reinician automáticamente {demoResetLabel}.
+              {t("demoDescription", { reset: resetLabel })}
             </p>
           </div>
           <Button
@@ -78,19 +105,19 @@ export function LoginForm({
             onClick={() => signIn(demo.email, demo.password)}
           >
             {pending ? <Spinner data-icon="inline-start" /> : null}
-            Entrar en la demo
+            {t("demoEnter")}
           </Button>
           <p className="break-all text-xs text-muted-foreground">
-            Usuario: <code>{demo.email}</code>
+            {t("demoUserLabel")} <code>{demo.email}</code>
             <br />
-            Contraseña: <code>{demo.password}</code>
+            {t("demoPasswordLabel")} <code>{demo.password}</code>
           </p>
         </div>
       ) : null}
       <form onSubmit={onSubmit} method="post" action="/login" className="flex flex-col gap-6">
       <FieldGroup>
         <Field>
-          <FieldLabel htmlFor="email">Email</FieldLabel>
+          <FieldLabel htmlFor="email">{t("emailLabel")}</FieldLabel>
           <Input
             id="email"
             name="email"
@@ -102,7 +129,7 @@ export function LoginForm({
           />
         </Field>
         <Field>
-          <FieldLabel htmlFor="password">Contraseña</FieldLabel>
+          <FieldLabel htmlFor="password">{t("passwordLabel")}</FieldLabel>
           <Input
             id="password"
             name="password"
@@ -121,11 +148,11 @@ export function LoginForm({
         <Field>
           <Button type="submit" disabled={pending} className="min-h-12 w-full">
             {pending ? <Spinner data-icon="inline-start" /> : null}
-            {pending ? "Iniciando sesión…" : "Iniciar sesión"}
+            {pending ? t("submitting") : t("submit")}
           </Button>
           <FieldDescription className="text-center">
             <Link href="/forgot-password" className="inline-flex min-h-11 items-center">
-              ¿Olvidaste la contraseña?
+              {t("forgot")}
             </Link>
           </FieldDescription>
         </Field>

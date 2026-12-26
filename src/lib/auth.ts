@@ -1,9 +1,14 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
+import { twoFactor } from "better-auth/plugins";
 
 import { getProxyConfig } from "./client-ip";
 import { linkCustomerForVerifiedUser } from "../domain/customer-accounts";
+import {
+  applySessionCreationPolicy,
+  enforceAbsoluteSessionLifetime,
+} from "../domain/auth-security";
 import {
   sendPasswordResetMessage,
   sendVerificationEmailMessage,
@@ -61,20 +66,43 @@ function authIpAddressConfig() {
     return { ipAddressHeaders: ["cf-connecting-ip"] };
   }
   if (config.mode === "proxy") {
+    // Sin TRUSTED_PROXY_IPS explícitos no se confía en cabeceras del proxy.
+    if (config.trustedProxies.length === 0) return { ipAddressHeaders: [] };
     return {
-      ipAddressHeaders:
-        config.trustedProxies.length > 0 ? ["x-forwarded-for"] : ["x-real-ip"],
-      ...(config.trustedProxies.length > 0
-        ? { trustedProxies: config.trustedProxies }
-        : {}),
+      ipAddressHeaders: ["x-forwarded-for"],
+      trustedProxies: config.trustedProxies,
     };
   }
   // Sin proxy confiable no se acepta ninguna cabecera de IP del cliente.
   return { ipAddressHeaders: [] };
 }
 
+function hookContextPath(context: unknown): string | null {
+  if (!context || typeof context !== "object") return null;
+  const candidate = context as {
+    path?: unknown;
+    context?: { path?: unknown };
+  };
+  if (typeof candidate.path === "string") return candidate.path;
+  if (typeof candidate.context?.path === "string") return candidate.context.path;
+  return null;
+}
+
+async function isPendingTwoFactorSignIn(
+  userId: string,
+  context: unknown,
+): Promise<boolean> {
+  const path = hookContextPath(context);
+  if (!path || !path.startsWith("/sign-in")) return false;
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { twoFactorEnabled: true },
+  });
+  return user?.twoFactorEnabled === true;
+}
+
 function createAuth() {
-  return betterAuth({
+  const auth = betterAuth({
     database: prismaAdapter(prisma, {
       provider: "postgresql",
     }),
@@ -93,6 +121,81 @@ function createAuth() {
         "/request-password-reset": { window: 900, max: 5 },
         "/send-verification-email": { window: 900, max: 5 },
         "/reset-password": { window: 900, max: 10 },
+        "/change-password": { window: 900, max: 5 },
+        "/change-email": { window: 900, max: 5 },
+        "/sign-out": { window: 60, max: 20 },
+        "/two-factor/verify-totp": { window: 60, max: 15 },
+        "/two-factor/verify-backup-code": { window: 60, max: 15 },
+        "/two-factor/*": { window: 60, max: 5 },
+      },
+    },
+    /**
+     * Base estática de sesión. La política dinámica de `BusinessSettings`
+     * (stepUpMinutes/sessionMaxAgeDays/maxConcurrentSessions) se aplica en el
+     * hook de creación y con los helpers de `domain/auth-security` usando
+     * `Session.lastActiveAt`; Better Auth solo admite `freshAge` estático.
+     */
+    session: {
+      expiresIn: 7 * 24 * 60 * 60,
+      updateAge: 24 * 60 * 60,
+      freshAge: 15 * 60,
+    },
+    databaseHooks: {
+      session: {
+        create: {
+          after: async (session, context) => {
+            try {
+              // En login con MFA activa, Better Auth crea una sesión temporal
+              // y la elimina al exigir el segundo factor. No debe recortar
+              // sesiones reales del usuario antes de superar el 2FA.
+              if (await isPendingTwoFactorSignIn(session.userId, context)) {
+                return;
+              }
+              await applySessionCreationPolicy({
+                userId: session.userId,
+                sessionId: session.id,
+              });
+            } catch (error) {
+              // Fail-closed: si no se pudo aplicar la política, no se deja la
+              // sesión creada sin límite.
+              try {
+                await prisma.session.deleteMany({
+                  where: { id: session.id, userId: session.userId },
+                });
+              } catch {
+                // Se propaga el error original.
+              }
+              console.error("No se pudo aplicar la política de sesiones", {
+                userId: session.userId,
+                error: error instanceof Error ? error.message : String(error),
+              });
+              throw error;
+            }
+          },
+        },
+        update: {
+          after: async (session) => {
+            try {
+              await enforceAbsoluteSessionLifetime({
+                sessionId: session.id,
+                userId: session.userId,
+              });
+            } catch (error) {
+              try {
+                await prisma.session.deleteMany({
+                  where: { id: session.id, userId: session.userId },
+                });
+              } catch {
+                // Se propaga el error original.
+              }
+              console.error("No se pudo validar la duración absoluta de sesión", {
+                userId: session.userId,
+                error: error instanceof Error ? error.message : String(error),
+              });
+              throw error;
+            }
+          },
+        },
       },
     },
     emailAndPassword: {
@@ -128,8 +231,41 @@ function createAuth() {
         }
       },
     },
-    plugins: [nextCookies()],
+    plugins: [
+      // MFA opcional TOTP con códigos de recuperación cifrados por el plugin.
+      // No se usa el plugin admin: `User.role` sigue siendo la autoridad RBAC.
+      twoFactor({
+        issuer: "Booking Core",
+        backupCodeOptions: {
+          storeBackupCodes: "encrypted",
+        },
+      }),
+      nextCookies(),
+    ],
   });
+
+  // Límite absoluto real desde Session.createdAt: los refrescos deslizantes
+  // de Better Auth alargan expiresAt, pero getSession debe rechazar/eliminar
+  // cualquier sesión que haya superado sessionMaxAgeDays (también si su
+  // createdAt se retrasa o se simula el paso del tiempo).
+  const api = auth.api as unknown as {
+    getSession: (input: unknown) => Promise<{
+      session?: { id?: string };
+      user?: { id?: string };
+    } | null>;
+  };
+  const originalGetSession = api.getSession.bind(api);
+  api.getSession = async (input: unknown) => {
+    const session = await originalGetSession(input);
+    if (!session?.session?.id || !session.user?.id) return session;
+    const policy = await enforceAbsoluteSessionLifetime({
+      sessionId: session.session.id,
+      userId: session.user.id,
+    });
+    return policy.valid ? session : null;
+  };
+
+  return auth;
 }
 
 let auth: ReturnType<typeof createAuth> | undefined;

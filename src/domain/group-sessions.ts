@@ -8,6 +8,10 @@ import type {
 
 import { prisma } from "../lib/prisma";
 import {
+  createInternalNotification,
+  dismissInternalNotificationsByDedupePrefix,
+} from "../lib/notification-internal";
+import {
   AUDIT_EVENT_TYPES,
   resolveAuditActor,
   writeAuditEvent,
@@ -310,6 +314,13 @@ export async function expireExpiredGroupSessionEnrollments(
     where: { id: { in: ids }, status: "pending" },
     data: { status: "cancelled" },
   });
+  for (const id of ids) {
+    await dismissInternalNotificationsByDedupePrefix(
+      db,
+      `group_session_enrollment:${id}:`,
+      now,
+    );
+  }
   return ids.length;
 }
 
@@ -323,6 +334,52 @@ export interface EnrollGroupSessionInput {
   actorUserId?: string | null;
   requireOpen?: boolean;
   now?: Date;
+}
+
+async function notifyInternalSessionEnrollment(
+  tx: Prisma.TransactionClient,
+  input: {
+    session: GroupSession;
+    enrollmentId: string;
+    seatsCount: number;
+    totalPriceCents: number;
+    now: Date;
+  },
+): Promise<void> {
+  const staffUser = input.session.staffId
+    ? await tx.staff.findUnique({
+        where: { id: input.session.staffId },
+        select: { userId: true },
+      })
+    : null;
+  const recipients = staffUser?.userId
+    ? [{ id: staffUser.userId }]
+    : await tx.user.findMany({
+        where: { role: "owner" },
+        select: { id: true },
+        take: 20,
+      });
+  const metadata = {
+    sessionId: input.session.id,
+    enrollmentId: input.enrollmentId,
+    seatsCount: input.seatsCount,
+    totalPriceCents: input.totalPriceCents,
+    startsAt: input.session.startsAt.toISOString(),
+  };
+  for (const recipient of recipients) {
+    await createInternalNotification(
+      {
+        userId: recipient.id,
+        kind: "group_session_enrollment",
+        title: "Nueva inscripción en sesión",
+        body: `Inscripción de ${input.seatsCount} plaza(s) en la sesión «${input.session.name}».`,
+        metadata,
+        dedupeKey: `group_session_enrollment:${input.enrollmentId}:${recipient.id}`,
+        createdAt: input.now,
+      },
+      tx,
+    );
+  }
 }
 
 export async function enrollGroupSession(
@@ -459,6 +516,13 @@ export async function enrollGroupSession(
       customerVisible: true,
       createdAt: now,
     });
+    await notifyInternalSessionEnrollment(tx, {
+      session,
+      enrollmentId: enrollment.id,
+      seatsCount,
+      totalPriceCents,
+      now,
+    });
     return { ...enrollment, seats };
   });
 }
@@ -567,6 +631,13 @@ export async function cancelGroupSessionEnrollment(input: {
           : {}),
       },
     });
+    if (remainingActive === 0) {
+      await dismissInternalNotificationsByDedupePrefix(
+        tx,
+        `group_session_enrollment:${initial.id}:`,
+        now,
+      );
+    }
     await notifyWaitlistBestEffort(tx, {
       sessionId: initial.sessionId,
       startsAt: initial.session.startsAt,

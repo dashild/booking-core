@@ -10,8 +10,30 @@ import {
   createOutboxMessage,
   requeueNotificationMessage,
 } from "../domain/notification-outbox";
+import {
+  getNotificationTemplate,
+  renderNotificationTemplate,
+  type NotificationLocale,
+} from "../domain/notification-templates";
+import {
+  isNotificationEnabled,
+  resolveRecipientLocale,
+} from "../domain/notification-preferences";
+import {
+  ensureDefaultReminderRules,
+  isReminderDue,
+  loadEffectiveReminderRulesForService,
+  reminderDedupeKey,
+  REMINDER_CATCHUP_WINDOW_MS,
+} from "../domain/notification-reminders";
 import { sendEmail } from "./email";
+import {
+  createInternalNotification,
+  supersedeInternalNotificationsForBooking,
+} from "./notification-internal";
 import { prisma } from "./prisma";
+
+export * from "../domain/notification-reminders";
 
 type BookingForEmail = Prisma.BookingGetPayload<{
   include: {
@@ -20,11 +42,14 @@ type BookingForEmail = Prisma.BookingGetPayload<{
         firstName: true;
         lastName: true;
         email: true;
-        user: { select: { email: true } };
+        locale: true;
+        userId: true;
+        user: { select: { email: true; locale: true } };
+        preference: { select: { locale: true } };
       };
     };
     service: { select: { name: true } };
-    staff: { select: { firstName: true; lastName: true } };
+    staff: { select: { firstName: true; lastName: true; userId: true } };
   };
 }>;
 
@@ -46,6 +71,22 @@ const STATUS_EMAILS: Partial<Record<BookingStatus, BookingNotificationKind>> = {
   confirmed: "booking_confirmed",
   cancelled: "booking_cancelled",
 };
+
+const BOOKING_EMAIL_INCLUDE = {
+  customer: {
+    select: {
+      firstName: true,
+      lastName: true,
+      email: true,
+      locale: true,
+      userId: true,
+      user: { select: { email: true, locale: true } },
+      preference: { select: { locale: true } },
+    },
+  },
+  service: { select: { name: true } },
+  staff: { select: { firstName: true, lastName: true, userId: true } },
+} satisfies Prisma.BookingInclude;
 
 async function alertFailedNotification(
   notification: {
@@ -89,7 +130,7 @@ async function alertFailedNotification(
         `Intentos: ${notification.attempts}`,
         `Último error: ${errorMessage}`,
         "",
-        "Revisa la configuración de Resend (RESEND_API_KEY / EMAIL_FROM y dominio verificado), los datos de contacto del cliente o el reenvío manual desde el panel.",
+        "Revisa la configuración del proveedor de correo (Resend/SMTP y EMAIL_FROM), los datos de contacto del cliente o el reenvío manual desde el panel.",
       ].join("\n"),
     });
   } catch (error) {
@@ -100,40 +141,35 @@ async function alertFailedNotification(
   }
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
 function recipientFor(booking: BookingForEmail): string | null {
   const email =
     booking.customer.email?.trim() || booking.customer.user?.email?.trim() || "";
   return email ? email.toLowerCase() : null;
 }
 
-function formatDetails(booking: BookingForEmail, settings: BusinessForEmail) {
+function formatDetails(
+  booking: BookingForEmail,
+  settings: BusinessForEmail,
+  locale: NotificationLocale,
+) {
   const timezone = settings?.timezone ?? "Europe/Madrid";
-  const locale = settings?.locale ?? "es-ES";
+  const intlLocale = locale === "en" ? "en-US" : "es-ES";
   const currency = settings?.currency ?? "EUR";
-  const date = new Intl.DateTimeFormat(locale, {
+  const date = new Intl.DateTimeFormat(intlLocale, {
     timeZone: timezone,
     weekday: "long",
     day: "numeric",
     month: "long",
     year: "numeric",
   }).format(booking.startsAt);
-  const time = new Intl.DateTimeFormat(locale, {
+  const time = new Intl.DateTimeFormat(intlLocale, {
     timeZone: timezone,
     hour: "2-digit",
     minute: "2-digit",
   });
   const startTime = time.format(booking.startsAt);
   const endTime = time.format(booking.endsAt);
-  const price = new Intl.NumberFormat(locale, {
+  const price = new Intl.NumberFormat(intlLocale, {
     style: "currency",
     currency,
   }).format(booking.priceCents / 100);
@@ -157,159 +193,274 @@ function formatDetails(booking: BookingForEmail, settings: BusinessForEmail) {
   };
 }
 
-function buildContent(
+function templateKeyFor(
+  kind: BookingNotificationKind,
+  booking: BookingForEmail,
+): string {
+  if (kind === "booking_created" && booking.status === "confirmed") {
+    return "booking_confirmed";
+  }
+  return kind;
+}
+
+async function buildContent(
   booking: BookingForEmail,
   settings: BusinessForEmail,
   kind: BookingNotificationKind,
-  extra?: { reason?: string | null },
+  locale: NotificationLocale,
+  extra: { reason?: string | null },
+  db: Prisma.TransactionClient,
 ) {
-  const formatted = formatDetails(booking, settings);
+  const formatted = formatDetails(booking, settings, locale);
   const reference = booking.reference;
   const customerName = `${booking.customer.firstName} ${booking.customer.lastName}`.trim();
   const staffName =
-    `${(booking.staff?.firstName ?? "Sin profesional")} ${(booking.staff?.lastName ?? "")}`.trim();
+    `${booking.staff?.firstName ?? (locale === "en" ? "Unassigned" : "Sin profesional")} ${booking.staff?.lastName ?? ""}`.trim();
 
-  let subject: string;
-  let title: string;
-  let intro: string;
-
-  switch (kind) {
-    case "booking_created":
-      if (booking.status === "confirmed") {
-        subject = `Reserva confirmada · ${reference}`;
-        title = "Reserva confirmada";
-        intro =
-          "Tu reserva está confirmada. Te esperamos en el horario indicado.";
-      } else {
-        subject = `Reserva recibida · ${reference}`;
-        title = "Reserva recibida";
-        intro =
-          "Hemos recibido tu solicitud de cita. El negocio la revisará y te confirmará.";
-      }
-      break;
-    case "booking_confirmed":
-      subject = `Reserva confirmada · ${reference}`;
-      title = "Reserva confirmada";
-      intro = "El negocio ha confirmado tu reserva. Te esperamos.";
-      break;
-    case "booking_modified":
-      subject = `Reserva modificada · ${reference}`;
-      title = "Reserva actualizada";
-      intro = "Tu reserva ha sido modificada con estos nuevos datos.";
-      break;
-    case "booking_cancelled":
-      subject = `Reserva cancelada · ${reference}`;
-      title = "Reserva cancelada";
-      intro = "Tu reserva ha sido cancelada.";
-      break;
-    case "booking_reminder":
-      subject = `Recordatorio de cita · ${reference}`;
-      title = "Tu cita está a punto de empezar";
-      intro = `Te esperamos hoy a las ${formatted.startTime}.`;
-      break;
-  }
-
-  const details = [
-    ["Referencia", reference],
-    ["Servicio", booking.service.name],
-    ["Profesional", staffName],
-    ["Fecha", formatted.date],
-    ["Hora", formatted.timeRange],
-    ["Duración", `${booking.durationMinutes} min`],
-    ["Precio", formatted.price],
-  ] as const;
-
-  const textLines = [
-    `Hola ${customerName}:`,
-    "",
-    intro,
-    "",
-    ...details.map(([label, value]) => `${label}: ${value}`),
-  ];
-  if (kind === "booking_cancelled" && extra?.reason?.trim()) {
-    textLines.push("", `Motivo: ${extra.reason.trim()}`);
-  }
-  if (formatted.address) textLines.push("", `Dirección: ${formatted.address}`);
-  if (formatted.phone) textLines.push(`Teléfono: ${formatted.phone}`);
-  if (formatted.email) textLines.push(`Correo: ${formatted.email}`);
-  if (kind === "booking_reminder") {
-    textLines.push(
-      "",
-      "Si necesitas cambiar o cancelar tu cita, contacta con el negocio.",
-    );
-  } else {
-    textLines.push(
-      "",
-      "Guarda esta referencia para consultar o gestionar tu cita.",
-      `Gracias por elegir ${formatted.businessName}.`,
-    );
-  }
-
-  const htmlRows = details
-    .map(
-      ([label, value]) =>
-        `<tr><td style="padding:8px 0;color:#6b7280;font-size:14px;">${escapeHtml(label)}</td><td align="right" style="padding:8px 0;color:#111827;font-size:14px;font-weight:600;">${escapeHtml(value)}</td></tr>`,
-    )
-    .join("");
-  const reasonRow =
-    kind === "booking_cancelled" && extra?.reason?.trim()
-      ? `<p style="margin:16px 0 0;color:#374151;font-size:14px;"><strong>Motivo:</strong> ${escapeHtml(extra.reason.trim())}</p>`
-      : "";
-  const contactRows = [
-    formatted.address
-      ? `<p style="margin:4px 0;color:#374151;font-size:14px;">${escapeHtml(formatted.address)}</p>`
-      : "",
-    formatted.phone
-      ? `<p style="margin:4px 0;color:#374151;font-size:14px;">Teléfono: ${escapeHtml(formatted.phone)}</p>`
-      : "",
-    formatted.email
-      ? `<p style="margin:4px 0;color:#374151;font-size:14px;">Correo: ${escapeHtml(formatted.email)}</p>`
-      : "",
-  ].join("");
-
-  const html = `<!doctype html>
-<html lang="es">
-<body style="margin:0;padding:0;background-color:#f3f4f6;font-family:Arial,Helvetica,sans-serif;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f3f4f6;padding:24px 12px;">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background-color:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
-        <tr><td style="background-color:#111111;padding:24px 28px;border-bottom:4px solid #d97706;">
-          <p style="margin:0;color:#f9fafb;font-size:20px;font-weight:700;letter-spacing:0.02em;">${escapeHtml(formatted.businessName)}</p>
-          <p style="margin:6px 0 0;color:#d1d5db;font-size:13px;">${escapeHtml(title)}</p>
-        </td></tr>
-        <tr><td style="padding:28px;">
-          <p style="margin:0 0 12px;color:#111827;font-size:16px;">Hola ${escapeHtml(customerName)}:</p>
-          <p style="margin:0 0 20px;color:#374151;font-size:15px;line-height:1.55;">${escapeHtml(intro)}</p>
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb;padding:4px 0;">${htmlRows}</table>
-          ${reasonRow}
-          <div style="margin-top:22px;">${contactRows}</div>
-          <p style="margin:24px 0 0;color:#6b7280;font-size:13px;line-height:1.5;">${
-            kind === "booking_reminder"
-              ? "Si necesitas cambiar o cancelar tu cita, contacta con el negocio."
-              : `Guarda esta referencia para consultar o gestionar tu cita. Gracias por elegir ${escapeHtml(formatted.businessName)}.`
-          }</p>
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>`;
-
-  return { subject, text: textLines.join("\n"), html };
+  const template = await getNotificationTemplate(
+    templateKeyFor(kind, booking),
+    locale,
+    "email",
+    db,
+  );
+  const variables = {
+    customerName,
+    serviceName: booking.service.name,
+    staffName,
+    businessName: formatted.businessName,
+    date: formatted.date,
+    time: formatted.timeRange,
+    startTime: formatted.startTime,
+    reference,
+    price: formatted.price,
+    duration: String(booking.durationMinutes),
+    reason: extra.reason?.trim() ?? "",
+    address: formatted.address,
+    phone: formatted.phone,
+    email: formatted.email,
+    url: "",
+  };
+  const rendered = renderNotificationTemplate(template, variables);
+  return {
+    subject: rendered.subject,
+    text: rendered.text,
+    html: rendered.html,
+  };
 }
 
 function dedupeKeyFor(
   booking: BookingForEmail,
   kind: BookingNotificationKind,
   suffix?: string,
+  offsetMinutes?: number,
 ): string {
   if (kind === "booking_reminder") {
-    return `${booking.id}:reminder:${booking.startsAt.toISOString()}`;
+    return reminderDedupeKey(booking, offsetMinutes ?? 30);
   }
   if (kind === "booking_modified") {
     return `${booking.id}:modified:${suffix ?? randomUUID()}`;
   }
   return `${booking.id}:${kind}`;
+}
+
+interface InternalBookingNotificationInput {
+  booking: BookingForEmail;
+  kind: BookingNotificationKind;
+  settings: BusinessForEmail;
+  locale: NotificationLocale;
+  suffix?: string;
+  now: Date;
+  db: Prisma.TransactionClient;
+}
+
+const STAFF_INTERNAL_NOTIFICATION_KINDS: readonly BookingNotificationKind[] = [
+  "booking_created",
+  "booking_confirmed",
+  "booking_modified",
+  "booking_cancelled",
+];
+
+const CUSTOMER_INTERNAL_NOTIFICATION_KINDS: readonly BookingNotificationKind[] = [
+  ...STAFF_INTERNAL_NOTIFICATION_KINDS,
+  "booking_reminder",
+];
+
+const INTERNAL_SUPERSEDE_KINDS: Partial<
+  Record<BookingNotificationKind, readonly string[]>
+> = {
+  booking_created: [],
+  booking_confirmed: ["booking_created"],
+  booking_modified: ["booking_created", "booking_modified"],
+  booking_cancelled: [
+    "booking_created",
+    "booking_confirmed",
+    "booking_modified",
+    "booking_reminder",
+  ],
+  booking_reminder: [],
+};
+
+type InternalNotificationCopyKind =
+  | "booking_created"
+  | "booking_confirmed"
+  | "booking_modified"
+  | "booking_cancelled"
+  | "booking_reminder";
+
+function internalNotificationCopy(
+  kind: InternalNotificationCopyKind,
+  recipientLocale: NotificationLocale,
+  input: { reference: string; serviceName: string; when: string },
+  audience: "staff" | "customer" = "customer",
+): { title: string; body: string } {
+  const { reference, serviceName, when } = input;
+  const body = `${reference} · ${serviceName} · ${when}`;
+  if (recipientLocale === "en") {
+    switch (kind) {
+      case "booking_created":
+        return { title: audience === "staff" ? "New booking" : "Booking received", body };
+      case "booking_confirmed":
+        return { title: "Booking confirmed", body };
+      case "booking_modified":
+        return { title: "Booking modified", body };
+      case "booking_cancelled":
+        return { title: "Booking cancelled", body };
+      case "booking_reminder":
+        return { title: "Appointment reminder", body };
+    }
+  }
+  switch (kind) {
+    case "booking_created":
+      return { title: audience === "staff" ? "Nueva reserva" : "Reserva recibida", body };
+    case "booking_confirmed":
+      return { title: "Reserva confirmada", body };
+    case "booking_modified":
+      return { title: "Reserva modificada", body };
+    case "booking_cancelled":
+      return { title: "Reserva cancelada", body };
+    case "booking_reminder":
+      return { title: "Recordatorio de cita", body };
+  }
+}
+
+async function createBookingInternalNotifications(
+  input: InternalBookingNotificationInput,
+): Promise<void> {
+  const { booking, kind, settings, locale, db, now } = input;
+  if (!CUSTOMER_INTERNAL_NOTIFICATION_KINDS.includes(kind)) return;
+
+  const supersededKinds = INTERNAL_SUPERSEDE_KINDS[kind] ?? [];
+  if (supersededKinds.length > 0) {
+    await supersedeInternalNotificationsForBooking(db, {
+      bookingId: booking.id,
+      kinds: supersededKinds,
+      now,
+    });
+  }
+
+  const formatted = formatDetails(booking, settings, locale);
+  const serviceName = booking.service.name;
+  const when = `${formatted.date} ${formatted.timeRange}`;
+  const suffixPart =
+    kind === "booking_modified"
+      ? `:${input.suffix ?? booking.updatedAt.toISOString()}`
+      : "";
+
+  if (STAFF_INTERNAL_NOTIFICATION_KINDS.includes(kind)) {
+    const recipients: Array<{ userId: string; locale: string | null }> = [];
+    if (booking.staff?.userId) {
+      const staffUser = await db.user.findUnique({
+        where: { id: booking.staff.userId },
+        select: { id: true, locale: true },
+      });
+      if (staffUser) recipients.push({ userId: staffUser.id, locale: staffUser.locale });
+    } else {
+      const owners = await db.user.findMany({
+        where: { role: "owner" },
+        select: { id: true, locale: true },
+        take: 20,
+      });
+      recipients.push(
+        ...owners.map((owner) => ({ userId: owner.id, locale: owner.locale })),
+      );
+    }
+
+    for (const recipient of recipients) {
+      const recipientLocale = await resolveRecipientLocale({
+        user: { locale: recipient.locale },
+        businessLocale: settings?.locale ?? null,
+      });
+      const copy = internalNotificationCopy(
+        kind as InternalNotificationCopyKind,
+        recipientLocale,
+        { reference: booking.reference, serviceName, when },
+        "staff",
+      );
+      const dedupeKey = `${booking.id}:internal:${kind}${suffixPart}:${recipient.userId}`;
+      await createInternalNotification(
+        {
+          userId: recipient.userId,
+          bookingId: booking.id,
+          kind: `booking_${kind.replace(/^booking_/, "")}`,
+          title: copy.title,
+          body: copy.body,
+          metadata: {
+            bookingReference: booking.reference,
+            bookingStatus: booking.status,
+            serviceId: booking.serviceId,
+            staffId: booking.staffId ?? null,
+            startsAt: booking.startsAt.toISOString(),
+          },
+          dedupeKey,
+          createdAt: now,
+        },
+        db,
+      );
+    }
+  }
+
+  // Aviso interno para el cliente en su centro de notificaciones. Respeta el
+  // opt-out de `service:in_app`; el texto nunca incluye datos personales ni
+  // tokens, solo referencia, servicio y fecha/hora formateadas.
+  if (!booking.customerId) return;
+  const customerEnabled = await isNotificationEnabled({
+    customerId: booking.customerId,
+    userId: booking.customer.userId ?? null,
+    category: "service",
+    channel: "in_app",
+    db,
+  });
+  if (!customerEnabled) return;
+
+  const copyKind: InternalNotificationCopyKind =
+    kind === "booking_created" && booking.status === "confirmed"
+      ? "booking_confirmed"
+      : (kind as InternalNotificationCopyKind);
+  const customerCopy = internalNotificationCopy(copyKind, locale, {
+    reference: booking.reference,
+    serviceName,
+    when,
+  });
+  const customerDedupeKey = `${booking.id}:internal:${kind}${suffixPart}:customer:${booking.customerId}`;
+  await createInternalNotification(
+    {
+      customerId: booking.customerId,
+      bookingId: booking.id,
+      kind: `booking_${kind.replace(/^booking_/, "")}`,
+      title: customerCopy.title,
+      body: customerCopy.body,
+      metadata: {
+        bookingReference: booking.reference,
+        bookingStatus: booking.status,
+        serviceId: booking.serviceId,
+        staffId: booking.staffId ?? null,
+        startsAt: booking.startsAt.toISOString(),
+      },
+      dedupeKey: customerDedupeKey,
+      createdAt: now,
+    },
+    db,
+  );
 }
 
 export async function enqueueBookingNotification(
@@ -321,26 +472,15 @@ export async function enqueueBookingNotification(
     scheduledFor?: Date;
     reason?: string | null;
     now?: Date;
+    offsetMinutes?: number;
+    reminderOffsetMinutes?: number;
   },
 ): Promise<string | null> {
   const booking = await tx.booking.findUnique({
     where: { id: bookingId },
-    include: {
-      customer: {
-        select: {
-          firstName: true,
-          lastName: true,
-          email: true,
-          user: { select: { email: true } },
-        },
-      },
-      service: { select: { name: true } },
-      staff: { select: { firstName: true, lastName: true } },
-    },
+    include: BOOKING_EMAIL_INCLUDE,
   });
   if (!booking) return null;
-  const recipient = recipientFor(booking);
-  if (!recipient) return null;
   const settings = await tx.businessSettings.findUnique({
     where: { id: 1 },
     select: {
@@ -357,10 +497,42 @@ export async function enqueueBookingNotification(
       currency: true,
     },
   });
-  const content = buildContent(booking, settings, kind, {
-    reason: options?.reason ?? booking.cancellationReason,
+  const locale = await resolveRecipientLocale(
+    {
+      customer: booking.customer,
+      customerId: booking.customerId,
+      businessLocale: settings?.locale ?? null,
+    },
+    tx,
+  );
+  const now = options?.now ?? new Date();
+
+  await createBookingInternalNotifications({
+    booking,
+    kind,
+    settings,
+    locale,
+    suffix: options?.suffix,
+    now,
+    db: tx,
   });
-  const dedupeKey = dedupeKeyFor(booking, kind, options?.suffix);
+
+  const recipient = recipientFor(booking);
+  if (!recipient) return null;
+  const content = await buildContent(
+    booking,
+    settings,
+    kind,
+    locale,
+    { reason: options?.reason ?? booking.cancellationReason },
+    tx,
+  );
+  const dedupeKey = dedupeKeyFor(
+    booking,
+    kind,
+    options?.suffix,
+    options?.offsetMinutes ?? options?.reminderOffsetMinutes,
+  );
   const created = await createOutboxMessage(tx, {
     bookingId: booking.id,
     kind,
@@ -388,6 +560,8 @@ export async function queueBookingNotification(
     scheduledFor?: Date;
     reason?: string | null;
     now?: Date;
+    offsetMinutes?: number;
+    reminderOffsetMinutes?: number;
   },
 ): Promise<string | null> {
   try {
@@ -576,34 +750,95 @@ export async function resendNotificationById(
 }
 
 /**
- * Recordatorios para reservas confirmadas que empiezan en los próximos 30
- * minutos. `dedupeKey` por reserva + inicio evita duplicados si el scheduler
- * se ejecuta dos veces o dos instancias coinciden.
+ * Recordatorios múltiples para reservas confirmadas futuras.
+ *
+ * Lee las reglas efectivas del negocio + del servicio (si existen), aplica la
+ * precondición `reminderAt >= booking.createdAt` para no disparar offsets que
+ * ya habían pasado al crear la reserva y limita la recuperación a 60 minutos
+ * para no lanzar de golpe recordatorios atrasados. Cada offset genera su
+ * propio mensaje con dedupe independiente (el offset 30 mantiene la clave
+ * histórica por compatibilidad). Respeta preferencias salvo reglas esenciales.
  */
 export async function processDueBookingReminders(now = new Date()) {
-  const until = new Date(now.getTime() + 30 * 60_000);
+  const ruleCount = await prisma.notificationReminderRule.count();
+  if (ruleCount === 0) {
+    await ensureDefaultReminderRules(prisma);
+  }
+  const ruleAggregate = await prisma.notificationReminderRule.aggregate({
+    where: { enabled: true },
+    _max: { offsetMinutes: true },
+  });
+  const maxOffsetMinutes =
+    ruleAggregate._max.offsetMinutes ?? 1440;
+  const until = new Date(now.getTime() + maxOffsetMinutes * 60_000);
   const bookings = await prisma.booking.findMany({
     where: {
       status: "confirmed",
       startsAt: { gt: now, lte: until },
     },
-    select: { id: true },
+    select: {
+      id: true,
+      startsAt: true,
+      createdAt: true,
+      serviceId: true,
+      customerId: true,
+      customer: { select: { userId: true } },
+    },
     orderBy: { startsAt: "asc" },
-    take: 100,
+    take: 200,
   });
+  const rulesByService = new Map<
+    string,
+    Awaited<ReturnType<typeof loadEffectiveReminderRulesForService>>
+  >();
   let queued = 0;
   for (const booking of bookings) {
-    try {
-      const id = await queueBookingNotification(booking.id, "booking_reminder", {
-        now,
+    let rules = rulesByService.get(booking.serviceId);
+    if (!rules) {
+      rules = await loadEffectiveReminderRulesForService(
+        booking.serviceId,
+        prisma,
+      );
+      rulesByService.set(booking.serviceId, rules);
+    }
+    for (const rule of rules) {
+      if (
+        !isReminderDue({
+          startsAt: booking.startsAt,
+          createdAt: booking.createdAt,
+          offsetMinutes: rule.offsetMinutes,
+          now,
+          catchupWindowMs: REMINDER_CATCHUP_WINDOW_MS,
+        })
+      ) {
+        continue;
+      }
+      const enabled = await isNotificationEnabled({
+        customerId: booking.customerId,
+        userId: booking.customer?.userId ?? null,
+        category: "service",
+        channel: "email",
+        essential: rule.essential,
       });
-      if (id) queued += 1;
-    } catch (error) {
-      if ((error as { code?: string }).code !== "P2002") {
-        console.error("No se pudo encolar un recordatorio", {
-          bookingId: booking.id,
-          error: error instanceof Error ? error.message : String(error),
-        });
+      if (!enabled) continue;
+      try {
+        const id = await queueBookingNotification(
+          booking.id,
+          "booking_reminder",
+          {
+            now,
+            offsetMinutes: rule.offsetMinutes,
+          },
+        );
+        if (id) queued += 1;
+      } catch (error) {
+        if ((error as { code?: string }).code !== "P2002") {
+          console.error("No se pudo encolar un recordatorio", {
+            bookingId: booking.id,
+            offsetMinutes: rule.offsetMinutes,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
       }
     }
   }

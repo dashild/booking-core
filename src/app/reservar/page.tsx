@@ -1,17 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { Temporal } from "@js-temporal/polyfill";
 
-export const metadata: Metadata = {
-  title: "Reservar cita",
-  description: "Elige servicio, profesional, día y hora y reserva tu cita online.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("public.booking");
+  return {
+    title: t("title"),
+    description: t("metaDescription"),
+  };
+}
 
 import { createPublicBooking } from "./actions";
 import { dateInTimeZone } from "../../domain/availability";
 import { dayName, formatCalendarDate, formatTime, parseCalendarDate } from "../../domain/calendar";
 import { linkCustomerForVerifiedUser } from "../../domain/customer-accounts";
 import { isCustomerOnlineBlocked } from "../../domain/customer-contacts";
+import { resolvePublicBookingCapabilities } from "../../domain/public-booking-extensions";
 import { getPublicAvailability } from "../../domain/public-availability";
 import { safeImageUrl } from "../../lib/media-url";
 import { prisma } from "../../lib/prisma";
@@ -28,6 +33,54 @@ function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
+type BookingErrorKey =
+  | "errors.validation"
+  | "errors.privacyRequired"
+  | "errors.rateLimited"
+  | "errors.slotUnavailable"
+  | "errors.slotTaken"
+  | "errors.serviceUnavailable"
+  | "errors.serviceOnlineUnavailable"
+  | "errors.professionalMissing"
+  | "errors.professionalUnavailable"
+  | "errors.professionalServiceUnavailable"
+  | "errors.professionalDoesNotService"
+  | "errors.customerInactive"
+  | "errors.bookingNotFound";
+
+function bookingErrorKey(message: string): BookingErrorKey | null {
+  switch (message.trim()) {
+    case "Revisa los datos de la reserva.":
+      return "errors.validation";
+    case "Debes aceptar la política de privacidad para continuar.":
+      return "errors.privacyRequired";
+    case "Demasiados intentos. Espera unos minutos antes de volver a intentarlo.":
+      return "errors.rateLimited";
+    case "La franja seleccionada ya no está disponible.":
+      return "errors.slotUnavailable";
+    case "La franja acaba de ocuparse. Elige otra hora.":
+      return "errors.slotTaken";
+    case "El servicio no está disponible.":
+      return "errors.serviceUnavailable";
+    case "El servicio no está disponible para reservas online.":
+      return "errors.serviceOnlineUnavailable";
+    case "El profesional no existe.":
+      return "errors.professionalMissing";
+    case "El profesional no está disponible.":
+      return "errors.professionalUnavailable";
+    case "El profesional no está disponible para ese servicio.":
+      return "errors.professionalServiceUnavailable";
+    case "El profesional no realiza ese servicio.":
+      return "errors.professionalDoesNotService";
+    case "El cliente no está activo.":
+      return "errors.customerInactive";
+    case "La reserva no existe.":
+      return "errors.bookingNotFound";
+    default:
+      return null;
+  }
+}
+
 export const dynamic = "force-dynamic";
 
 export default async function PublicBookingPage({
@@ -37,6 +90,8 @@ export default async function PublicBookingPage({
 }) {
   const params = await searchParams;
   const error = first(params.error);
+  const t = await getTranslations("public.booking");
+  const nav = await getTranslations("common.nav");
   const [settings, services, user] = await Promise.all([
     prisma.businessSettings.findUnique({ where: { id: 1 } }),
     prisma.service.findMany({
@@ -50,7 +105,9 @@ export default async function PublicBookingPage({
   const locale = settings?.locale ?? "es-ES";
   const currency = settings?.currency ?? "EUR";
   const onlineBooking = settings?.onlineBooking ?? false;
-  const allowGuests = settings?.allowGuests ?? true;
+  const publicCapabilities = resolvePublicBookingCapabilities(settings);
+  const allowGuests = publicCapabilities.allowGuests;
+  const allowRegistered = publicCapabilities.allowRegistered;
   const allowSelection = settings?.allowStaffSelection ?? true;
   const allowAssignment = settings?.allowStaffAssignment ?? true;
   const money = new Intl.NumberFormat(locale, { style: "currency", currency });
@@ -141,6 +198,9 @@ export default async function PublicBookingPage({
     slotStaff: selectedSlot ? slotStaff : undefined,
   });
   const logo = safeImageUrl(settings?.logoUrl);
+  const errorKey = error ? bookingErrorKey(error) : null;
+  const errorMessage = error ? (errorKey ? t(errorKey) : error) : null;
+  const strong = (chunks: React.ReactNode) => <strong>{chunks}</strong>;
 
   return (
     <div className="barber-page flex min-h-svh flex-col bg-[#0b0b0c] text-[#f4efe6]">
@@ -155,35 +215,35 @@ export default async function PublicBookingPage({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="mb-2 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
-              Reserva online
+              {t("eyebrow")}
             </p>
-            <h1 className="barber-display text-5xl leading-none sm:text-6xl">Reservar cita</h1>
+            <h1 className="barber-display text-5xl leading-none sm:text-6xl">{t("title")}</h1>
           </div>
           {user ? (
             <Link href="/cuenta" className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]">
-              Mi cuenta
+              {nav("myAccount")}
             </Link>
           ) : (
             <Link href={`/cuenta/login?next=${encodeURIComponent(currentUrl)}`} className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]">
-              Iniciar sesión
+              {nav("login")}
             </Link>
           )}
         </div>
 
       {!onlineBooking ? (
         <section className="rounded-2xl border border-dashed border-white/15 bg-[#171717] p-5">
-          <p className="text-sm">Las reservas online no están activadas. Puedes contactar con el negocio por teléfono.</p>
+          <p className="text-sm">{t("onlineDisabled")}</p>
         </section>
       ) : (
         <>
-          {error ? (
+          {errorMessage ? (
             <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-              {error}
+              {errorMessage}
             </p>
           ) : null}
 
-          <ol className="flex flex-wrap gap-2 text-xs text-[#e7e1d6]/65" aria-label="Pasos de la reserva">
-            {["Servicio", "Profesional", "Fecha y hora", "Confirmar"].map((label, index) => (
+          <ol className="flex flex-wrap gap-2 text-xs text-[#e7e1d6]/65" aria-label={t("stepsLabel")}>
+            {[t("steps.service"), t("steps.staff"), t("steps.datetime"), t("steps.confirm")].map((label, index) => (
               <li key={label} className="flex items-center gap-1">
                 <span className="flex size-6 items-center justify-center rounded-full border border-white/20 text-[#f59e0b]">{index + 1}</span>
                 {label}
@@ -192,9 +252,9 @@ export default async function PublicBookingPage({
           </ol>
 
           <section aria-labelledby="service-heading" className="flex flex-col gap-3">
-            <h2 id="service-heading" className="barber-display text-3xl text-[#f8f3ea]">1. Elige un servicio</h2>
+            <h2 id="service-heading" className="barber-display text-3xl text-[#f8f3ea]">{t("serviceHeading")}</h2>
             {services.length === 0 ? (
-              <p className="text-sm text-[#e7e1d6]/65">No hay servicios disponibles para reservar.</p>
+              <p className="text-sm text-[#e7e1d6]/65">{t("servicesEmpty")}</p>
             ) : (
               <div className="grid gap-2 sm:grid-cols-2">
                 {services.map((service) => (
@@ -208,7 +268,7 @@ export default async function PublicBookingPage({
                       {service.name}
                       <span>{money.format(service.priceCents / 100)}</span>
                     </span>
-                    <span className="text-[#e7e1d6]/65">{service.durationMinutes} min</span>
+                    <span className="text-[#e7e1d6]/65">{t("serviceDuration", { minutes: service.durationMinutes })}</span>
                     {service.description ? <span className="text-[#e7e1d6]/65">{service.description}</span> : null}
                   </Link>
                 ))}
@@ -218,11 +278,11 @@ export default async function PublicBookingPage({
 
           {selectedService && (
             <section aria-labelledby="staff-heading" className="flex flex-col gap-3">
-              <h2 id="staff-heading" className="barber-display text-3xl text-[#f8f3ea]">2. Elige profesional</h2>
+              <h2 id="staff-heading" className="barber-display text-3xl text-[#f8f3ea]">{t("staffHeading")}</h2>
               {!allowSelection && allowAssignment ? (
-                <p className="text-sm text-[#e7e1d6]/65">Asignaremos automáticamente un profesional disponible.</p>
+                <p className="text-sm text-[#e7e1d6]/65">{t("autoStaff")}</p>
               ) : eligibleStaff.length === 0 ? (
-                <p className="text-sm text-[#e7e1d6]/65">No hay profesionales disponibles para este servicio.</p>
+                <p className="text-sm text-[#e7e1d6]/65">{t("staffEmpty")}</p>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2">
                   {allowAssignment ? (
@@ -231,7 +291,7 @@ export default async function PublicBookingPage({
                       aria-current={staffChoice === "any" ? "step" : undefined}
                       className={`inline-flex min-h-11 items-center rounded-xl border border-white/10 px-3 text-sm ${staffChoice === "any" ? "border-[#f59e0b] bg-[#f59e0b]/10 text-[#f8f3ea]" : "hover:bg-white/[0.06]"}`}
                     >
-                      Cualquier profesional disponible
+                      {t("anyStaff")}
                     </Link>
                   ) : null}
                   {eligibleStaff.map((member) => (
@@ -247,19 +307,19 @@ export default async function PublicBookingPage({
                 </div>
               )}
               {!allowSelection && !allowAssignment ? (
-                <p className="text-sm text-red-300">La selección de profesional no está configurada correctamente.</p>
+                <p className="text-sm text-red-300">{t("staffSelectionError")}</p>
               ) : null}
             </section>
           )}
 
           {selectedService && staffChoice && (
             <section aria-labelledby="date-heading" className="flex flex-col gap-3">
-              <h2 id="date-heading" className="barber-display text-3xl text-[#f8f3ea]">3. Elige fecha y hora</h2>
+              <h2 id="date-heading" className="barber-display text-3xl text-[#f8f3ea]">{t("dateHeading")}</h2>
               <form method="get" action="/reservar" className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="service" value={selectedService.id} />
                 <input type="hidden" name="staff" value={staffChoice} />
                 <label className={labelClass}>
-                  <span>Fecha</span>
+                  <span>{t("date")}</span>
                   <input
                     type="date"
                     name="date"
@@ -271,7 +331,7 @@ export default async function PublicBookingPage({
                   />
                 </label>
                 <button type="submit" className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-3 text-sm text-[#f4efe6] hover:border-[#f59e0b] hover:text-[#f59e0b]">
-                  Ver horas
+                  {t("viewTimes")}
                 </button>
               </form>
               <p className="text-xs text-[#e7e1d6]/65">
@@ -279,7 +339,7 @@ export default async function PublicBookingPage({
               </p>
               {slots.length === 0 ? (
                 <p className="rounded-xl border border-white/10 border-dashed p-4 text-sm text-[#e7e1d6]/65">
-                  No hay horarios disponibles para esta fecha. Prueba otro día.
+                  {t("slotsEmpty")}
                 </p>
               ) : (
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -295,7 +355,7 @@ export default async function PublicBookingPage({
                         <span className="font-medium">{label}</span>
                         {staffChoice === "any" ? (
                           <span className="max-w-full truncate text-xs text-[#e7e1d6]/65">
-                            {staffNames.get(slot.staffId) ?? "Profesional"}
+                            {staffNames.get(slot.staffId) ?? t("professionalFallback")}
                           </span>
                         ) : null}
                       </Link>
@@ -305,7 +365,7 @@ export default async function PublicBookingPage({
               )}
               {invalidSlot ? (
                 <p role="alert" className="text-sm text-red-300">
-                  La franja seleccionada ya no está disponible. Elige otra hora.
+                  {t("slotUnavailable")}
                 </p>
               ) : null}
             </section>
@@ -313,7 +373,7 @@ export default async function PublicBookingPage({
 
           {selectedService && staffChoice && selectedSlot && slotTime && (
             <section aria-labelledby="confirm-heading" className="flex flex-col gap-3 rounded-xl border border-white/10 p-4">
-              <h2 id="confirm-heading" className="barber-display text-3xl text-[#f8f3ea]">4. Identifícate y confirma</h2>
+              <h2 id="confirm-heading" className="barber-display text-3xl text-[#f8f3ea]">{t("confirmHeading")}</h2>
               <div className="rounded-md bg-white/[0.06] p-3 text-sm">
                 <p className="font-medium">{selectedService.name}</p>
                 <p>
@@ -325,33 +385,44 @@ export default async function PublicBookingPage({
 
               {user && linkedCustomer ? (
                 <p className="text-sm">
-                  Reservando como <strong>{linkedCustomer.firstName} {linkedCustomer.lastName}</strong>
-                  {linkedCustomer.phone ? ` · ${linkedCustomer.phone}` : ""}
+                  {linkedCustomer.phone
+                    ? t.rich("bookingAsWithPhone", {
+                        name: `${linkedCustomer.firstName} ${linkedCustomer.lastName}`,
+                        phone: linkedCustomer.phone,
+                        strong,
+                      })
+                    : t.rich("bookingAs", {
+                        name: `${linkedCustomer.firstName} ${linkedCustomer.lastName}`,
+                        strong,
+                      })}
                 </p>
               ) : user ? (
                 <p className="text-sm text-[#e7e1d6]/65">
-                  Sesión iniciada como {user.name}. Completa tu teléfono para crear tu perfil de cliente.
+                  {t("signedInAs", { name: user.name })}
                 </p>
               ) : null}
 
-              {!user && !allowGuests ? (
+              {(!user && !allowGuests) || (user && !allowRegistered) ? (
                 <p className="rounded-xl border border-dashed border-white/15 p-3 text-sm text-[#e7e1d6]/65">
-                  Para reservar necesitas iniciar sesión con una cuenta existente.
+                  {!user
+                    ? t("loginRequired")
+                    : "Las reservas públicas no están disponibles para cuentas registradas en este momento."}
                 </p>
               ) : onlineBlocked ? (
                 <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-                  No se pueden realizar nuevas reservas online con este perfil. Contacta con el
-                  negocio.
+                  {t("blocked")}
                 </p>
               ) : (
                 <>
                 {!user ? (
                   <p className="text-sm text-[#e7e1d6]/65">
-                    ¿Ya tienes cuenta?{" "}
-                    <Link href={`/cuenta/login?next=${encodeURIComponent(currentUrl)}`} className="font-semibold text-[#f59e0b] underline underline-offset-4">
-                      Inicia sesión
-                    </Link>{" "}
-                    para gestionar tus citas.
+                    {t.rich("accountPrompt", {
+                      login: (chunks) => (
+                        <Link href={`/cuenta/login?next=${encodeURIComponent(currentUrl)}`} className="font-semibold text-[#f59e0b] underline underline-offset-4">
+                          {chunks}
+                        </Link>
+                      ),
+                    })}
                   </p>
                 ) : null}
                 <form action={createPublicBooking} className="grid gap-3 sm:grid-cols-2">
@@ -364,41 +435,44 @@ export default async function PublicBookingPage({
                       {!user ? (
                         <>
                           <label className={labelClass}>
-                            <span>Nombre</span>
+                            <span>{t("firstName")}</span>
                             <input name="firstName" autoComplete="given-name" required maxLength={120} className={inputClass} />
                           </label>
                           <label className={labelClass}>
-                            <span>Apellidos</span>
+                            <span>{t("lastName")}</span>
                             <input name="lastName" autoComplete="family-name" required maxLength={120} className={inputClass} />
                           </label>
                         </>
                       ) : null}
                       <label className={labelClass}>
-                        <span>Teléfono</span>
+                        <span>{t("phone")}</span>
                         <input name="phone" type="tel" inputMode="tel" autoComplete="tel" required maxLength={32} className={inputClass} />
                       </label>
                       <label className={labelClass}>
-                        <span>Correo electrónico</span>
+                        <span>{t("email")}</span>
                         <input name="email" type="email" autoComplete="email" spellCheck={false} required maxLength={254} defaultValue={user?.email ?? ""} className={inputClass} />
                       </label>
                     </>
                   ) : null}
                   <label className={`${labelClass} sm:col-span-2`}>
-                    <span>Notas para el negocio (opcional)</span>
+                    <span>{t("notes")}</span>
                     <textarea name="customerNotes" rows={2} maxLength={2000} className={inputClass} />
                   </label>
                   <label className={`flex min-h-11 items-start gap-3 text-sm sm:col-span-2`}>
                     <input type="checkbox" name="privacyAccepted" required className="mt-0.5 size-5 shrink-0 accent-[#f59e0b]" />
                     <span>
-                      Acepto la{" "}
-                      <Link href="/privacidad" className="text-[#f59e0b] underline underline-offset-4">
-                        política de privacidad
-                      </Link>{" "}
-                      y las{" "}
-                      <Link href="/terminos" className="text-[#f59e0b] underline underline-offset-4">
-                        condiciones de reserva
-                      </Link>{" "}
-                      del negocio.
+                      {t.rich("privacyAccepted", {
+                        privacy: (chunks) => (
+                          <Link href="/privacidad" className="text-[#f59e0b] underline underline-offset-4">
+                            {chunks}
+                          </Link>
+                        ),
+                        terms: (chunks) => (
+                          <Link href="/terminos" className="text-[#f59e0b] underline underline-offset-4">
+                            {chunks}
+                          </Link>
+                        ),
+                      })}
                     </span>
                   </label>
                   <div className="sm:col-span-2">
@@ -409,7 +483,7 @@ export default async function PublicBookingPage({
               )}
               {onlineBlocked ? null : (
                 <p className="text-xs text-[#e7e1d6]/65">
-                  La disponibilidad se comprueba de nuevo en el servidor al confirmar.
+                  {t("availabilityNotice")}
                 </p>
               )}
             </section>

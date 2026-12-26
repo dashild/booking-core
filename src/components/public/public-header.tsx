@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 
 interface PublicHeaderProps {
   name: string;
@@ -20,11 +21,12 @@ export function PublicHeader({
   phone,
   homePrefix = "",
 }: PublicHeaderProps) {
+  const t = useTranslations("public.header");
   const links = [
-    { href: `${homePrefix}#servicios`, label: "Servicios" },
-    { href: `${homePrefix}#equipo`, label: "Equipo" },
-    { href: `${homePrefix}#galeria`, label: "Galería" },
-    { href: `${homePrefix}#ubicacion`, label: "Ubicación" },
+    { href: `${homePrefix}#servicios`, label: t("nav.services") },
+    { href: `${homePrefix}#equipo`, label: t("nav.team") },
+    { href: `${homePrefix}#galeria`, label: t("nav.gallery") },
+    { href: `${homePrefix}#ubicacion`, label: t("nav.location") },
   ];
 
   function closeMobileMenu() {
@@ -40,7 +42,7 @@ export function PublicHeader({
         href="#contenido"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-full focus:bg-[#f59e0b] focus:px-4 focus:text-sm focus:font-bold focus:text-[#0b0b0c]"
       >
-        Saltar al contenido
+        {t("skipToContent")}
       </a>
       <header className="sticky top-0 z-50 border-b border-white/10 bg-[#0b0b0c]/90 backdrop-blur supports-[backdrop-filter]:bg-[#0b0b0c]/75">
       <div className="mx-auto flex h-[4.5rem] w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
@@ -52,7 +54,7 @@ export function PublicHeader({
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={logoUrl}
-              alt={`Logo de ${name}`}
+              alt={t("logoAlt", { name })}
               className="size-10 rounded-full border border-white/15 object-cover"
             />
           ) : (
@@ -79,7 +81,7 @@ export function PublicHeader({
         </Link>
 
         <nav
-          aria-label="Navegación principal"
+          aria-label={t("navLabel")}
           className="hidden items-center gap-7 md:flex"
         >
           {links.map((link) => (
@@ -94,28 +96,28 @@ export function PublicHeader({
             href="/cuenta"
             className="hidden min-h-11 items-center rounded-full border border-white/15 px-3.5 text-sm font-medium text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f59e0b] md:inline-flex"
           >
-            Mi cuenta
+            {t("myAccount")}
           </Link>
           {onlineBooking ? (
             <Link
               href="/reservar"
               className="inline-flex min-h-11 items-center rounded-full bg-[#f59e0b] px-4 text-sm font-bold uppercase tracking-wider text-[#0b0b0c] transition-colors hover:bg-[#fbbf24] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f59e0b]"
             >
-              Reservar cita
+              {t("book")}
             </Link>
           ) : phone ? (
             <a
               href={`tel:${phone}`}
               className="inline-flex min-h-11 items-center rounded-full border border-[#f59e0b]/60 px-4 text-sm font-semibold text-[#f59e0b]"
             >
-              Llamar
+              {t("call")}
             </a>
           ) : null}
           <button
             type="button"
             popoverTarget="barber-mobile-menu"
             className="inline-flex size-11 items-center justify-center rounded-full border border-white/15 text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b] md:hidden"
-            aria-label="Abrir menú"
+            aria-label={t("openMenu")}
           >
             <svg
               viewBox="0 0 24 24"
@@ -137,7 +139,7 @@ export function PublicHeader({
         className="barber-mobile-menu"
       >
         <p className="px-3 pb-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#f59e0b]">
-          Menú
+          {t("menu")}
         </p>
         {links.map((link) => (
           <Link
@@ -155,7 +157,7 @@ export function PublicHeader({
             onClick={closeMobileMenu}
             className="flex min-h-12 items-center rounded-lg px-3 text-base font-medium text-[#f4efe6] transition-colors hover:bg-white/5 hover:text-[#f59e0b]"
           >
-            Mi cuenta
+            {t("myAccount")}
           </Link>
           {onlineBooking ? (
             <Link
@@ -163,7 +165,7 @@ export function PublicHeader({
               onClick={closeMobileMenu}
               className="mt-2 flex min-h-12 items-center justify-center rounded-full bg-[#f59e0b] px-4 text-sm font-bold uppercase tracking-wider text-[#0b0b0c]"
             >
-              Reservar cita
+              {t("book")}
             </Link>
           ) : phone ? (
             <a
@@ -171,7 +173,7 @@ export function PublicHeader({
               onClick={closeMobileMenu}
               className="mt-2 flex min-h-12 items-center justify-center rounded-full border border-[#f59e0b]/60 px-4 text-sm font-semibold text-[#f59e0b]"
             >
-              Llamar {phone}
+              {t("callPhone", { phone })}
             </a>
           ) : null}
         </div>

@@ -12,6 +12,7 @@ import {
   ACCOUNT_MERGE_CONFIRMATION_TTL_MS,
   CustomerIdentityError,
   linkCustomerManually,
+  listPendingCustomerClaims,
   mergeCustomers,
   requestAccountMergeConfirmations,
   reviewCustomerClaim,
@@ -26,16 +27,43 @@ import {
 import {
   CustomerBlockError,
   blockCustomerOnline,
+  detectCustomerDuplicates,
   unblockCustomerOnline,
 } from "../../domain/customer-contacts";
 import { currentUserCan, PermissionDeniedError } from "../../domain/rbac";
+import { StepUpRequiredError } from "../../domain/auth-security";
 import { localTimeToInstant } from "../../domain/availability";
 import { nextLocalDate } from "../../domain/bookings";
 import { Temporal } from "@js-temporal/polyfill";
+import { assertPanelActionSecurity } from "../../lib/auth-security";
 import { prisma } from "../../lib/prisma";
 
 function clientFrom(db: unknown): PrismaClient {
   return db as PrismaClient;
+}
+
+async function stepUpActionError(
+  user: CurrentUser,
+): Promise<{ ok: false; message: string } | null> {
+  try {
+    await assertPanelActionSecurity(user);
+    return null;
+  } catch (error) {
+    if (error instanceof StepUpRequiredError) {
+      return { ok: false, message: error.message };
+    }
+    if (error instanceof Error && "code" in error && error.code === "MFA_ENROLLMENT_REQUIRED") {
+      return { ok: false, message: error.message };
+    }
+    console.error("No se pudo comprobar la reautenticación de la sesión", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return {
+      ok: false,
+      message:
+        "No se pudo verificar tu sesión. Vuelve a iniciar sesión o confirma tu identidad para continuar.",
+    };
+  }
 }
 
 function errorMessage(error: unknown): string {
@@ -89,15 +117,23 @@ const blockSchema = z.object({
 
 function blockErrorMessage(error: unknown): string {
   if (error instanceof CustomerBlockError) return error.message;
+  if (error instanceof PermissionDeniedError) return error.message;
   console.error("Error en acción de bloqueo de cliente", {
     error: error instanceof Error ? error.message : String(error),
   });
   return "No se pudo completar la acción. Inténtalo de nuevo.";
 }
 
+const duplicateSchema = z.object({
+  phone: z.string().trim().max(32).optional().default(""),
+  email: z.string().trim().max(254).optional().default(""),
+});
+
 export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> = {
   inviteCustomer: async ({ db, id, user }) => {
     if (!id) return { ok: false, message: "Cliente no válido." };
+    const stepUp = await stepUpActionError(user);
+    if (stepUp) return stepUp;
     try {
       const result = await inviteCustomerAccount(clientFrom(db), id, user.id);
       try {
@@ -124,6 +160,8 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
 
   resendCustomerInvite: async ({ db, id, user }) => {
     if (!id) return { ok: false, message: "Cliente no válido." };
+    const stepUp = await stepUpActionError(user);
+    if (stepUp) return stepUp;
     try {
       const result = await resendCustomerInvitation(clientFrom(db), id, user.id);
       try {
@@ -167,6 +205,8 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
         message: parsed.error.issues[0]?.message ?? "Introduce un correo válido.",
       };
     }
+    const stepUp = await stepUpActionError(user);
+    if (stepUp) return stepUp;
     try {
       const result = await linkCustomerManually({
         customerId: id,
@@ -184,6 +224,8 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
 
   unlinkCustomerAccount: async ({ db, id, user }) => {
     if (!id) return { ok: false, message: "Cliente no válido." };
+    const stepUp = await stepUpActionError(user);
+    if (stepUp) return stepUp;
     try {
       const result = await unlinkCustomerAccount(clientFrom(db), id, user.id);
       return {
@@ -206,6 +248,8 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
         message: parsed.error.issues[0]?.message ?? "Revisa los datos de la fusión.",
       };
     }
+    const stepUp = await stepUpActionError(user);
+    if (stepUp) return stepUp;
     try {
       const summary = await mergeCustomers({
         sourceCustomerId: id,
@@ -215,7 +259,7 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
       });
       return {
         ok: true,
-        message: `Fichas fusionadas: ${summary.movedBookings} reservas y ${summary.movedContacts} contactos movidos a la ficha destino.`,
+        message: `Fichas fusionadas: ${summary.movedBookings} reservas, ${summary.movedContacts} contactos, ${summary.movedSeries} series, ${summary.movedEnrollments} inscripciones, ${summary.movedWaitlistEntries} entradas de lista de espera y ${summary.movedHolds} retenciones movidas a la ficha destino.`,
       };
     } catch (error) {
       return { ok: false, message: errorMessage(error) };
@@ -231,6 +275,8 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
         message: parsed.error.issues[0]?.message ?? "Revisa los datos de la fusión.",
       };
     }
+    const stepUp = await stepUpActionError(user);
+    if (stepUp) return stepUp;
     try {
       const confirmations = await requestAccountMergeConfirmations({
         sourceCustomerId: id,
@@ -268,6 +314,8 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
         message: parsed.error.issues[0]?.message ?? "Revisa la solicitud.",
       };
     }
+    const stepUp = await stepUpActionError(user);
+    if (stepUp) return stepUp;
     try {
       const result = await reviewCustomerClaim({
         verificationId: parsed.data.verificationId,
@@ -295,6 +343,8 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
         message: parsed.error.issues[0]?.message ?? "Revisa la solicitud.",
       };
     }
+    const stepUp = await stepUpActionError(user);
+    if (stepUp) return stepUp;
     try {
       await reviewCustomerClaim({
         verificationId: parsed.data.verificationId,
@@ -303,6 +353,90 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
         note: parsed.data.note || null,
       });
       return { ok: true, message: "Reclamación rechazada." };
+    } catch (error) {
+      return { ok: false, message: errorMessage(error) };
+    }
+  },
+
+  listCustomerClaims: async ({ user }) => {
+    if (!currentUserCan(user, "customer.review_claim")) {
+      return {
+        ok: false,
+        message: "No tienes permiso para revisar reclamaciones.",
+      };
+    }
+    try {
+      const pending = await listPendingCustomerClaims();
+      if (pending.length === 0) {
+        return {
+          ok: true,
+          message: "No hay reclamaciones pendientes de revisión.",
+        };
+      }
+      const lines = pending.map(
+        (claim) =>
+          `${claim.verificationId} · ficha ${claim.customerId} · ${claim.purpose} · caduca ${claim.expiresAt.toISOString()}`,
+      );
+      return {
+        ok: true,
+        message: `Reclamaciones pendientes (${pending.length}): ${lines.join(" | ")}`,
+      };
+    } catch (error) {
+      return { ok: false, message: errorMessage(error) };
+    }
+  },
+
+  findCustomerDuplicates: async ({ db, id, values, user }) => {
+    if (!currentUserCan(user, "customer.view")) {
+      return {
+        ok: false,
+        message: "No tienes permiso para consultar clientes.",
+      };
+    }
+    const parsed = duplicateSchema.safeParse(values ?? {});
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: parsed.error.issues[0]?.message ?? "Revisa los datos de búsqueda.",
+      };
+    }
+    let phone = parsed.data.phone || null;
+    let email = parsed.data.email || null;
+    if (!phone && !email && id) {
+      const client = db ? clientFrom(db) : prisma;
+      const customer = await client.customer.findUnique({
+        where: { id },
+        select: { phone: true, email: true },
+      });
+      phone = customer?.phone ?? null;
+      email = customer?.email ?? null;
+    }
+    if (!phone && !email) {
+      return {
+        ok: false,
+        message: "Indica un teléfono o un correo para buscar posibles duplicados.",
+      };
+    }
+    try {
+      const duplicates = await detectCustomerDuplicates({
+        phone,
+        email,
+        excludeCustomerId: id,
+      });
+      if (duplicates.length === 0) {
+        return {
+          ok: true,
+          message: "No se encontraron posibles fichas duplicadas.",
+        };
+      }
+      const lines = duplicates.map(
+        (entry) =>
+          `${entry.customerId} (${entry.reasons.join(", ")})`,
+      );
+      return {
+        ok: true,
+        message: `Posibles duplicados sin fusionar (${duplicates.length}): ${lines.join(" | ")}. Revisa las fichas y usa la fusión manual si procede.`,
+      };
     } catch (error) {
       return { ok: false, message: errorMessage(error) };
     }
@@ -338,6 +472,8 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
         return { ok: false, message: "La fecha de fin no es válida." };
       }
     }
+    const stepUp = await stepUpActionError(user);
+    if (stepUp) return stepUp;
     try {
       await blockCustomerOnline({
         customerId: id,
@@ -363,6 +499,8 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
     if (!id) return { ok: false, message: "Cliente no válido." };
     const reason =
       typeof values?.reason === "string" ? values.reason.trim().slice(0, 500) : "";
+    const stepUp = await stepUpActionError(user);
+    if (stepUp) return stepUp;
     try {
       await unblockCustomerOnline({
         customerId: id,

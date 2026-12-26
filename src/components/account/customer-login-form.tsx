@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -12,11 +13,23 @@ import {
   accountLabelClass,
 } from "./account-ui";
 import { PasswordField } from "./password-field";
+import { TwoFactorChallengeForm } from "../auth/two-factor-challenge-form";
 
 export function CustomerLoginForm({ next }: { next?: string }) {
+  const t = useTranslations("auth.customer");
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [twoFactorRequired, setTwoFactorRequired] = useState(false);
+
+  function finishLogin() {
+    const requested = safeRedirectPath(next, "/cuenta");
+    const target = requested === "/cuenta" || requested.startsWith("/cuenta/") || requested.startsWith("/cuenta?")
+      ? requested
+      : "/cuenta";
+    router.push(target);
+    router.refresh();
+  }
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -32,25 +45,38 @@ export function CustomerLoginForm({ next }: { next?: string }) {
         const code = (result.error as { code?: string }).code;
         const status = (result.error as { status?: number }).status;
         if (code === "EMAIL_NOT_VERIFIED" || status === 403) {
-          setError(
-            "Tu correo aún no está verificado. Te hemos reenviado el enlace de verificación; revisa tu bandeja de entrada y spam.",
-          );
+          setError(t("loginUnverified"));
         } else {
-          setError("No se pudo iniciar sesión. Revisa tu correo y contraseña.");
+          setError(t("loginInvalid"));
         }
         return;
       }
-      const requested = safeRedirectPath(next, "/cuenta");
-      const target = requested === "/cuenta" || requested.startsWith("/cuenta/") || requested.startsWith("/cuenta?")
-        ? requested
-        : "/cuenta";
-      router.push(target);
-      router.refresh();
+      const payload = result.data as { twoFactorRedirect?: boolean } | null;
+      if (payload?.twoFactorRedirect) {
+        setTwoFactorRequired(true);
+        return;
+      }
+      finishLogin();
     } catch {
-      setError("No se pudo conectar. Inténtalo de nuevo.");
+      setError(t("loginNetworkError"));
     } finally {
       setPending(false);
     }
+  }
+
+  if (twoFactorRequired) {
+    return (
+      <div className="text-[#e7e1d6]">
+        <TwoFactorChallengeForm
+          variant="customer"
+          onVerified={finishLogin}
+          onCancel={() => {
+            setTwoFactorRequired(false);
+            setError(null);
+          }}
+        />
+      </div>
+    );
   }
 
   return (
@@ -62,7 +88,7 @@ export function CustomerLoginForm({ next }: { next?: string }) {
       className="flex flex-col gap-5"
     >
       <label className={accountLabelClass}>
-        <span>Correo electrónico</span>
+        <span>{t("emailLabel")}</span>
         <input
           name="email"
           type="email"
@@ -75,7 +101,7 @@ export function CustomerLoginForm({ next }: { next?: string }) {
       </label>
       <PasswordField
         name="password"
-        label="Contraseña"
+        label={t("passwordLabel")}
         autoComplete="current-password"
       />
       {error ? (
@@ -84,20 +110,20 @@ export function CustomerLoginForm({ next }: { next?: string }) {
         </p>
       ) : null}
       <button type="submit" disabled={pending} aria-busy={pending} className={accountButtonClass}>
-        {pending ? "Iniciando sesión…" : "Iniciar sesión"}
+        {pending ? t("loginPending") : t("loginSubmit")}
       </button>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <Link
           href="/cuenta/recuperar"
           className="inline-flex min-h-11 items-center text-[#e7e1d6]/75 underline underline-offset-4 hover:text-[#f59e0b]"
         >
-          ¿Olvidaste tu contraseña?
+          {t("forgotPassword")}
         </Link>
         <Link
           href="/cuenta/registro"
           className="inline-flex min-h-11 items-center font-semibold text-[#f59e0b] underline underline-offset-4 hover:text-[#fbbf24]"
         >
-          Crear una cuenta
+          {t("createAccount")}
         </Link>
       </div>
     </form>

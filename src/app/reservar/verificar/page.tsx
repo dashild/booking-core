@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 
 import { PublicFooter } from "../../../components/public/public-footer";
 import { PublicHeader } from "../../../components/public/public-header";
@@ -9,10 +10,13 @@ import { verifyGuestEmailAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Verificar reserva",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("public.verify");
+  return {
+    title: t("metaTitle"),
+    robots: { index: false, follow: false },
+  };
+}
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -28,6 +32,8 @@ export default async function VerifyGuestBookingPage({
   const reference = first(query.ref)?.trim();
   const verified = query.verificado === "1";
   const error = first(query.error);
+  const t = await getTranslations("public.verify");
+  const common = await getTranslations("common.actions");
   const settings = await prisma.businessSettings.findUnique({ where: { id: 1 } });
   const businessName = settings?.name ?? "Booking Core";
   const logo = safeImageUrl(settings?.logoUrl);
@@ -42,20 +48,20 @@ export default async function VerifyGuestBookingPage({
         homePrefix="/"
       />
       <main id="contenido" className="mx-auto flex min-h-[70svh] max-w-xl flex-col justify-center gap-4 px-4 py-12">
-        <h1 className="barber-display text-5xl leading-none">Verificar correo</h1>
+        <h1 className="barber-display text-5xl leading-none">{t("title")}</h1>
         {verified ? (
           <p role="status" className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-3 text-sm text-emerald-200">
-            Correo verificado. Ya puedes gestionar tu reserva con el enlace enviado por correo.
+            {t("verified")}
           </p>
         ) : null}
         {error === "rate" ? (
           <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-            Demasiados intentos. Espera unos minutos antes de volver a intentarlo.
+            {t("errors.rate")}
           </p>
         ) : null}
         {error === "invalid" ? (
           <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-            El enlace o código no es válido o ha caducado.
+            {t("errors.invalid")}
           </p>
         ) : null}
 
@@ -63,10 +69,10 @@ export default async function VerifyGuestBookingPage({
           <form action={verifyGuestEmailAction}>
             <input type="hidden" name="token" value={token} />
             <p className="mb-3 text-sm text-[#e7e1d6]/70">
-              Pulsa el botón para confirmar que este correo es tuyo.
+              {t("tokenPrompt")}
             </p>
             <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c]">
-              Verificar mi correo
+              {t("verifyEmail")}
             </button>
           </form>
         ) : null}
@@ -75,11 +81,10 @@ export default async function VerifyGuestBookingPage({
           <form action={verifyGuestEmailAction} className="flex flex-col gap-3">
             <input type="hidden" name="ref" value={reference} />
             <p className="text-sm text-[#e7e1d6]/70">
-              Introduce el código de 6 dígitos que te hemos enviado por correo para la
-              reserva {reference}.
+              {t("codePrompt", { reference })}
             </p>
             <label className="flex flex-col gap-1.5 text-sm font-medium text-[#e7e1d6]">
-              <span>Código de verificación</span>
+              <span>{t("codeLabel")}</span>
               <input
                 name="code"
                 inputMode="numeric"
@@ -92,7 +97,7 @@ export default async function VerifyGuestBookingPage({
             </label>
             <div>
               <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c]">
-                Verificar código
+                {t("verifyCode")}
               </button>
             </div>
           </form>
@@ -100,12 +105,12 @@ export default async function VerifyGuestBookingPage({
 
         {!verified && !token && !reference && error !== "rate" ? (
           <p role="alert" className="text-sm text-[#e7e1d6]/70">
-            Falta el enlace o referencia de verificación.
+            {t("errors.missing")}
           </p>
         ) : null}
 
         <Link href="/" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b]">
-          ← Volver al inicio
+          {common("backHomeArrow")}
         </Link>
       </main>
       <PublicFooter name={businessName} city={settings?.city} email={settings?.email} phone={settings?.phone} />

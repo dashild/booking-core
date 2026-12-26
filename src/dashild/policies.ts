@@ -42,6 +42,11 @@ export const policies = definePolicies<AppUser>({
         blockCustomerOnline: (ctx) => allow(ctx, "customer.block_online"),
         mergeCustomers: (ctx) => allow(ctx, "customer.merge"),
         reviewCustomerClaims: (ctx) => allow(ctx, "customer.review_claim"),
+        listCustomerClaims: (ctx) => allow(ctx, "customer.review_claim"),
+        findCustomerDuplicates: (ctx) => allow(ctx, "customer.view"),
+        previewCustomerCsv: (ctx) => allow(ctx, "customer.import"),
+        confirmCustomerCsvImport: (ctx) => allow(ctx, "customer.import"),
+        createCustomerCsvExport: (ctx) => allow(ctx, "customer.export"),
       },
     },
     User: {

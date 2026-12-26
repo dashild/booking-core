@@ -777,6 +777,107 @@ export async function startCustomerClaim(input: {
   });
 }
 
+/**
+ * Inicia una reclamación por OTP permitiendo identificar la ficha legacy por
+ * su correo o por su identificador. No revela si el correo pertenece a otra
+ * cuenta ni devuelve datos personales.
+ */
+export async function startCustomerClaimByIdentifier(input: {
+  userId: string;
+  identifier: string;
+  now?: Date;
+}): Promise<StartedCustomerClaim> {
+  const identifier = input.identifier.trim();
+  if (!identifier) {
+    throw new CustomerIdentityError(
+      "Indica el correo o el identificador de tu ficha.",
+    );
+  }
+  let customerId: string | null = null;
+  if (!identifier.includes("@")) {
+    const byId = await prisma.customer.findUnique({
+      where: { id: identifier },
+      select: { id: true },
+    });
+    if (byId) customerId = byId.id;
+  } else {
+    const email = normalizeEmail(identifier);
+    if (email) {
+      const matches = await prisma.customer.findMany({
+        where: {
+          mergedIntoId: null,
+          userId: null,
+          OR: [
+            { email: { equals: email, mode: "insensitive" } },
+            { contacts: { some: { type: "email", value: email } } },
+          ],
+        },
+        select: { id: true },
+        take: 2,
+      });
+      if (matches.length > 1) {
+        throw new CustomerIdentityError(
+          "Hay varias fichas con esos datos. Contacta con el negocio para reclamarlas.",
+          "conflict",
+        );
+      }
+      if (matches.length === 1) customerId = matches[0].id;
+    }
+  }
+  if (!customerId) {
+    throw new CustomerIdentityError(
+      "No se encontró una ficha reclamable con esos datos.",
+    );
+  }
+  return startCustomerClaim({
+    userId: input.userId,
+    customerId,
+    now: input.now,
+  });
+}
+
+export interface PendingCustomerClaimSummary {
+  verificationId: string;
+  customerId: string;
+  purpose: "claim_customer" | "claim_booking";
+  createdAt: Date;
+  expiresAt: Date;
+}
+
+/**
+ * Listado sanitizado de reclamaciones pendientes de revisión para el panel.
+ * No expone correos, teléfonos ni códigos.
+ */
+export async function listPendingCustomerClaims(
+  input: { limit?: number; now?: Date } = {},
+): Promise<PendingCustomerClaimSummary[]> {
+  const now = input.now ?? new Date();
+  const limit = Math.min(Math.max(input.limit ?? 20, 1), 50);
+  const rows = await prisma.customerIdentityVerification.findMany({
+    where: {
+      status: "awaiting_review",
+      purpose: { in: ["claim_customer", "claim_booking"] },
+      expiresAt: { gt: now },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: limit,
+    select: {
+      id: true,
+      customerId: true,
+      purpose: true,
+      createdAt: true,
+      expiresAt: true,
+    },
+  });
+  return rows.map((row) => ({
+    verificationId: row.id,
+    customerId: row.customerId,
+    purpose: row.purpose as "claim_customer" | "claim_booking",
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+  }));
+}
+
 type LockedVerification = {
   id: string;
   customerId: string;
@@ -897,6 +998,10 @@ async function mergeCustomerRowsTx(
         targetCustomerId: target.id,
         movedBookings: stored.movedBookings ?? 0,
         movedContacts: stored.movedContacts ?? 0,
+        movedSeries: stored.movedSeries ?? 0,
+        movedEnrollments: stored.movedEnrollments ?? 0,
+        movedWaitlistEntries: stored.movedWaitlistEntries ?? 0,
+        movedHolds: stored.movedHolds ?? 0,
         mergedNotes: stored.mergedNotes ?? false,
         transferredUserId: stored.transferredUserId ?? null,
         absorbedUserId: stored.absorbedUserId ?? null,
@@ -998,6 +1103,32 @@ async function mergeCustomerRowsTx(
       data: { revokedAt: now },
     });
   }
+
+  // Mueve el resto de relaciones del cliente origen para que el tombstone no
+  // conserve historial operativo (series, inscripciones, lista de espera,
+  // retenciones). Se hace dentro de la misma transacción que la fusión.
+  const [seriesMove, enrollmentMove, waitlistMove, holdMove] = await Promise.all([
+    tx.series.updateMany({
+      where: { customerId: source.id },
+      data: { customerId: target.id },
+    }),
+    tx.groupSessionEnrollment.updateMany({
+      where: { customerId: source.id },
+      data: { customerId: target.id },
+    }),
+    tx.waitlistEntry.updateMany({
+      where: { customerId: source.id },
+      data: { customerId: target.id },
+    }),
+    tx.hold.updateMany({
+      where: { customerId: source.id },
+      data: { customerId: target.id },
+    }),
+  ]);
+  const movedSeries = seriesMove.count;
+  const movedEnrollments = enrollmentMove.count;
+  const movedWaitlistEntries = waitlistMove.count;
+  const movedHolds = holdMove.count;
 
   const [sourceContacts, targetContacts] = await Promise.all([
     tx.customerContact.findMany({
@@ -1144,7 +1275,28 @@ async function mergeCustomerRowsTx(
       where: { id: source.id },
       data: { userId: null, identityStatus: "legacy_unverified" },
     });
-    await tx.session.deleteMany({ where: { userId: absorbedUserId } });
+    const mergeActor = await resolveAuditActor(tx, {
+      actorUserId: input.actorUserId,
+      channel: input.actorUserId ? "panel" : "system",
+    });
+    const sessionsRevoked = await tx.session.deleteMany({
+      where: { userId: absorbedUserId },
+    });
+    if (sessionsRevoked.count > 0) {
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.securitySessionsRevokedAll,
+        entityType: "User",
+        entityId: absorbedUserId,
+        actor: mergeActor,
+        reason: "Fusión de cuentas: sesiones de la cuenta absorbida revocadas",
+        newValues: {
+          sessionCount: sessionsRevoked.count,
+          scope: "customer_merge",
+        },
+        customerVisible: false,
+        createdAt: now,
+      });
+    }
     await tx.verification.deleteMany({
       where: { value: absorbedUserId },
     });
@@ -1170,6 +1322,10 @@ async function mergeCustomerRowsTx(
   const summaryData = {
     movedBookings: sourceBookingIds.length,
     movedContacts,
+    movedSeries,
+    movedEnrollments,
+    movedWaitlistEntries,
+    movedHolds,
     mergedNotes,
     transferredUserId,
     absorbedUserId,
@@ -1186,14 +1342,15 @@ async function mergeCustomerRowsTx(
     },
     select: { id: true },
   });
+  const customerMergeActor = await resolveAuditActor(tx, {
+    actorUserId: input.actorUserId,
+    channel: input.actorUserId ? "panel" : "system",
+  });
   await writeAuditEvent(tx, {
     eventType: AUDIT_EVENT_TYPES.customerMerged,
     entityType: "Customer",
     entityId: source.id,
-    actor: await resolveAuditActor(tx, {
-      actorUserId: input.actorUserId,
-      channel: input.actorUserId ? "panel" : "system",
-    }),
+    actor: customerMergeActor,
     reason: input.reason,
     oldValues: {
       active: true,
@@ -1205,11 +1362,31 @@ async function mergeCustomerRowsTx(
       mergedIntoId: target.id,
       movedBookings: sourceBookingIds.length,
       movedContacts,
+      movedSeries,
+      movedEnrollments,
+      movedWaitlistEntries,
+      movedHolds,
       mergedNotes,
       sourceCustomerId: source.id,
       targetCustomerId: target.id,
       transferredUserId,
       absorbedUserId,
+    },
+    customerVisible: false,
+    createdAt: now,
+  });
+  await writeAuditEvent(tx, {
+    eventType: AUDIT_EVENT_TYPES.securityAlert,
+    entityType: "Customer",
+    entityId: source.id,
+    actor: customerMergeActor,
+    reason: "Fusión de cuentas de cliente",
+    newValues: {
+      scope: "customer_merge",
+      sourceCustomerId: source.id,
+      targetCustomerId: target.id,
+      absorbedUserId,
+      transferredUserId,
     },
     customerVisible: false,
     createdAt: now,
@@ -1238,6 +1415,10 @@ export interface MergeSummary {
   targetCustomerId: string;
   movedBookings: number;
   movedContacts: number;
+  movedSeries: number;
+  movedEnrollments: number;
+  movedWaitlistEntries: number;
+  movedHolds: number;
   mergedNotes: boolean;
   transferredUserId: string | null;
   absorbedUserId: string | null;
@@ -1869,14 +2050,20 @@ export async function mergeCustomers(input: {
               "conflict",
             );
           }
+          const stored = existing.summary as unknown as Partial<MergeSummary>;
           return {
             mergeId: existing.id,
             sourceCustomerId: input.sourceCustomerId,
             targetCustomerId: input.targetCustomerId,
-            ...(existing.summary as unknown as Omit<
-              MergeSummary,
-              "mergeId" | "sourceCustomerId" | "targetCustomerId"
-            >),
+            movedBookings: stored.movedBookings ?? 0,
+            movedContacts: stored.movedContacts ?? 0,
+            movedSeries: stored.movedSeries ?? 0,
+            movedEnrollments: stored.movedEnrollments ?? 0,
+            movedWaitlistEntries: stored.movedWaitlistEntries ?? 0,
+            movedHolds: stored.movedHolds ?? 0,
+            mergedNotes: stored.mergedNotes ?? false,
+            transferredUserId: stored.transferredUserId ?? null,
+            absorbedUserId: stored.absorbedUserId ?? null,
           };
         }
       }
@@ -1911,14 +2098,20 @@ export async function mergeCustomers(input: {
             "conflict",
           );
         }
+        const stored = existing.summary as unknown as Partial<MergeSummary>;
         return {
           mergeId: existing.id,
           sourceCustomerId: input.sourceCustomerId,
           targetCustomerId: input.targetCustomerId,
-          ...(existing.summary as unknown as Omit<
-            MergeSummary,
-            "mergeId" | "sourceCustomerId" | "targetCustomerId"
-          >),
+          movedBookings: stored.movedBookings ?? 0,
+          movedContacts: stored.movedContacts ?? 0,
+          movedSeries: stored.movedSeries ?? 0,
+          movedEnrollments: stored.movedEnrollments ?? 0,
+          movedWaitlistEntries: stored.movedWaitlistEntries ?? 0,
+          movedHolds: stored.movedHolds ?? 0,
+          mergedNotes: stored.mergedNotes ?? false,
+          transferredUserId: stored.transferredUserId ?? null,
+          absorbedUserId: stored.absorbedUserId ?? null,
         };
       }
     }

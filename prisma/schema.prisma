@@ -30,6 +30,16 @@ model User {
   customerIdentityVerifications CustomerIdentityVerification[]
   permissionExceptions          UserPermission[]
   createdBookings               Booking[] @relation("BookingCreatedBy")
+  locale                        String?
+  twoFactorEnabled              Boolean   @default(false)
+  twoFactor                     TwoFactor[]
+  notifications                 InternalNotification[]
+  notificationPreferences       NotificationPreference[]
+  privacyRequestsRequester      PrivacyRequest[] @relation("PrivacyRequestRequester")
+  privacyRequestsReviewed       PrivacyRequest[] @relation("PrivacyRequestReviewer")
+  privacyRequestsApproved       PrivacyRequest[] @relation("PrivacyRequestApprover")
+  privacyRequestsExecuted       PrivacyRequest[] @relation("PrivacyRequestExecutor")
+  csvImportJobs                 CsvImportJob[]
 }
 
 model Role {
@@ -118,6 +128,7 @@ model Service {
   groupSessions      GroupSession[]
   series             Series[]
   waitlistEntries    WaitlistEntry[]
+  notificationReminderRules NotificationReminderRule[]
 
   @@index([active, displayOrder])
   @@index([categoryId, displayOrder])
@@ -345,6 +356,14 @@ model Customer {
   series        Series[]
   groupSessionEnrollments GroupSessionEnrollment[]
   waitlistEntries WaitlistEntry[]
+  locale        String?
+  customFieldValues CustomerCustomFieldValue[]
+  consents      CustomerConsent[]
+  preference    CustomerPreference?
+  privacyRequests PrivacyRequest[]
+  anonymizations AnonymizationRecord[] @relation("CustomerAnonymizations")
+  internalNotifications InternalNotification[]
+  notificationPreferences NotificationPreference[]
   createdAt     DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -372,6 +391,7 @@ model CustomerContact {
   isPrimary         Boolean             @default(false)
   verifiedAt        DateTime?           @db.Timestamptz(3)
   verificationSource String?
+  verifications     CustomerContactVerification[]
   createdAt         DateTime            @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime            @updatedAt @db.Timestamptz(3)
 
@@ -591,6 +611,12 @@ model BusinessSettings {
   seo                  Json     @default("{}")
   legal                Json     @default("{}")
   createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  publicBookingMode    PublicBookingMode @default(both)
+  allowThirdPartyBookings Boolean @default(false)
+  requireMfa           Boolean  @default(false)
+  stepUpMinutes        Int      @default(15)
+  maxConcurrentSessions Int     @default(10)
+  sessionMaxAgeDays    Int      @default(7)
   updatedAt            DateTime @updatedAt @db.Timestamptz(3)
 }
 
@@ -736,6 +762,8 @@ model Booking {
   gaps               BookingGap[]
   holds              Hold[]
   auditEvents        AuditEvent[]
+  beneficiary        BookingBeneficiary?
+  internalNotifications InternalNotification[]
 
   @@index([staffId, startsAt])
   @@index([customerId, startsAt])
@@ -1192,6 +1220,7 @@ model Session {
   ipAddress String?
   userAgent String?
   userId    String
+  lastActiveAt DateTime? @db.Timestamptz(3)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
@@ -1497,4 +1526,437 @@ model WaitlistOffer {
 
   @@index([entryId, status, expiresAt])
   @@index([sessionId, status])
+}
+
+// H4: clients, privacy, auth and notifications.
+
+enum PublicBookingMode {
+  guests
+  registered
+  both
+}
+
+enum CustomFieldType {
+  text
+  number
+  date
+  boolean
+  select
+}
+
+enum ConsentPurpose {
+  service
+  marketing
+  cookies
+}
+
+enum PrivacyRequestType {
+  export
+  rectification
+  erasure
+  anonymization
+  access
+  portability
+}
+
+enum PrivacyRequestStatus {
+  pending
+  review
+  approved
+  rejected
+  executing
+  completed
+  cancelled
+}
+
+enum NotificationChannel {
+  email
+  in_app
+}
+
+enum NotificationReminderScope {
+  business
+  service
+}
+
+enum NotificationPreferenceCategory {
+  service
+  marketing
+  security
+}
+
+enum CustomerContactVerificationChannel {
+  email
+  sms
+}
+
+enum CustomerContactVerificationPurpose {
+  verify_email
+  verify_phone
+  change_email
+  change_phone
+}
+
+model TwoFactor {
+  id                      String    @id
+  userId                  String
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  secret                  String
+  backupCodes             String
+  verified                Boolean   @default(true)
+  failedVerificationCount Int       @default(0)
+  lockedUntil             DateTime? @db.Timestamptz(3)
+  createdAt               DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@map("twoFactor")
+  @@index([userId])
+}
+
+model CustomFieldDefinition {
+  id                String   @id @default(cuid())
+  key               String   @unique
+  label             Json     @default("{}")
+  type              CustomFieldType
+  options           Json     @default("[]")
+  required          Boolean  @default(false)
+  active            Boolean  @default(true)
+  archivedAt        DateTime? @db.Timestamptz(3)
+  visibleToCustomer Boolean  @default(false)
+  displayOrder      Int      @default(0)
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(3)
+  values            CustomerCustomFieldValue[]
+
+  @@index([active, displayOrder])
+}
+
+model CustomerCustomFieldValue {
+  id           String                @id @default(cuid())
+  customerId   String
+  customer     Customer              @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  definitionId String
+  definition   CustomFieldDefinition @relation(fields: [definitionId], references: [id], onDelete: Cascade)
+  value        Json
+  createdAt    DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime              @updatedAt @db.Timestamptz(3)
+
+  @@unique([customerId, definitionId])
+  @@index([definitionId])
+}
+
+model ConsentDefinition {
+  id        String            @id @default(cuid())
+  slug      String            @unique
+  purpose   ConsentPurpose
+  version   String
+  title     Json              @default("{}")
+  body      Json              @default("{}")
+  required  Boolean           @default(false)
+  active    Boolean           @default(true)
+  createdAt DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime          @updatedAt @db.Timestamptz(3)
+  consents  CustomerConsent[]
+}
+
+model CustomerConsent {
+  id           String            @id @default(cuid())
+  customerId   String
+  customer     Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  definitionId String
+  definition   ConsentDefinition @relation(fields: [definitionId], references: [id], onDelete: Restrict)
+  version      String
+  granted      Boolean
+  source       String            @default("panel")
+  evidence     Json              @default("{}")
+  acceptedAt   DateTime?         @db.Timestamptz(3)
+  withdrawnAt  DateTime?         @db.Timestamptz(3)
+  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime          @updatedAt @db.Timestamptz(3)
+
+  @@index([customerId, definitionId, version])
+}
+
+model CustomerPreference {
+  id               String   @id @default(cuid())
+  customerId       String   @unique
+  customer         Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  locale           String?
+  channelEmail     Boolean  @default(true)
+  channelInApp     Boolean  @default(true)
+  remindersEnabled Boolean  @default(true)
+  securityAlerts   Boolean  @default(true)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model BookingBeneficiary {
+  id              String    @id @default(cuid())
+  bookingId       String    @unique
+  booking         Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  firstName       String
+  lastName        String
+  email           String?
+  phone           String?
+  verifiedAt      DateTime? @db.Timestamptz(3)
+  accessTokenHash String?   @unique
+  accessExpiresAt DateTime? @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([bookingId])
+}
+
+model CustomerContactVerification {
+  id          String                              @id @default(cuid())
+  contactId   String
+  contact     CustomerContact                     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  channel     CustomerContactVerificationChannel
+  purpose     CustomerContactVerificationPurpose
+  codeHash    String?
+  tokenHash   String?                             @unique
+  expiresAt   DateTime                            @db.Timestamptz(3)
+  attempts    Int                                 @default(0)
+  maxAttempts Int                                 @default(5)
+  consumedAt  DateTime?                           @db.Timestamptz(3)
+  createdAt   DateTime                            @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime                            @updatedAt @db.Timestamptz(3)
+
+  @@index([contactId, purpose, expiresAt])
+}
+
+model PrivacyRequest {
+  id               String                 @id @default(cuid())
+  customerId       String?
+  customer         Customer?              @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  requesterUserId  String?
+  requesterUser    User?                  @relation("PrivacyRequestRequester", fields: [requesterUserId], references: [id], onDelete: SetNull)
+  type             PrivacyRequestType
+  status           PrivacyRequestStatus   @default(pending)
+  reason           String
+  legalBasis       String?
+  legalHold        Boolean                @default(false)
+  legalHoldReason  String?
+  reviewNote       String?
+  resolution       String?
+  metadata         Json                   @default("{}")
+  idempotencyKey   String?                @unique
+  requestedAt      DateTime               @default(now()) @db.Timestamptz(3)
+  reviewedByUserId String?
+  reviewedBy       User?                  @relation("PrivacyRequestReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  reviewedAt       DateTime?              @db.Timestamptz(3)
+  approvedByUserId String?
+  approvedBy       User?                  @relation("PrivacyRequestApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  approvedAt       DateTime?              @db.Timestamptz(3)
+  executedByUserId String?
+  executedBy       User?                  @relation("PrivacyRequestExecutor", fields: [executedByUserId], references: [id], onDelete: SetNull)
+  executedAt       DateTime?              @db.Timestamptz(3)
+  createdAt        DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime               @updatedAt @db.Timestamptz(3)
+  events           PrivacyRequestEvent[]
+  anonymizations   AnonymizationRecord[]
+
+  @@index([customerId, status])
+  @@index([status, createdAt])
+  @@index([type, status])
+}
+
+model PrivacyRequestEvent {
+  id          String         @id @default(cuid())
+  requestId   String
+  request     PrivacyRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  type        String
+  actorUserId String?
+  note        String?
+  metadata    Json           @default("{}")
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([requestId, createdAt])
+}
+
+model AnonymizationRecord {
+  id          String          @id @default(cuid())
+  customerId  String?
+  customer    Customer?       @relation("CustomerAnonymizations", fields: [customerId], references: [id], onDelete: SetNull)
+  requestId   String?
+  request     PrivacyRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  actorUserId String?
+  scope       Json            @default("{}")
+  fields      Json            @default("[]")
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  reappliedAt DateTime?       @db.Timestamptz(3)
+
+  @@index([customerId])
+}
+
+model RetentionPolicy {
+  id             String         @id @default(cuid())
+  name           String
+  scope          String
+  retentionDays  Int
+  action         String
+  enabled        Boolean        @default(true)
+  legalHoldAware Boolean        @default(true)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
+  runs           RetentionRun[]
+
+  @@index([scope, enabled])
+}
+
+model RetentionRun {
+  id          String           @id @default(cuid())
+  policyId    String?
+  policy      RetentionPolicy? @relation(fields: [policyId], references: [id], onDelete: SetNull)
+  mode        String
+  cutoff      DateTime?        @db.Timestamptz(3)
+  counts      Json             @default("{}")
+  report      Json             @default("{}")
+  actorUserId String?
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@index([mode, createdAt])
+}
+
+model NotificationTemplate {
+  id              String                      @id @default(cuid())
+  key             String
+  locale          String
+  channel         NotificationChannel         @default(email)
+  subject         String
+  bodyText        String
+  bodyHtml        String?
+  version         Int                         @default(1)
+  active          Boolean                     @default(true)
+  updatedByUserId String?
+  createdAt       DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime                    @updatedAt @db.Timestamptz(3)
+  versions        NotificationTemplateVersion[]
+
+  @@unique([key, locale, channel])
+  @@index([channel, locale])
+}
+
+model NotificationTemplateVersion {
+  id              String              @id @default(cuid())
+  templateKey     String
+  locale          String
+  channel         NotificationChannel
+  template        NotificationTemplate  @relation(fields: [templateKey, locale, channel], references: [key, locale, channel], onDelete: Cascade)
+  version         Int
+  subject         String
+  bodyText        String
+  bodyHtml        String?
+  createdByUserId String?
+  createdAt       DateTime            @default(now()) @db.Timestamptz(3)
+
+  @@unique([templateKey, locale, channel, version])
+}
+
+model NotificationReminderRule {
+  id            String                    @id @default(cuid())
+  scope         NotificationReminderScope @default(business)
+  serviceId     String?
+  service       Service?                  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  offsetMinutes Int
+  enabled       Boolean                   @default(true)
+  essential     Boolean                   @default(false)
+  createdAt     DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime                  @updatedAt @db.Timestamptz(3)
+
+  @@index([scope, serviceId, enabled])
+}
+
+model NotificationPreference {
+  id         String                        @id @default(cuid())
+  customerId String?
+  customer   Customer?                     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  userId     String?
+  user       User?                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category   NotificationPreferenceCategory
+  channel    NotificationChannel
+  enabled    Boolean                       @default(true)
+  createdAt  DateTime                      @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime                      @updatedAt @db.Timestamptz(3)
+
+  @@index([customerId, category, channel])
+  @@index([userId, category, channel])
+}
+
+model InternalNotification {
+  id          String    @id @default(cuid())
+  userId      String?
+  user        User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customerId  String?
+  customer    Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  bookingId   String?
+  booking     Booking?  @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  kind        String
+  title       String
+  body        String
+  metadata    Json      @default("{}")
+  dedupeKey   String?   @unique
+  readAt      DateTime? @db.Timestamptz(3)
+  dismissedAt DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, readAt, createdAt])
+  @@index([customerId, readAt, createdAt])
+}
+
+model CsvImportJob {
+  id             String         @id @default(cuid())
+  actorUserId    String
+  actorUser      User           @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+  kind           String         @default("customer")
+  filename       String
+  fileHash       String
+  fileSize       Int
+  rowCount       Int
+  mode           String         @default("partial")
+  status         String         @default("preview")
+  mapping        Json           @default("{}")
+  summary        Json           @default("{}")
+  idempotencyKey String?        @unique
+  expiresAt      DateTime?      @db.Timestamptz(3)
+  confirmedAt    DateTime?      @db.Timestamptz(3)
+  completedAt    DateTime?      @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
+  rows           CsvImportRow[]
+
+  @@index([actorUserId, createdAt])
+  @@index([status, expiresAt])
+}
+
+model CsvImportRow {
+  id                    String       @id @default(cuid())
+  jobId                 String
+  job                   CsvImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  rowNumber             Int
+  rowHash               String
+  status                String
+  errorCodes            Json         @default("[]")
+  errorMessage          String?
+  duplicateOfCustomerId String?
+  customerId            String?
+  createdAt             DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@unique([jobId, rowNumber])
+  @@index([jobId, status])
+}
+
+model CsvExportToken {
+  id          String    @id @default(cuid())
+  tokenHash   String    @unique
+  actorUserId String
+  kind        String    @default("customer")
+  columns     Json      @default("[]")
+  filters     Json      @default("{}")
+  expiresAt   DateTime  @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+  consumedAt  DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([expiresAt])
 }

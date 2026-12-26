@@ -1,14 +1,16 @@
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 
+import { LocaleSelector } from "../i18n/locale-selector";
 import { DEMO_RESET_LABEL, isDemoMode } from "../../lib/demo";
 
 const legalLinks = [
-  { href: "/privacidad", label: "Privacidad" },
-  { href: "/terminos", label: "Términos" },
-  { href: "/cookies", label: "Cookies" },
-  { href: "/aviso-legal", label: "Aviso legal" },
-  { href: "/creditos", label: "Créditos" },
-];
+  { href: "/privacidad", key: "privacy" },
+  { href: "/terminos", key: "terms" },
+  { href: "/cookies", key: "cookies" },
+  { href: "/aviso-legal", key: "legalNotice" },
+  { href: "/creditos", key: "credits" },
+] as const;
 
 export function PublicFooter({
   name,
@@ -21,6 +23,7 @@ export function PublicFooter({
   email?: string | null;
   phone?: string | null;
 }) {
+  const t = useTranslations("public.footer");
   const demoMode = isDemoMode();
   return (
     <footer className="border-t border-white/10 bg-[#0b0b0c]">
@@ -48,10 +51,10 @@ export function PublicFooter({
                 ) : null}
               </div>
             ) : null}
-            <nav aria-label="Información legal" className="flex flex-wrap gap-x-4 gap-y-1 sm:justify-end">
+            <nav aria-label={t("legalNav")} className="flex flex-wrap gap-x-4 gap-y-1 sm:justify-end">
               {legalLinks.map((link) => (
                 <Link key={link.href} href={link.href} className="inline-flex min-h-8 items-center hover:text-[#f59e0b]">
-                  {link.label}
+                  {t(`legal.${link.key}`)}
                 </Link>
               ))}
             </nav>
@@ -60,7 +63,7 @@ export function PublicFooter({
                 href="/login"
                 className="inline-flex min-h-8 items-center font-semibold text-[#f59e0b] hover:text-[#fbbf24]"
               >
-                Probar el panel · demo ({DEMO_RESET_LABEL})
+                {t("demoLink", { code: DEMO_RESET_LABEL })}
               </Link>
             ) : null}
             <a
@@ -69,10 +72,11 @@ export function PublicFooter({
               rel="noreferrer"
               className="inline-flex min-h-8 items-center hover:text-[#f59e0b]"
             >
-              Fotografías: Unsplash
+              {t("photos")}
             </a>
           </div>
         </div>
+        <LocaleSelector className="sm:justify-end" />
       </div>
     </footer>
   );

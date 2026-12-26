@@ -27,15 +27,21 @@ import {
 } from "../../domain/customer-invitations";
 import { syncPrimaryContacts } from "../../domain/customer-contacts";
 import {
+  CUSTOMER_CLAIM_OTP_TTL_MS,
   CustomerIdentityError,
   claimCustomerFromVerifiedBooking,
   confirmAccountMerge,
   createOrUpdatePendingAccountLink,
+  startCustomerClaimByIdentifier,
   verifyCustomerAccountLink,
+  verifyCustomerClaimCode,
 } from "../../domain/customer-identity";
 import { normalizePhone } from "../../domain/phone";
 import type { AccountActionState } from "../../lib/account-action-types";
-import { sendCustomerVerificationEmail } from "../../lib/account-emails";
+import {
+  sendCustomerClaimCodeEmail,
+  sendCustomerVerificationEmail,
+} from "../../lib/account-emails";
 import { getAuth } from "../../lib/auth";
 import { prisma } from "../../lib/prisma";
 import { kickNotificationOutbox } from "../../lib/outbox-kick";
@@ -91,9 +97,9 @@ export async function registerCustomerAction(
 
   const settings = await prisma.businessSettings.findUnique({
     where: { id: 1 },
-    select: { publicRegistration: true },
+    select: { publicRegistration: true, publicBookingMode: true },
   });
-  if (!settings?.publicRegistration) {
+  if (!settings?.publicRegistration || settings.publicBookingMode === "guests") {
     return {
       status: "error",
       message: "El registro público está cerrado. Contacta con el negocio para que te cree una cuenta.",
@@ -598,6 +604,129 @@ export async function claimCustomerHistoryAction(
     return {
       status: "error",
       message: "No se pudo verificar la reserva. Inténtalo de nuevo.",
+    };
+  }
+}
+
+const legacyClaimSchema = z.object({
+  identifier: z
+    .string()
+    .trim()
+    .min(3, "Indica el correo o el identificador de tu ficha.")
+    .max(254, "El dato introducido no es válido."),
+});
+
+export async function startCustomerClaimAction(
+  _previous: AccountActionState,
+  formData: FormData,
+): Promise<AccountActionState> {
+  const user = await getCurrentUser();
+  if (!user || user.role !== "customer" || !user.emailVerified) {
+    return { status: "error", message: "Tu sesión ha caducado. Vuelve a iniciar sesión." };
+  }
+  const parsed = legacyClaimSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return {
+      status: "error",
+      message:
+        parsed.error.issues[0]?.message ??
+        "Indica el correo o el identificador de tu ficha.",
+    };
+  }
+  if (await isRateLimited("customer-claim-otp", 10, 30 * 60_000)) {
+    return {
+      status: "error",
+      message: "Demasiados intentos. Espera unos minutos antes de volver a intentarlo.",
+    };
+  }
+  try {
+    const started = await startCustomerClaimByIdentifier({
+      userId: user.id,
+      identifier: parsed.data.identifier,
+    });
+    await sendCustomerClaimCodeEmail({
+      email: started.email,
+      name: user.name,
+      code: started.code,
+      expiresMinutes: Math.round(CUSTOMER_CLAIM_OTP_TTL_MS / 60_000),
+    });
+    return {
+      status: "success",
+      message:
+        "Te hemos enviado un código de 6 dígitos al correo de la ficha. Introdúcelo para verificar la titularidad.",
+      verificationId: started.verificationId,
+    };
+  } catch (error) {
+    if (error instanceof CustomerIdentityError) {
+      return { status: "error", message: error.message };
+    }
+    console.error("No se pudo iniciar la reclamación de historial", {
+      userId: user.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return {
+      status: "error",
+      message: "No se pudo enviar el código de verificación. Inténtalo de nuevo.",
+    };
+  }
+}
+
+const legacyClaimVerifySchema = z.object({
+  verificationId: z.string().trim().min(1, "La solicitud no es válida.").max(64),
+  code: z.string().trim().regex(/^\d{6}$/, "El código debe tener 6 dígitos."),
+});
+
+export async function verifyCustomerClaimCodeAction(
+  _previous: AccountActionState,
+  formData: FormData,
+): Promise<AccountActionState> {
+  const user = await getCurrentUser();
+  if (!user || user.role !== "customer" || !user.emailVerified) {
+    return { status: "error", message: "Tu sesión ha caducado. Vuelve a iniciar sesión." };
+  }
+  const parsed = legacyClaimVerifySchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return {
+      status: "error",
+      message: parsed.error.issues[0]?.message ?? "Revisa el código.",
+    };
+  }
+  if (await isRateLimited("customer-claim-otp-verify", 20, 15 * 60_000)) {
+    return {
+      status: "error",
+      message: "Demasiados intentos. Espera unos minutos antes de volver a intentarlo.",
+    };
+  }
+  try {
+    const result = await verifyCustomerClaimCode({
+      userId: user.id,
+      verificationId: parsed.data.verificationId,
+      code: parsed.data.code,
+    });
+    revalidatePath("/cuenta");
+    revalidatePath("/cuenta/citas");
+    if (result.status === "verified") {
+      return {
+        status: "success",
+        message: "Historial vinculado correctamente a tu cuenta.",
+      };
+    }
+    return {
+      status: "success",
+      message:
+        "Código verificado. El negocio revisará la reclamación antes de vincular el historial.",
+    };
+  } catch (error) {
+    if (error instanceof CustomerIdentityError) {
+      return { status: "error", message: error.message };
+    }
+    console.error("No se pudo verificar el código de reclamación", {
+      userId: user.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return {
+      status: "error",
+      message: "No se pudo verificar el código. Inténtalo de nuevo.",
     };
   }
 }

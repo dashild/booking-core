@@ -1,3 +1,5 @@
+import { getTranslations } from "next-intl/server";
+
 import {
   Card,
   CardContent,
@@ -7,14 +9,15 @@ import {
 
 import { ForgotPasswordForm } from "../../components/dashild/forgot-password-form";
 
-export default function ForgotPasswordPage() {
+export default async function ForgotPasswordPage() {
+  const t = await getTranslations("auth.forgot");
   return (
     <main className="flex min-h-svh items-center justify-center p-6">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <h1 className="font-heading text-base leading-snug font-medium">Recuperar contraseña</h1>
+          <h1 className="font-heading text-base leading-snug font-medium">{t("title")}</h1>
           <CardDescription>
-            Enter your email and we will send you a reset link.
+            {t("subtitle")}
           </CardDescription>
         </CardHeader>
         <CardContent>

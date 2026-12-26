@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 
 import { PublicHeader } from "../../../components/public/public-header";
 import { PublicFooter } from "../../../components/public/public-footer";
@@ -8,19 +9,9 @@ import { dateInTimeZone } from "../../../domain/availability";
 import { getBookingForGuestToken } from "../../../domain/guest-access";
 import { safeImageUrl } from "../../../lib/media-url";
 import { prisma } from "../../../lib/prisma";
+import type { BookingStatus } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
-
-const statusLabels: Record<string, string> = {
-  pending: "Pendiente de confirmación",
-  confirmed: "Confirmada",
-  in_progress: "En curso",
-  completed: "Completada",
-  cancelled: "Cancelada",
-  no_show: "No presentada",
-  interrupted: "Interrumpida",
-  expired: "Caducada",
-};
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -33,6 +24,8 @@ export default async function ConfirmationPage({
 }) {
   const params = await searchParams;
   const token = first(params.token)?.trim();
+  const t = await getTranslations("public.confirmation");
+  const common = await getTranslations("common.actions");
 
   const [settings, booking] = await Promise.all([
     prisma.businessSettings.findUnique({ where: { id: 1 } }),
@@ -54,13 +47,12 @@ export default async function ConfirmationPage({
           homePrefix="/"
         />
         <main id="contenido" className="mx-auto flex min-h-[70svh] max-w-xl flex-col justify-center gap-4 px-4 py-12">
-          <h1 className="barber-display text-5xl leading-none">Consulta tu reserva</h1>
+          <h1 className="barber-display text-5xl leading-none">{t("invalidTitle")}</h1>
           <p role="alert" className="text-sm text-[#e7e1d6]/70">
-            El enlace no es válido o ha caducado. Si acabas de reservar, revisa el correo
-            que te hemos enviado para gestionar tu cita o contacta con el negocio.
+            {t("invalidDescription")}
           </p>
           <Link href="/" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b]">
-            ← Volver al inicio
+            {common("backHomeArrow")}
           </Link>
         </main>
       </div>
@@ -76,6 +68,16 @@ export default async function ConfirmationPage({
     booking.status !== "pending" &&
     booking.status !== "cancelled" &&
     booking.status !== "expired";
+  const statusLabels: Record<BookingStatus, string> = {
+    pending: t("statuses.pending"),
+    confirmed: t("statuses.confirmed"),
+    in_progress: t("statuses.in_progress"),
+    completed: t("statuses.completed"),
+    cancelled: t("statuses.cancelled"),
+    no_show: t("statuses.no_show"),
+    interrupted: t("statuses.interrupted"),
+    expired: t("statuses.expired"),
+  };
 
   return (
     <div className="barber-page flex min-h-svh flex-col bg-[#0b0b0c] text-[#f4efe6]">
@@ -93,12 +95,10 @@ export default async function ConfirmationPage({
             {businessName}
           </p>
           <h1 className="barber-display text-5xl leading-none sm:text-6xl">
-            Reserva registrada
+            {t("registeredTitle")}
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-[#e7e1d6]/70">
-            {confirmed
-              ? "Tu cita está confirmada. Te esperamos en la barbería."
-              : "Hemos recibido tu solicitud. Te enviaremos un correo cuando el negocio confirme la cita."}
+            {confirmed ? t("confirmedIntro") : t("pendingIntro")}
           </p>
         </div>
 
@@ -106,7 +106,7 @@ export default async function ConfirmationPage({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
             <div>
               <p className="text-xs uppercase tracking-[0.2em] text-[#e7e1d6]/65">
-                Referencia
+                {t("reference")}
               </p>
               <p className="barber-display mt-1 text-3xl leading-none text-[#f59e0b]">
                 {booking.reference}
@@ -127,20 +127,20 @@ export default async function ConfirmationPage({
 
           <dl className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
             {[
-              ["Cliente", `${booking.customer.firstName} ${booking.customer.lastName}`],
-              ["Servicio", booking.service.name],
+              [t("customer"), `${booking.customer.firstName} ${booking.customer.lastName}`],
+              [t("service"), booking.service.name],
               [
-                "Profesional",
+                t("professional"),
                 booking.staff
                   ? `${booking.staff.firstName} ${booking.staff.lastName}`
-                  : "Sin profesional asignado",
+                  : t("unassignedProfessional"),
               ],
-              ["Duración", `${booking.durationMinutes} min`],
+              [t("duration"), t("durationMinutes", { minutes: booking.durationMinutes })],
               [
-                "Fecha",
+                t("date"),
                 `${formatCalendarDate(day, locale, { weekday: "long" })} · ${formatTime(booking.startsAt, timezone, locale)}–${formatTime(booking.endsAt, timezone, locale)}`,
               ],
-              ["Precio estimado", money.format(booking.priceCents / 100)],
+              [t("estimatedPrice"), money.format(booking.priceCents / 100)],
             ].map(([label, value]) => (
               <div key={label} className="flex flex-col gap-0.5">
                 <dt className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
@@ -162,10 +162,10 @@ export default async function ConfirmationPage({
           {booking.status === "pending" &&
           booking.guestVerificationRequired &&
           !booking.guestEmailVerifiedAt
-            ? "Revisa tu correo y verifica tu solicitud para continuar."
+            ? t("verifyEmailHint")
             : booking.status === "pending"
-              ? "El negocio revisará la reserva y la confirmará."
-              : "Guarda tu referencia para identificarte al llegar."}
+              ? t("pendingReviewHint")
+              : t("saveReferenceHint")}
         </p>
 
         <div className="flex flex-wrap gap-3">
@@ -173,19 +173,19 @@ export default async function ConfirmationPage({
             href="/"
             className="inline-flex min-h-12 items-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
           >
-            Volver al inicio
+            {t("backHomePlain")}
           </Link>
           <Link
             href="/reservar"
             className="inline-flex min-h-12 items-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] transition-colors hover:bg-[#fbbf24]"
           >
-            Reservar otra cita
+            {t("bookAnother")}
           </Link>
           <Link
             href="/cuenta"
             className="inline-flex min-h-12 items-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
           >
-            Acceder a mi cuenta
+            {t("accessAccount")}
           </Link>
         </div>
       </main>

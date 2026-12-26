@@ -124,10 +124,15 @@ export function readLabels(value: unknown): BusinessLabels {
   return parsed.success ? parsed.data : DEFAULT_LABELS;
 }
 
+export const PUBLIC_BOOKING_MODES = ["guests", "registered", "both"] as const;
+export type PublicBookingMode = (typeof PUBLIC_BOOKING_MODES)[number];
+
 export const bookingSettingsSchema = z.object({
   onlineBooking: z.boolean(),
   allowGuests: z.boolean(),
   publicRegistration: z.boolean(),
+  publicBookingMode: z.enum(PUBLIC_BOOKING_MODES).default("both"),
+  allowThirdPartyBookings: z.boolean().default(false),
   autoConfirm: z.boolean(),
   requireGuestVerification: z.boolean(),
   guestVerificationMethod: z.enum(["link", "otp"]),
@@ -148,9 +153,35 @@ export const bookingSettingsSchema = z.object({
 });
 
 export type BookingSettingsInput = z.infer<typeof bookingSettingsSchema>;
+export type LegacyBookingSettingsInput = Omit<
+  BookingSettingsInput,
+  "publicBookingMode" | "allowThirdPartyBookings"
+> &
+  Partial<
+    Pick<BookingSettingsInput, "publicBookingMode" | "allowThirdPartyBookings">
+  >;
 
-export function bookingSettingsError(input: BookingSettingsInput, hasOpeningHours: boolean): string | null {
-  if (input.onlineBooking && !input.allowGuests && !input.publicRegistration) {
+export function bookingSettingsError(
+  input: LegacyBookingSettingsInput,
+  hasOpeningHours: boolean,
+): string | null {
+  const publicBookingMode = input.publicBookingMode ?? "both";
+  if (
+    input.onlineBooking &&
+    publicBookingMode === "guests" &&
+    !input.allowGuests
+  ) {
+    return "La modalidad solo invitados requiere permitir reservas de invitados para aceptar reservas online.";
+  }
+  if (publicBookingMode === "guests" && input.publicRegistration) {
+    return "La modalidad solo invitados no permite el registro público de clientes.";
+  }
+  if (
+    input.onlineBooking &&
+    publicBookingMode !== "registered" &&
+    !input.allowGuests &&
+    !input.publicRegistration
+  ) {
     return "Para aceptar reservas online sin invitados, activa el registro público de clientes.";
   }
   if (input.onlineBooking && !input.allowStaffSelection && !input.allowStaffAssignment) {

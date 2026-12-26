@@ -331,6 +331,7 @@ export const settingsPage = definePage({
               <Toggle name="onlineBooking" label="Permitir reservas online" defaultChecked={settings?.onlineBooking ?? false} />
               <Toggle name="allowGuests" label="Permitir reservas como invitado" defaultChecked={settings?.allowGuests ?? true} />
               <Toggle name="publicRegistration" label="Permitir registro público de clientes" defaultChecked={settings?.publicRegistration ?? false} />
+              <Toggle name="allowThirdPartyBookings" label="Permitir reservas para terceros" defaultChecked={settings?.allowThirdPartyBookings ?? false} />
               <Toggle name="autoConfirm" label="Confirmar reservas automáticamente" defaultChecked={settings?.autoConfirm ?? false} />
               <Toggle name="requireGuestVerification" label="Requerir verificación de correo a invitados" defaultChecked={settings?.requireGuestVerification ?? false} />
               <Toggle name="allowStaffSelection" label="Permitir elegir profesional" defaultChecked={settings?.allowStaffSelection ?? true} />
@@ -340,6 +341,20 @@ export const settingsPage = definePage({
               <Toggle name="allowRescheduling" label="Permitir reprogramaciones online" defaultChecked={settings?.allowRescheduling ?? false} />
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="Modalidad de reserva pública"
+                hint="Invitados permite reservar sin cuenta; registrados exige una cuenta existente; ambas combina las dos opciones."
+              >
+                <select
+                  name="publicBookingMode"
+                  defaultValue={settings?.publicBookingMode ?? "both"}
+                  className={inputClass}
+                >
+                  <option value="both">Invitados y registrados</option>
+                  <option value="guests">Solo invitados</option>
+                  <option value="registered">Solo registrados</option>
+                </select>
+              </Field>
               <Field label="Intervalo de disponibilidad (minutos)">
                 <select name="slotMinutes" defaultValue={String(settings?.slotMinutes ?? 15)} className={inputClass}>
                   {[5, 10, 15, 30].map((value) => (
@@ -379,7 +394,7 @@ export const settingsPage = definePage({
               <textarea name="confirmationMessage" rows={3} defaultValue={settings?.confirmationMessage ?? ""} maxLength={2000} className={inputClass} />
             </Field>
             <p className="text-xs text-muted-foreground">
-              No se pueden activar reservas online sin invitados cuando el registro público está desactivado. Este MVP aún no publica el flujo de reserva ni los pagos.
+              No se pueden activar reservas online sin invitados cuando el registro público está desactivado, salvo en modalidad solo registrados. Las reservas para terceros están desactivadas por defecto y solo permiten adjuntar un beneficiario a una reserva existente; esta versión aún no publica el flujo de reserva ni los pagos.
             </p>
             <div>
               <button type="submit" className={buttonClass}>Guardar configuración de reservas</button>
