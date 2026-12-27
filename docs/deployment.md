@@ -22,6 +22,7 @@ pnpm dev
    - `BETTER_AUTH_SECRET`: secreto aleatorio de 32 bytes en base64.
    - `BETTER_AUTH_URL`: dominio público, p. ej. `https://booking.lidaka.xyz`.
    - `RESEND_API_KEY` y `EMAIL_FROM` para correo transaccional y notificaciones de reservas (confirmación, cambios, cancelación y recordatorio). El dominio del remitente debe estar verificado en Resend.
+   - `OPS_HEALTH_TOKEN` (>= 24 caracteres, sin placeholders conocidos) si se va a monitorizar `GET /api/health`; sin token el endpoint responde 404 fail-closed.
    - La función programada `booking-notifications` se despliega con el repositorio; en Netlify Free cuenta como consumo de funciones y tiene límite de 30 s por ejecución. Se ejecuta cada 5 minutos solo en el deploy de producción.
 3. Aplica las migraciones con `pnpm db:deploy` usando `DATABASE_URL` igual a `DIRECT_URL` en una máquina de operaciones; no hace falta ejecutarlas en el build de Netlify.
 4. Crea el propietario con `pnpm owner:create` apuntando al entorno de producción.
@@ -52,29 +53,33 @@ La demo pública se activa con variables de entorno y una Scheduled Function de 
    - `DEMO_ADMIN_EMAIL=demo@nortebarberia.test` (correo público de la cuenta demo; `.test` evita envíos reales)
    - `DEMO_ADMIN_PASSWORD=<contraseña pública de 12 a 128 caracteres>`
    - `DEMO_ALLOWED_DB_HOSTS=<host pooled>,<host directo>` con los hosts de la rama Neon de demo (separados por coma). La app falla cerrada si falta o no coincide con el host de `DATABASE_URL`; nunca apuntes el modo demo a la base de un cliente.
+   - `DEMO_TEMPLATE_SLUG=norte-barberia` o `centro-estetica` (opcional; por defecto `norte-barberia`; un valor desconocido falla cerrado).
    - `DATABASE_URL` / `DIRECT_URL` apuntando a la base de demo.
-4. Ejecuta una vez el reinicio inicial contra esa base (con la URL directa de Neon):
+4. Ejecuta una vez la carga/reinicio inicial contra esa base (con la URL directa de Neon). `demo:seed`, `demo:cleanup` y `demo:reset` exigen `DEMO_MODE=true` **y** `DEMO_ALLOWED_DB_HOSTS` (fail-closed si falta o no coincide el host); `seed`/`cleanup` también exigen `DEMO_SEED=true`/`DEMO_CLEANUP=true`:
 
 ```sh
-DEMO_MODE=true DEMO_ADMIN_EMAIL=demo@nortebarberia.test \
+DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host pooled>,<host directo>" \
+DEMO_ADMIN_EMAIL=demo@nortebarberia.test \
 DEMO_ADMIN_PASSWORD='<contraseña>' DATABASE_URL="$DEMO_DATABASE_URL" \
 DIRECT_URL="$DEMO_DATABASE_URL" pnpm demo:reset
 ```
 
-5. Despliega. La función programada `demo-reset` (`netlify/functions/demo-reset.mts`) se ejecuta cada 6 horas (`0 */6 * * *`): vacía y repuebla la demo en una transacción, recrea la cuenta `DEMO_ADMIN_*` como propietaria y vuelve a cargar **Norte Barbería** con fechas relativas al momento del reinicio. Si `DEMO_MODE` no es `true`, la función no toca la base.
+`demo:cleanup` es consciente de plantilla (`--template`, `DEMO_TEMPLATE_SLUG` o ambas) y **solo borra una plantilla si `BusinessSettings` acredita su slug y al menos 2 marcadores ficticios**; las plantillas sin marcadores se omiten.
+
+5. Despliega. La función programada `demo-reset` (`netlify/functions/demo-reset.mts`) se ejecuta cada 6 horas (`0 */6 * * *`): vacía y repuebla la demo en una transacción, recrea la cuenta `DEMO_ADMIN_*` como propietaria y vuelve a cargar la plantilla indicada por `DEMO_TEMPLATE_SLUG` (**Norte Barbería** por defecto o **Centro de estética**) con fechas relativas al momento del reinicio. Si `DEMO_MODE` no es `true`, la función no toca la base; `resetDemoData` revalida `DEMO_MODE`, credenciales y `DEMO_ALLOWED_DB_HOSTS` dentro del dominio.
 
 ### Qué hace el modo demo
 
 - `/login` muestra el bloque **Acceso de demostración** con las credenciales públicas y el botón **Entrar en la demo**; el pie público enlaza a `/login`.
 - Todas las páginas muestran un **aviso persistente de demo pública** con datos ficticios, frecuencia de reinicio y próximo reinicio calculado con la programación real (`0 */6 * * *` en UTC, mostrado en hora de Madrid).
 - El logo, tema y tipografía de `Configuración → Panel` se guardan en la demo y vuelven a los valores iniciales en cada reinicio.
-- La demo arranca en **calendario semanal** por defecto (el resto de instalaciones mantiene la vista diaria). El seed relativo crea una agenda representativa con varios profesionales, servicios, horarios y todos los estados (pendiente, confirmada, en curso, completada, cancelada y ausencia); la ficha de **Administrador Demo** queda inactiva y no aparece en el filtro de profesionales ni en estadísticas de personal.
+- La demo arranca en **calendario semanal** por defecto (el resto de instalaciones mantiene la vista diaria). El seed relativo de la plantilla elegida crea una agenda representativa con varios profesionales, servicios, horarios y todos los estados (pendiente, confirmada, en curso, completada, cancelada y ausencia); Centro de estética añade recursos compartidos, sesiones grupales y datos propios de su sector. La ficha de **Administrador Demo** queda inactiva y no aparece en el filtro de profesionales ni en estadísticas de personal.
 - Los datos de contacto, ubicación, teléfono, WhatsApp y redes son **ficticios y no contactables** (`.test`, dirección `Calle de la Demostración 0, Ciudad Demo`, teléfono/WhatsApp vacíos, sin redes); no hay enlaces `tel:`, `wa.me`, Instagram ni TikTok de negocios reales.
 - Se suprimen todos los correos reales (`DEMO_MODE=true`): Resend no se llama y las acciones de invitación/notificación no envían mensajes a terceros.
 - La cuenta administradora de la demo no puede cambiar su correo, rol, estado activo ni contraseña desde la interfaz ni por los endpoints de Better Auth (`change-password`, `set-password`, `update-user`, `change-email`, `delete-user`, `reset-password`, `request-password-reset`, `send-verification-email`); cualquier intento se rechaza. Tampoco se pueden crear ni ascender administradores desde Personal. El resto de cambios de visitantes se revierte en el siguiente reinicio.
 - Los endpoints de escritura del panel, subidas de medios, ajustes y creación rápida tienen límites de tasa adicionales por IP en modo demo (60 escrituras / 10 min y 15 subidas / 10 min).
 - `robots.txt` bloquea todo el sitio, `sitemap.xml` queda vacío y las páginas llevan `X-Robots-Tag`/metadata `noindex, nofollow` solo con `DEMO_MODE=true`: la demo no se indexa como negocio real.
-- El reinicio y los endpoints de auth comprueban `DEMO_ALLOWED_DB_HOSTS` antes de tocar la base. El reinicio solo lo ejecuta la Scheduled Function `demo-reset` (no hay ruta pública `/api/demo/reset`); si falla, los logs muestran `demo-reset failed` y los datos anteriores permanecen.
+- El reinicio, seed, cleanup y los endpoints de auth comprueban `DEMO_ALLOWED_DB_HOSTS` antes de tocar la base. `demo:seed` y `demo:cleanup` exigen `DEMO_MODE=true` + aislamiento y fallan cerrados si faltan; `demoStaffChangeError` bloquea cualquier cambio de personal si `DEMO_MODE=true` no tiene credenciales demo válidas. El reinicio solo lo ejecuta la Scheduled Function `demo-reset` (no hay ruta pública `/api/demo/reset`); si falla, los logs muestran `demo-reset failed` y los datos anteriores permanecen.
 - Si quieres cambiar la frecuencia a 12 horas, edita el `schedule` de `netlify/functions/demo-reset.mts` a `0 */12 * * *` y `DEMO_RESET_HOURS`/`DEMO_RESET_SCHEDULE` en `src/domain/demo-schedule.ts` (la etiqueta visible se actualiza con esa constante).
 - El reinicio es atómico (`TRUNCATE ...` + seed dentro de una transacción), invalida sesiones activas y tarda ~2–6 s en Neon. En Netlify Free la función añade 4 invocaciones/día (o 2 con 12 h); no está expuesta como endpoint HTTP público.
 
@@ -87,6 +92,13 @@ Si Booking Core ya está en producción con datos que quieras conservar, expórt
 ## BookingCore 1.0 — Portabilidad y despliegue (Netlify y Docker/VPS)
 
 > Objetivo aprobado tras auditoría; detalle en [ADR-004](adr/ADR-004-infraestructura-outbox-instalacion-recuperacion.md), [operations.md](operations.md) y `BC-OPS-01`/`BC-DIST-01` en [TODO.md](../TODO.md). La sección anterior describe el despliegue actual Netlify/Neon/Resend.
+
+Runbook operativo de instalación, upgrade, rollback y restore en ambas
+plataformas: [ops-cli.md](ops-cli.md). Ficheros nuevos: `Dockerfile`,
+`docker-compose.yml`, `deploy/env.production.example` y
+`deploy/systemd/booking-core*.service|timer`. La CLI operativa lee variables
+del proceso (no asume `.env.development.local`); usa `--ops-env-file` solo si lo
+indicas.
 
 ### Plataformas soportadas en 1.0
 

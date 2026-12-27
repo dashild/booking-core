@@ -1,68 +1,155 @@
-# Booking Core — Norte Barbería
+# BookingCore
 
-Plantilla de reservas para un negocio único construida con **Next.js 16, Prisma 7, Better Auth, Dashild `0.1.0-alpha.27` y PostgreSQL**. Incluye una web pública de barbería urbana, reserva online para invitados o clientes, área privada de cliente y panel de administración.
+**Idioma / Language:** [Español](#español) · [English](#english)
 
-## Funcionalidades
+> **Estado de versión:** `0.1.0` en árbol de trabajo, pre-release. H1–H4 implementados en código con pendientes legales y de verificación global; H5 (calendario interactivo, dashboard/informes, accesibilidad) y H7 (RC/publicación) abiertos. H6 deja implementada la base de distribución, plantillas, operación y portabilidad; licencias y revisión legal siguen pendientes. Ver [TODO.md](TODO.md) y [CHANGELOG.md](CHANGELOG.md). No hay tag ni release publicada.
 
-- **Web pública**: landing urban barber con servicios, equipo, galería, horarios, ubicación, SEO/Open Graph, JSON-LD `HairSalon`, PWA/manifest, `robots.txt` y `sitemap.xml`.
-- **Reserva online** (`/reservar`): servicio, profesional, fecha y hora con `calculateAvailability`; invitados o clientes con sesión; revalidación en servidor, rate limiting y confirmación.
-- **Área de cliente** (`/cuenta`): registro con verificación de email, login, recuperación de contraseña, invitación del negocio, próximas citas, historial, perfil, reserva autenticada, cancelación y reprogramación con las reglas del negocio.
-- **Panel Dashild** (`/dashboard`):
-  - recursos de Servicios, Clientes, Personal, Reservas y Notificaciones;
-  - calendario con CalendarKit Pro, disponibilidad, configuración y widgets;
-  - invitación/vinculación/desvinculación de cuentas de cliente;
-  - reprogramación de reservas con validación de disponibilidad;
-  - estado de notificaciones y reenvío manual;
-  - Personal con acceso al panel (Administrador/Recepción/Profesional) y foto por subida o URL;
-  - «Mi cuenta» en el pie del sidebar con la ficha de personal vinculada;
-  - campos comunes nativos de Dashild en Configuración (idioma, zona horaria, país, moneda y teléfonos con prefijo) y teléfonos de Clientes/Personal;
-  - campos nativos `color` (selector de color del calendario en Personal/Servicios con paleta), `url` (logo, fotos e imágenes con subida local o URL) y `time` (reprogramación de reservas);
-  - **Configuración → Panel**: modo de tema (sistema/claro/oscuro), color de acento de Dashild, logo propio que sustituye el icono de Dashild y 10 tipografías populares de Google Fonts servidas en local.
-  - **Menú de tema en el header**: dropdown con Sistema, Claro y Oscuro (opción activa marcada) que aplica el modo al instante sin alternar por clic.
-- **Correo transaccional**: Resend con plantillas HTML/texto para verificación, recuperación, invitación, confirmación, modificación, cancelación y recordatorio; cola `BookingNotification` con reintentos y alerta al negocio tras 5 fallos.
-- **Auditoría**: `BookingEvent` registra creación, confirmación, reprogramación y cancelación con actor y motivo.
-- **Cron**: función programada de Netlify cada 5 minutos para recordatorios (~30 min antes) y reintentos.
-- **Modo demo** (`DEMO_MODE=true`): cuenta administradora pública en `/login`, aviso persistente con próximo reinicio, calendario semanal por defecto, agenda y contacto ficticios no contactables, `noindex`, límites de escritura por IP, `pnpm demo:reset` y función programada `demo-reset` cada 6 horas; correos reales suprimidos y base aislada obligatoria mediante `DEMO_ALLOWED_DB_HOSTS`. No usar sobre una base con datos reales.
+## Español
 
-## Desarrollo local
+BookingCore es un **motor genérico de reservas, contratación de servicios, ocupación de recursos y gestión de capacidad**, con **plantillas sectoriales reutilizables** y una **instalación independiente por negocio** (sin multitenancy/multisede en 1.0). Está construido con **Next.js 16, Prisma 7, Better Auth, Dashild `0.1.0-alpha.27` y PostgreSQL 16+ con `btree_gist`**. Incluye web pública de reservas, área de cliente, panel administrativo, comunicaciones email/in-app, privacidad/auditoría, internacionalización ES/EN y dos plantillas iniciales: **Norte Barbería** y **Centro de estética**.
 
-Requisitos: Node.js 22, pnpm 12 y PostgreSQL 16 (el proyecto actual usa Lerd; también sirve cualquier PostgreSQL con `btree_gist`).
+Alcance congelado de 1.0: [docs/scope-1.0.md](docs/scope-1.0.md). Fuera de 1.0: pagos, WhatsApp/SMS, API pública/webhooks, sincronización bidireccional de calendarios, widget incrustable, marketing/fidelización, multitenancy/multisede, servidor de activación/DRM.
+
+### Requisitos
+
+- **Node.js >= 22** y **pnpm 12** (el proyecto fija `pnpm@12.29.0`).
+- **PostgreSQL 16+** con la extensión `btree_gist` (Lerd la provee en local; en producción vale Neon u otro PostgreSQL gestionado o local).
+- `pg_dump` y `pg_restore` compatibles con el servidor para `ops:backup`/`ops:restore`.
+- Opcional: Docker/Compose para VPS; el repo incluye `Dockerfile`, `docker-compose.yml`, `deploy/env.production.example` y unidades systemd.
+- Herramientas del repo: `porto doctor`, `porto install --js --locked` para dependencias; en su defecto `pnpm install --frozen-lockfile`.
+
+### Instalación y despliegue
+
+- **Guía de instalación limpia 1.0 (ES/EN):** [docs/installation.md](docs/installation.md).
+- **Netlify/Neon y portabilidad:** [docs/deployment.md](docs/deployment.md).
+- **CLI operativa y runbooks Netlify/Docker/VPS:** [docs/ops-cli.md](docs/ops-cli.md).
+- **Desarrollo local:**
 
 ```sh
 porto detect
 porto doctor
 porto install --js --locked
 cp .env.example .env.development.local
-# Configura DATABASE_URL, BETTER_AUTH_SECRET y BETTER_AUTH_URL.
+# Configura DATABASE_URL, BETTER_AUTH_SECRET (>=32), BETTER_AUTH_URL y, si aplica, correo.
 pnpm db:deploy
-pnpm owner:create
-pnpm demo:seed     # opcional, requiere DEMO_SEED=true
+pnpm owner:create        # lee OWNER_NAME/OWNER_EMAIL/OWNER_PASSWORD (12–128) del entorno
+pnpm ops:doctor
 pnpm dev
 ```
 
-`owner:create` lee `OWNER_NAME`, `OWNER_EMAIL` y `OWNER_PASSWORD` (contraseña de 12 a 128 caracteres) del entorno o de `.env.development.local`, que está ignorado por Git. El registro público de clientes se activa en **Dashboard → Configuración → Reservas → Permitir registro público de clientes**.
-
-Para cargar o limpiar los datos ficticios de **Norte Barbería**:
+- **Bootstrap operativo** (recomendado en instalaciones limpias; lee variables del proceso, no asume `.env.development.local`):
 
 ```sh
-DEMO_SEED=true pnpm demo:seed
-DEMO_CLEANUP=true pnpm demo:cleanup
+pnpm ops:bootstrap --ops-env-file /ruta/prod.env
+# La primera vez con OWNER_NAME/OWNER_EMAIL/OWNER_PASSWORD para crear el propietario.
+pnpm ops:doctor --ops-env-file /ruta/prod.env
 ```
 
-`demo:cleanup` elimina las reservas, clientes, profesionales y servicios de demostración sin tocar reservas reales asociadas. Consulta [operaciones](docs/operations.md).
+- **Netlify:** sitio conectado al repo + PostgreSQL con `sslmode=require`; variables de producción (`DATABASE_URL` pooled, `DIRECT_URL` directa, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, correo Resend o SMTP, `SCHEDULER_MODE=netlify`, `RETENTION_SCHEDULER_MODE`, `TRUST_PROXY=netlify`, `OPS_HEALTH_TOKEN`, `TEMPLATE_SLUG` si aplica). El build no ejecuta migraciones: ejecuta `pnpm ops:bootstrap`/`ops:upgrade --skip-build` desde una máquina de operaciones y después despliega. No guardes `OWNER_*` de forma permanente.
+- **Docker/VPS:** copia el repo a `/opt/booking-core`, crea `/etc/booking-core/booking-core.env` desde `deploy/env.production.example` (permisos `0600`), configura TLS en el reverse proxy y `TRUSTED_PROXY_IPS`, levanta `docker compose --env-file /etc/booking-core/booking-core.env up -d --build`, instala las unidades de `deploy/systemd/` (`booking-core.service` y, con `SCHEDULER_MODE=external`, `booking-core-scheduler.timer`) y ejecuta `ops:bootstrap`, `owner:create` (primera vez) y `ops:doctor` dentro del contenedor. Los `MediaAsset` viven en PostgreSQL; no hay volumen de media.
 
-## Comprobaciones
+Detalle completo, variables y verificación: [docs/installation.md](docs/installation.md) y [docs/ops-cli.md](docs/ops-cli.md).
+
+### Plantilla activa y plantillas
+
+`TEMPLATE_SLUG` (o, si no está definido, `BusinessSettings.templateSlug`; por defecto `norte-barberia`) selecciona la plantilla activa. Valores válidos actuales: `norte-barberia` y `centro-estetica` (esta última con recursos compartidos y sesiones grupales declarados). La prioridad es `TEMPLATE_SLUG` → `BusinessSettings.templateSlug` → `norte-barberia`.
+
+- En una instalación existente, cambiar de plantilla **no es automático**: los textos, servicios, personal, horarios y assets de negocio viven en BD; actualiza `BusinessSettings.templateSlug` mediante una operación o migración explícita coordinada con el seed/migración.
+- Contrato, selección y cómo añadir plantillas: [src/templates/README.md](src/templates/README.md) y [ADR-003](docs/adr/ADR-003-plantillas-configuracion-i18n-portabilidad.md).
+
+### Demo y datos de prueba
+
+La demo pública es opt-in (`DEMO_MODE=true`) y **nunca debe apuntar a una base con datos reales**. `demo:seed`, `demo:cleanup` y `demo:reset` exigen `DEMO_MODE=true` **y** `DEMO_ALLOWED_DB_HOSTS` con los hosts de la base dedicada (fail-closed si faltan o no coinciden), además de su variable propia (`DEMO_SEED=true` o `DEMO_CLEANUP=true`). Credenciales públicas: `DEMO_ADMIN_EMAIL` y `DEMO_ADMIN_PASSWORD` (12–128); si `DEMO_MODE=true` pero faltan o son inválidas, `demoStaffChangeError` bloquea cualquier cambio de personal en el panel.
+
+```sh
+DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host-demo>" DEMO_SEED=true pnpm demo:seed
+DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host-demo>" DEMO_SEED=true DEMO_TEMPLATE_SLUG=centro-estetica pnpm demo:seed
+DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host-demo>" DEMO_CLEANUP=true pnpm demo:cleanup
+DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host-demo>" DEMO_CLEANUP=true pnpm demo:cleanup -- --template centro-estetica
+DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host-demo>" DEMO_TEMPLATE_SLUG=norte-barberia pnpm demo:reset
+```
+
+`DEMO_TEMPLATE_SLUG` acepta `norte-barberia` (por defecto) o `centro-estetica`; un valor desconocido se rechaza. `demo:cleanup` elige plantilla por `--template` (prioridad), `DEMO_TEMPLATE_SLUG` o, sin variable, ambas de forma segura; **solo limpia una plantilla si `BusinessSettings` acredita sus marcadores demo** (slug correcto y al menos 2 datos ficticios del seed) y omite las que no los acreditan. `demo:reset` revalida `DEMO_MODE=true`/aislamiento/credenciales, vacía y repuebla la demo en una transacción (cuentas, reservas, medios y configuración), recrea la cuenta administradora compartida y aplica la plantilla elegida. La Scheduled Function `netlify/functions/demo-reset.mts` lo ejecuta cada 6 horas si `DEMO_MODE=true`; suprime correos reales, bloquea cambios sensibles de la cuenta demo, limita escrituras/subidas y aplica `noindex`. Ver [docs/deployment.md](docs/deployment.md#demo-pública-cuenta-compartida-y-reinicio-automático).
+
+### Scripts operativos (`ops:*`)
+
+| Script | Uso |
+| --- | --- |
+| `pnpm ops:bootstrap` | Valida entorno, ejecuta migraciones, `db:verify`, crea owner si faltan datos y valida plantilla/almacén. Idempotente. |
+| `pnpm ops:doctor` | Diagnóstico read-only JSON/humano (entorno, BD, migraciones, email, scheduler, plantilla, outbox/DLQ). |
+| `pnpm ops:upgrade` | Preflight + backup obligatorio verificado + migraciones + build/smoke; `--dry-run` y `--skip-build`; devuelve instrucciones de rollback si falla. |
+| `pnpm ops:backup` | `pg_dump --format=custom` con checksum SHA-256 y cifrado AES-256-GCM opcional (`BACKUP_ENCRYPTION_KEY`). |
+| `pnpm ops:restore` | Restore con destino explícito (`RESTORE_DATABASE_URL`/`--target-url`), `--yes --confirm <base>`, reaplicación de privacidad y `db:verify`. `--dry-run` valida archivo/checksum/plan sin crear BD ni descifrar a disco; guard de base activa compara `DATABASE_URL` y `DIRECT_URL` (`--replace-active` si coincide con cualquiera). |
+| `pnpm ops:version` | Versión de app/Dashild/paquetes y migraciones locales/aplicadas. |
+| `pnpm ops:health` | Health CLI local y HTTP opcional contra `/api/health`; `--strict` para fallar si `degraded`. |
+| `pnpm ops:inventory` | Valida el JSON de inventario de instalaciones (`docs/installations-inventory.example.json`) sin secretos. |
+
+Los comandos `ops:*` leen variables del entorno del proceso; para cargar un archivo concreto usa `--ops-env-file <ruta>` (no se asume `.env.development.local`). La CLI redacta secretos en salidas y errores. La validación de CLI (`ops:doctor`/`ops:bootstrap`/`ops:health`) exige `OPS_HEALTH_TOKEN` **>= 24 caracteres** (corto = aviso/degraded; placeholder conocido como `cambia_*`, `REPLACE_ME` o `changeme` = error y bloquea `ops:bootstrap`); el endpoint `/api/health` sigue fallando cerrado con 404 sin token válido. Detalle de flags, validaciones y códigos de salida: [docs/ops-cli.md](docs/ops-cli.md).
+
+**Healthcheck HTTP:** `GET /api/health` exige `Authorization: Bearer <OPS_HEALTH_TOKEN>`. Sin `OPS_HEALTH_TOKEN`, con token ausente o incorrecto responde **404** (no revela el endpoint). Con token devuelve versión, estado/latencia de BD, última migración, contadores de outbox/DLQ y actividad de scheduler, sin PII ni secretos (`Cache-Control: no-store`); `200` con `status: ok|degraded` y `503` si BD/esquema fallan.
+
+### Backup, restauración y actualización
+
+- Antes de migrar o actualizar, haz **backup obligatorio**: `ops:upgrade` lo crea y verifica (`pg_restore --list`), pero `listVerified` no equivale a restore probado. En Neon acompaña con rama/PITR; en VPS copia las copias cifradas fuera del servidor (`BACKUP_DIR`, p. ej. `/backups`).
+- **Restore:** valida en base aislada (`RESTORE_DATABASE_URL` + `--create-db --yes --confirm <base>`), después ejecuta privacidad y verificación. `--dry-run` no crea la base destino, no conecta ni descifra a disco: valida checksum, cabecera/A-GCM si está cifrado y devuelve el plan/avisos. Si existe `<backup>.sha256` se verifica (mismatch o malformado abortan; si falta se avisa `backup_checksum_missing`). En backups cifrados el checksum se calcula sobre el archivo cifrado y GCM autentica. La tolerancia de errores de `pg_restore` es estricta: solo `transaction_timeout` exacto y `does not exist, skipping` en la forma acotada; cualquier otro error aborta. Un restore sobre la base activa (coincide con `DATABASE_URL` **o** `DIRECT_URL`) exige ventana autorizada, tráfico/workers pausados y `--replace-active`. Los backups anteriores a anonimizaciones/redacciones necesitan el runbook [docs/operations-privacy-restore.md](docs/operations-privacy-restore.md).
+- **Actualización y rollback:** procedimiento completo ES/EN en [docs/upgrade.md](docs/upgrade.md). Migraciones expand/backfill/contract; nunca edites core/plantilla en la instalación: las personalizaciones viven en BD (`BusinessSettings`, `MediaAsset`, campos/plantillas configurables) y el despliegue sustituye el código. Rollback de aplicación primero (Netlify deploy anterior / tag Docker anterior); restore de BD solo si es necesario y con validación previa. RPO/RTO reales y staging Netlify/Docker/VPS siguen pendientes de ensayo (`BC-OPS-01`/`BC-TEST-01`).
+
+### Exportación e importación de datos del negocio
+
+La portabilidad no depende de licencia o mantenimiento activos y no incluye secretos, cuentas de autenticación ni tokens:
+
+```sh
+# Exportar a un directorio nuevo o vacío
+pnpm business:export --out /ruta/paquete-negocio [--actor <userId>]
+
+# Validar sin escribir
+pnpm business:import --in /ruta/paquete-negocio --dry-run
+
+# Importar en base vacía (o --replace con --yes/OPS_CONFIRM=1 en transacción)
+pnpm business:import --in /ruta/paquete-negocio --yes
+pnpm business:import --in /ruta/paquete-negocio --replace --yes
+```
+
+El paquete contiene `manifest.json` versionado con checksums, `entities/*.ndjson` (datos de negocio, configuración, catálogo, recursos, sesiones, series, consentimientos, plantillas, etc.) y `media/*.bin` (bytes de `MediaAsset`). Quedan excluidas las cuentas/auth (`User`, sesiones, tokens, credenciales), outbox/notificaciones internas, rate limits, ledger de privacidad/auditoría y campos prohibidos (secrets/tokens/userIds). La exportación escribe **directorios `0700` y ficheros `0600`** (respetando umask) porque el paquete contiene PII; **no cifra** el contenido por sí sola: protege el directorio/transporte con cifrado externo. La importación aplica límites duros: manifiesto <= **5 MiB**, NDJSON por entidad <= **200 MiB**, línea <= **2 MiB**, <= **500.000 registros/entidad**, media total <= **1 GiB**, <= **2 MiB/fichero** y <= **10.000 elementos**; se comprueban antes de leer cuando hay `stat` y se revalidan en memoria, rechazando el paquete **sin escribir** si se superan. Además es transaccional, valida manifiesto/checksums/referencias/campos prohibidos y audita `business.exported`/`business.imported`; `Customer`/`Staff` quedan sin `userId` y las cuentas web se recrean o invitan después. Detalle de uso y restauración en [docs/upgrade.md](docs/upgrade.md#portabilidad-exportación-e-importación).
+
+### Licencias y cumplimiento
+
+- **`LICENSE-DRAFT.md`** es un **borrador no vinculante** de licencia/EULA propietaria para revisión de Daljomar y validación jurídica externa; **no concede derechos** ni debe invocarse contractualmente hasta su aprobación. BookingCore no es open source salvo decisión expresa del titular.
+- **Política comercial (borrador ES/EN):** [docs/commercial-policy.md](docs/commercial-policy.md). Resumen: cobro único por instalación y personalización + mantenimiento opcional, sin renovación anual obligatoria ni DRM/servidor de activación; hosting/dominio aparte; la expiración no bloquea instalación, acceso ni exportación de datos; instalaciones gestionadas inicialmente y futura edición licenciada para terceros.
+- **`THIRD_PARTY_NOTICES.md`** es un borrador generado desde `pnpm-lock.yaml`/`package.json`; inventario completo en `docs/licenses-inventory.{json,md}`. Regenerar con `pnpm licenses:inventory`. Quedan pendientes revisión legal/DJ, textos completos de licencias/avisos, OFL completas y hallazgos LGPL/CC-BY/MPL/EPL.
+- **Procedencia de assets:** [docs/asset-provenance.md](docs/asset-provenance.md). Las fotografías de Norte Barbería son stock Unsplash y **deben sustituirse** por assets propios/licenciados antes de comercializar la plantilla; los assets de Centro de estética son propios declarados y requieren confirmar autoría/cesión. No incluyas secretos, PII ni datos reales en demos, docs o releases.
+- Entrega/estado de `BC-LIC-01`: pendiente de revisión legal/DJ, `LICENSE`/EULA definitivos y cierre de assets; ver [TODO.md](TODO.md).
+
+### Documentación
+
+- [Alcance BookingCore 1.0 (congelado)](docs/scope-1.0.md)
+- [Instalación 1.0 (ES/EN)](docs/installation.md)
+- [Actualización, rollback y portabilidad (ES/EN)](docs/upgrade.md)
+- [Guía de usuario (ES/EN)](docs/user-guide.md)
+- [Política comercial (ES/EN)](docs/commercial-policy.md)
+- [Changelog](CHANGELOG.md) y [Roadmap consolidado / TODO](TODO.md) / [Roadmap](docs/roadmap.md)
+- [ADRs de auditoría](docs/adr/README.md)
+- [Arquitectura](docs/architecture.md) · [Visión](docs/vision.md)
+- [Seguridad y matriz de roles](docs/security.md) · [Autenticación](docs/authentication.md)
+- [Operaciones: CLI, backups, monitorización y créditos](docs/operations.md) · [CLI operativa 1.0 y runbooks](docs/ops-cli.md) · [Restore con privacidad](docs/operations-privacy-restore.md)
+- [Despliegue Netlify/Neon y portabilidad Docker](docs/deployment.md)
+- [Calidad y pruebas](docs/quality.md) · [Procedencia de assets](docs/asset-provenance.md) · [Inventario de licencias](docs/licenses-inventory.md)
+- [Créditos y licencias de la demo](docs/demo-assets.md) · [Plantillas](src/templates/README.md) · [Glosario i18n](docs/i18n-glossary.md)
+- [H4: clientes, privacidad, auth, notificaciones, CSV e i18n](docs/h4-clientes-privacidad-auth-notificaciones-csv-i18n.md)
+- [Plan de trabajo (histórico, sustituido)](docs/plan-trabajo.md) · [Hallazgos de Dashild y Porto](docs/upstream-feedback.md)
+
+### Comprobaciones
 
 ```sh
 pnpm dashild doctor
 pnpm lint
 pnpm typecheck
 pnpm test:unit
-source .env.spike && pnpm test:integration
+source .env.spike && pnpm test:integration   # o define DATABASE_URL/DIRECT_URL de pruebas
 pnpm build
 ```
 
-Para E2E, usa la base de pruebas (`booking_core_testing`), arranca la app y define `E2E_BASE_URL`, `E2E_OWNER_EMAIL` y `E2E_OWNER_PASSWORD`:
+Para E2E usa la base de pruebas (`booking_core_testing`), arranca la app y define `E2E_BASE_URL`, `E2E_OWNER_EMAIL` y `E2E_OWNER_PASSWORD`:
 
 ```sh
 pnpm exec playwright install chromium firefox webkit
@@ -70,19 +157,161 @@ pnpm test:e2e
 pnpm test:e2e:cross-browser
 ```
 
-La suite incluye recursos, configuración, calendario, panel, área de cliente, notificaciones, accesibilidad con axe, cabeceras/SEO/PWA y humo en Firefox/WebKit. El CI de GitHub Actions está en `.github/workflows/ci.yml`.
+La suite incluye recursos, configuración, calendario, panel, área de cliente, notificaciones, accesibilidad con axe, cabeceras/SEO/PWA y humo en Firefox/WebKit. CI en `.github/workflows/ci.yml`. **Esta redacción documental H6 no ejecutó pruebas.**
 
-## Documentación
+---
 
-- [Alcance BookingCore 1.0 (congelado)](docs/scope-1.0.md)
-- [Roadmap consolidado / TODO](TODO.md) y [Roadmap](docs/roadmap.md)
-- [ADRs de auditoría](docs/adr/README.md)
-- [Arquitectura](docs/architecture.md)
-- [Visión](docs/vision.md)
-- [Seguridad y matriz de roles](docs/security.md)
-- [Operaciones: backups, monitorización y créditos](docs/operations.md)
-- [Calidad y pruebas](docs/quality.md)
-- [Despliegue en Netlify/Neon y portabilidad Docker](docs/deployment.md)
-- [Créditos y licencias de la demo](docs/demo-assets.md)
-- [Plan de trabajo (histórico, sustituido)](docs/plan-trabajo.md)
-- [Hallazgos de Dashild y Porto](docs/upstream-feedback.md)
+## English
+
+BookingCore is a **generic booking, service booking, resource occupancy and capacity management engine**, with **reusable sector templates** and **one independent installation per business** (no multitenancy/multi-site in 1.0). It is built with **Next.js 16, Prisma 7, Better Auth, Dashild `0.1.0-alpha.27` and PostgreSQL 16+ with `btree_gist`**. It includes a public booking website, customer area, admin panel, email/in-app communications, privacy/audit, ES/EN internationalisation and two initial templates: **Norte Barbería** and **Centro de estética**.
+
+Frozen 1.0 scope: [docs/scope-1.0.md](docs/scope-1.0.md). Out of 1.0: payments, WhatsApp/SMS, public API/webhooks, two-way calendar sync, embeddable widget, marketing/loyalty, multitenancy/multi-site and any licence activation/DRM server.
+
+### Requirements
+
+- **Node.js >= 22** and **pnpm 12** (the project pins `pnpm@12.29.0`).
+- **PostgreSQL 16+** with the `btree_gist` extension (Lerd provides it locally; Neon or any managed/local PostgreSQL works in production).
+- `pg_dump` and `pg_restore` compatible with the server for `ops:backup`/`ops:restore`.
+- Optional: Docker/Compose for VPS; the repo ships `Dockerfile`, `docker-compose.yml`, `deploy/env.production.example` and systemd units.
+- Repo tooling: `porto doctor`, `porto install --js --locked` for dependencies; otherwise `pnpm install --frozen-lockfile`.
+
+### Installation and deployment
+
+- **Clean 1.0 install guide (ES/EN):** [docs/installation.md](docs/installation.md).
+- **Netlify/Neon and portability:** [docs/deployment.md](docs/deployment.md).
+- **Ops CLI and Netlify/Docker/VPS runbooks:** [docs/ops-cli.md](docs/ops-cli.md).
+- **Local development:**
+
+```sh
+porto detect
+porto doctor
+porto install --js --locked
+cp .env.example .env.development.local
+# Set DATABASE_URL, BETTER_AUTH_SECRET (>=32), BETTER_AUTH_URL and email if needed.
+pnpm db:deploy
+pnpm owner:create        # reads OWNER_NAME/OWNER_EMAIL/OWNER_PASSWORD (12–128) from the environment
+pnpm ops:doctor
+pnpm dev
+```
+
+- **Operational bootstrap** (recommended for clean installs; reads variables from the process and does not assume `.env.development.local`):
+
+```sh
+pnpm ops:bootstrap --ops-env-file /path/to/prod.env
+# First run with OWNER_NAME/OWNER_EMAIL/OWNER_PASSWORD to create the owner.
+pnpm ops:doctor --ops-env-file /path/to/prod.env
+```
+
+- **Netlify:** site connected to the repo + PostgreSQL with `sslmode=require`; production variables (`DATABASE_URL` pooled, `DIRECT_URL` direct, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, email via Resend or SMTP, `SCHEDULER_MODE=netlify`, `RETENTION_SCHEDULER_MODE`, `TRUST_PROXY=netlify`, `OPS_HEALTH_TOKEN`, `TEMPLATE_SLUG` if applicable). The build does not run migrations: run `pnpm ops:bootstrap`/`ops:upgrade --skip-build` from an operations machine, then deploy. Do not store `OWNER_*` permanently.
+- **Docker/VPS:** copy the repo to `/opt/booking-core`, create `/etc/booking-core/booking-core.env` from `deploy/env.production.example` (mode `0600`), configure TLS at the reverse proxy and `TRUSTED_PROXY_IPS`, run `docker compose --env-file /etc/booking-core/booking-core.env up -d --build`, install the units in `deploy/systemd/` (`booking-core.service` and, with `SCHEDULER_MODE=external`, `booking-core-scheduler.timer`) and run `ops:bootstrap`, `owner:create` (first time) and `ops:doctor` inside the container. `MediaAsset` rows live in PostgreSQL; there is no media volume.
+
+Full details, variables and verification: [docs/installation.md](docs/installation.md) and [docs/ops-cli.md](docs/ops-cli.md).
+
+### Active template and templates
+
+`TEMPLATE_SLUG` (or, if unset, `BusinessSettings.templateSlug`; default `norte-barberia`) selects the active template. Current valid values: `norte-barberia` and `centro-estetica` (the latter declares shared resources and group sessions). Precedence: `TEMPLATE_SLUG` → `BusinessSettings.templateSlug` → `norte-barberia`.
+
+- On an existing installation, switching templates is **not automatic**: business copy, services, staff, schedules and assets live in the database; update `BusinessSettings.templateSlug` through an explicit operation or migration coordinated with the installation seed/migration.
+- Contract, selection and how to add templates: [src/templates/README.md](src/templates/README.md) and [ADR-003](docs/adr/ADR-003-plantillas-configuracion-i18n-portabilidad.md).
+
+### Demo and test data
+
+The public demo is opt-in (`DEMO_MODE=true`) and **must never point at a database with real data**. `demo:seed`, `demo:cleanup` and `demo:reset` require `DEMO_MODE=true` **and** `DEMO_ALLOWED_DB_HOSTS` with the dedicated demo database hosts (fail-closed when missing or mismatched), plus their own variable (`DEMO_SEED=true` or `DEMO_CLEANUP=true`). Public credentials: `DEMO_ADMIN_EMAIL` and `DEMO_ADMIN_PASSWORD` (12–128); if `DEMO_MODE=true` but they are missing/invalid, `demoStaffChangeError` blocks any staff change in the panel.
+
+```sh
+DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<demo-host>" DEMO_SEED=true pnpm demo:seed
+DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<demo-host>" DEMO_SEED=true DEMO_TEMPLATE_SLUG=centro-estetica pnpm demo:seed
+DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<demo-host>" DEMO_CLEANUP=true pnpm demo:cleanup
+DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<demo-host>" DEMO_CLEANUP=true pnpm demo:cleanup -- --template centro-estetica
+DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<demo-host>" DEMO_TEMPLATE_SLUG=norte-barberia pnpm demo:reset
+```
+
+`DEMO_TEMPLATE_SLUG` accepts `norte-barberia` (default) or `centro-estetica`; unknown values are rejected. `demo:cleanup` selects the template via `--template` (priority), `DEMO_TEMPLATE_SLUG` or both safely when unset; it **only cleans a template when `BusinessSettings` proves its demo markers** (matching slug and at least 2 fictional seed values) and skips templates that do not prove them. `demo:reset` revalidates `DEMO_MODE=true`/isolation/credentials, wipes and reseeds the demo in one transaction (accounts, bookings, media and settings), recreates the shared admin account and applies the selected template. The Netlify Scheduled Function `netlify/functions/demo-reset.mts` runs it every 6 hours when `DEMO_MODE=true`; it suppresses real emails, blocks sensitive changes to the demo account, rate-limits writes/uploads and applies `noindex`. See [docs/deployment.md](docs/deployment.md#demo-pública-cuenta-compartida-y-reinicio-automático).
+
+### Operational scripts (`ops:*`)
+
+| Script | Purpose |
+| --- | --- |
+| `pnpm ops:bootstrap` | Validates environment, runs migrations, `db:verify`, creates owner if credentials are present and validates template/storage. Idempotent. |
+| `pnpm ops:doctor` | Read-only JSON/human diagnosis (environment, DB, migrations, email, scheduler, template, outbox/DLQ). |
+| `pnpm ops:upgrade` | Preflight + mandatory verified backup + migrations + build/smoke; supports `--dry-run` and `--skip-build`; returns rollback instructions on failure. |
+| `pnpm ops:backup` | `pg_dump --format=custom` with SHA-256 checksum and optional AES-256-GCM encryption (`BACKUP_ENCRYPTION_KEY`). |
+| `pnpm ops:restore` | Restore with explicit target (`RESTORE_DATABASE_URL`/`--target-url`), `--yes --confirm <db>`, privacy reapplication and `db:verify`. `--dry-run` validates file/checksum/plan without creating the database or decrypting to disk; active-database guard compares `DATABASE_URL` and `DIRECT_URL` (`--replace-active` if it matches either). |
+| `pnpm ops:version` | App/Dashild/package versions and local/applied migrations. |
+| `pnpm ops:health` | Local health CLI and optional HTTP check against `/api/health`; `--strict` fails on `degraded`. |
+| `pnpm ops:inventory` | Validates the installation inventory JSON (`docs/installations-inventory.example.json`) with no secrets. |
+
+`ops:*` commands read process environment variables; to load a specific file use `--ops-env-file <path>` (`.env.development.local` is not assumed). The CLI redacts secrets from output and errors. CLI validation (`ops:doctor`/`ops:bootstrap`/`ops:health`) requires `OPS_HEALTH_TOKEN` **>= 24 characters** (short = warning/degraded; a known placeholder such as `cambia_*`, `REPLACE_ME` or `changeme` = error and blocks `ops:bootstrap`); the `/api/health` endpoint still fails closed with 404 without a valid token. Flags, validations and exit codes: [docs/ops-cli.md](docs/ops-cli.md).
+
+**HTTP healthcheck:** `GET /api/health` requires `Authorization: Bearer <OPS_HEALTH_TOKEN>`. Without `OPS_HEALTH_TOKEN`, with a missing or wrong token it returns **404** (does not reveal the endpoint). With a valid token it returns version, DB status/latency, latest migration, outbox/DLQ counters and scheduler activity, without PII or secrets (`Cache-Control: no-store`); `200` with `status: ok|degraded` and `503` if DB/schema fail.
+
+### Backup, restore and upgrade
+
+- Take a **mandatory backup** before migrating or upgrading: `ops:upgrade` creates and verifies it (`pg_restore --list`), but `listVerified` is not a tested restore. On Neon also keep a branch/PITR; on VPS copy encrypted backups offsite (`BACKUP_DIR`, e.g. `/backups`).
+- **Restore:** validate on an isolated database (`RESTORE_DATABASE_URL` + `--create-db --yes --confirm <db>`), then run privacy reapplication and verification. `--dry-run` does not create the target database, connect or decrypt to disk: it validates the checksum, header/AES-GCM authentication when encrypted and returns the plan/warnings. If `<backup>.sha256` exists it is verified (mismatch or malformed aborts; missing warns `backup_checksum_missing`). For encrypted backups the checksum is computed over the encrypted file and GCM authenticates. `pg_restore` error tolerance is strict: only exact `transaction_timeout` and narrowly matched `does not exist, skipping`; any other error aborts. Restoring over the active database (matches `DATABASE_URL` **or** `DIRECT_URL`) requires an authorised window, paused traffic/workers and `--replace-active`. Backups older than anonymisations/redactions need the runbook [docs/operations-privacy-restore.md](docs/operations-privacy-restore.md).
+- **Upgrade and rollback:** full ES/EN procedure in [docs/upgrade.md](docs/upgrade.md). Expand/backfill/contract migrations; never edit core/template in the installation: customisations live in the database (`BusinessSettings`, `MediaAsset`, configurable fields/templates) and deployment replaces the code. Roll back the app first (previous Netlify deploy / previous Docker tag); restore the database only if necessary and after validation. Real RPO/RTO and Netlify/Docker/VPS staging rehearsals are still pending (`BC-OPS-01`/`BC-TEST-01`).
+
+### Business data export and import
+
+Portability does not depend on an active licence or maintenance contract and excludes secrets, authentication accounts and tokens:
+
+```sh
+# Export to a new or empty directory
+pnpm business:export --out /path/to/business-package [--actor <userId>]
+
+# Validate without writing
+pnpm business:import --in /path/to/business-package --dry-run
+
+# Import into an empty database (or --replace with --yes/OPS_CONFIRM=1 in one transaction)
+pnpm business:import --in /path/to/business-package --yes
+pnpm business:import --in /path/to/business-package --replace --yes
+```
+
+The package contains a versioned `manifest.json` with checksums, `entities/*.ndjson` (business data, settings, catalogue, resources, sessions, series, consents, templates, etc.) and `media/*.bin` (`MediaAsset` bytes). Auth accounts (`User`, sessions, tokens, credentials), outbox/internal notifications, rate limits, privacy/audit ledger and forbidden fields (secrets/tokens/userIds) are excluded. Export writes **`0700` directories and `0600` files** (respecting umask) because the package contains PII; it does **not** encrypt the content itself: protect the directory/transport with external encryption. Import applies hard limits: manifest <= **5 MiB**, per-entity NDJSON <= **200 MiB**, line <= **2 MiB**, <= **500,000 records/entity**, total media <= **1 GiB**, <= **2 MiB/file** and <= **10,000 media items**; sizes are checked before reading when `stat` is available and revalidated in memory, rejecting the package **without writing** if exceeded. Import is also transactional, validates manifest/checksums/references/forbidden fields and audits `business.exported`/`business.imported`; `Customer`/`Staff` are imported without `userId` and web accounts are recreated or invited afterwards. Usage and restoration details: [docs/upgrade.md](docs/upgrade.md#portabilidad-exportación-e-importación).
+
+### Licences and compliance
+
+- **`LICENSE-DRAFT.md`** is a **non-binding draft** of the proprietary licence/EULA for Daljomar's review and external legal validation; **it grants no rights** and must not be relied upon contractually until approved. BookingCore is not open source unless the rights holder expressly decides otherwise.
+- **Commercial policy (ES/EN draft):** [docs/commercial-policy.md](docs/commercial-policy.md). Summary: one-off fee for installation and customisation + optional maintenance, with no mandatory annual renewal and no DRM/activation server; hosting/domain are separate; expiry does not block installation, data access or export; initially managed installations and a future licensed edition for third parties.
+- **`THIRD_PARTY_NOTICES.md`** is a draft generated from `pnpm-lock.yaml`/`package.json`; full inventory in `docs/licenses-inventory.{json,md}`. Regenerate with `pnpm licenses:inventory`. Legal/DJ review, full licence/copyright notices, complete OFL texts and LGPL/CC-BY/MPL/EPL findings remain pending.
+- **Asset provenance:** [docs/asset-provenance.md](docs/asset-provenance.md). Norte Barbería photos are Unsplash stock and **must be replaced** with owned/licensed assets before commercialising the template; Centro de estética assets are declared own work and still require authorship/assignment confirmation. Never include secrets, PII or real data in demos, docs or releases.
+- `BC-LIC-01` status: pending legal/DJ review, definitive `LICENSE`/EULA and asset closure; see [TODO.md](TODO.md).
+
+### Documentation
+
+- [BookingCore 1.0 scope (frozen)](docs/scope-1.0.md)
+- [1.0 installation guide (ES/EN)](docs/installation.md)
+- [Upgrade, rollback and portability (ES/EN)](docs/upgrade.md)
+- [User guide (ES/EN)](docs/user-guide.md)
+- [Commercial policy (ES/EN)](docs/commercial-policy.md)
+- [Changelog](CHANGELOG.md), [consolidated roadmap / TODO](TODO.md) and [Roadmap](docs/roadmap.md)
+- [Audit ADRs](docs/adr/README.md)
+- [Architecture](docs/architecture.md) · [Vision](docs/vision.md)
+- [Security and role matrix](docs/security.md) · [Authentication](docs/authentication.md)
+- [Operations: CLI, backups, monitoring and credits](docs/operations.md) · [1.0 ops CLI and runbooks](docs/ops-cli.md) · [Privacy restore](docs/operations-privacy-restore.md)
+- [Netlify/Neon deployment and Docker portability](docs/deployment.md)
+- [Quality and tests](docs/quality.md) · [Asset provenance](docs/asset-provenance.md) · [Licence inventory](docs/licenses-inventory.md)
+- [Demo credits and licences](docs/demo-assets.md) · [Templates](src/templates/README.md) · [i18n glossary](docs/i18n-glossary.md)
+- [H4: customers, privacy, auth, notifications, CSV and i18n](docs/h4-clientes-privacidad-auth-notificaciones-csv-i18n.md)
+- [Work plan (historical, superseded)](docs/plan-trabajo.md) · [Dashild and Porto findings](docs/upstream-feedback.md)
+
+### Checks
+
+```sh
+pnpm dashild doctor
+pnpm lint
+pnpm typecheck
+pnpm test:unit
+source .env.spike && pnpm test:integration   # or set test DATABASE_URL/DIRECT_URL
+pnpm build
+```
+
+For E2E use the test database (`booking_core_testing`), start the app and set `E2E_BASE_URL`, `E2E_OWNER_EMAIL` and `E2E_OWNER_PASSWORD`:
+
+```sh
+pnpm exec playwright install chromium firefox webkit
+pnpm test:e2e
+pnpm test:e2e:cross-browser
+```
+
+The suite covers resources, settings, calendar, panel, customer area, notifications, axe accessibility, headers/SEO/PWA and Firefox/WebKit smoke tests. CI is in `.github/workflows/ci.yml`. **This H6 documentation pass did not run tests.**

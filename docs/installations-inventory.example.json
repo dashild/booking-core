@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-27",
+  "installations": [
+    {
+      "id": "cliente-ejemplo",
+      "businessName": "Negocio Ejemplo",
+      "domain": "reservas.ejemplo.test",
+      "url": "https://reservas.ejemplo.test",
+      "environment": "production",
+      "hosting": {
+        "provider": "docker-vps",
+        "region": "eu-west",
+        "appVersion": "0.1.0",
+        "dashildVersion": "0.1.0-alpha.27",
+        "templateSlug": "norte-barberia",
+        "schemaVersion": 1,
+        "latestMigration": "20261227100000_h6_template_slug",
+        "migrationsApplied": 28
+      },
+      "database": {
+        "provider": "postgresql-16",
+        "engineVersion": "16",
+        "btreeGist": true,
+        "connectionRef": "secrets://booking-core/cliente-ejemplo/database-url",
+        "pitr": {
+          "enabled": true,
+          "retentionDays": 7
+        }
+      },
+      "contract": {
+        "reference": "CTR-EJEMPLO-001",
+        "licenseType": "propietaria",
+        "maintenanceActive": true,
+        "maintenanceUntil": "2027-12-31",
+        "dataExportAvailable": true
+      },
+      "backups": {
+        "logical": {
+          "enabled": true,
+          "encrypted": true,
+          "offsite": true,
+          "retentionDays": 30,
+          "frequency": "daily",
+          "lastBackupAt": null,
+          "lastBackupVerifiedAt": null
+        },
+        "restoreDrill": {
+          "lastAt": null,
+          "isolatedDatabase": false,
+          "verified": false,
+          "privacyReapplied": false,
+          "rpoMinutes": null,
+          "rtoMinutes": null,
+          "notes": "Pendiente de medir en staging"
+        }
+      },
+      "operations": {
+        "schedulerMode": "external",
+        "schedulerSecretRef": "secrets://booking-core/cliente-ejemplo/scheduler-secret",
+        "lastSchedulerRunAt": null,
+        "outbox": {
+          "pending": 0,
+          "failed": 0,
+          "deadLetter": 0
+        },
+        "alerts": [
+          {
+            "name": "disponibilidad",
+            "target": "https://reservas.ejemplo.test/",
+            "enabled": true
+          },
+          {
+            "name": "dlq",
+            "target": "ops:health",
+            "enabled": true
+          }
+        ],
+        "healthcheckUrl": "https://reservas.ejemplo.test/api/health"
+      },
+      "responsibility": {
+        "owner": "Operaciones BookingCore",
+        "operationsContact": "ops@ejemplo.test",
+        "supportWindow": "L-V 09:00-18:00 Europe/Madrid"
+      },
+      "incidents": []
+    }
+  ]
+}

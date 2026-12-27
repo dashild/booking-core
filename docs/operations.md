@@ -49,20 +49,22 @@ DATABASE_URL="$SCRATCH_DATABASE_URL" DIRECT_URL="$SCRATCH_DATABASE_URL" pnpm db:
 
 Para Neon, si la restauración es puntual, crea una rama desde el punto PITR deseado, valida y cambia `DATABASE_URL`/`DIRECT_URL` a esa rama o restaura desde un backup lógico en una rama nueva.
 
+**Restore operativo (`ops:restore`, detalle en [ops-cli.md](ops-cli.md)):** usa `--dry-run` para validar archivo, checksum, URL/destino, herramientas y cabecera/GCM de cifrado **sin crear la base destino, sin conectar a PostgreSQL y sin escribir texto plano en disco**; solo en ejecución real se ejecuta `ensureTargetDatabase`/`CREATE DATABASE` y el descifrado a un temporal. Si existe `<backup>.sha256` se verifica antes de descifrar/restaurar (hash incorrecto o archivo malformado abortan; si falta se avisa `backup_checksum_missing`); en backups cifrados el checksum se calcula sobre el archivo cifrado. El guard de base activa compara el destino con `DATABASE_URL` **y** `DIRECT_URL` (si coincide con cualquiera exige `--replace-active` en ventana autorizada). La tolerancia de errores de `pg_restore` es estricta: solo `transaction_timeout` exacto y `does not exist, skipping` en la forma acotada; cualquier otro error aborta. Timeouts de herramientas: probe `pg_dump`/`pg_restore` 5 s, `pg_dump` 30 min (`PG_DUMP_TIMEOUT_MS`), `pg_restore --list` 60 s (la ejecución real de `pg_restore` en restore usa 30 min internos). Placeholders conocidos en secretos (`cambia_*`, `REPLACE_ME`, `changeme`) se rechazan/avisan en bootstrap/doctor/validadores.
+
 El procedimiento `pg_dump`/`pg_restore` se probó con la base de pruebas local: copia completa, restauración en una base temporal y comprobación de tablas y migraciones. La suite `tests/integration/foundation-regression.integration.test.ts` automatiza un simulacro completo con fixture legacy: migración H2, verificación `pnpm db:verify`, restore post-migración y rollback a la copia previa. Repite el simulacro mensualmente o antes de cada release.
 
 **Restore con privacidad:** si la copia es anterior a anonimizaciones, redacciones de auditoría o revocaciones de tokens, sigue el runbook [Restore con privacidad](operations-privacy-restore.md): conserva/restaura el ledger fuera del backup, ejecuta el dry-run `pnpm exec tsx scripts/privacy-restore.ts --dry-run`, reaplica con `--apply` y no abras tráfico hasta verificar que no quedan PII residuales.
 
 ## Monitorización y alertas
 
-- **Errores de servidor**: `src/instrumentation.ts` exporta `onRequestError` y escribe una línea JSON en los logs de la función de Netlify con mensaje, digest, método, ruta sin query y contexto de la ruta. No instala un proveedor externo; si el negocio usa Sentry, Datadog o similar, conecta ahí el manejador.
+- **Errores de servidor**: `src/instrumentation.ts` exporta `onRequestError` y escribe una línea JSON en los logs de la función de Netlify con mensaje, digest, método, ruta sin query y contexto de la ruta. No instala un proveedor externo; si el negocio usa Sentry, Datadog o similar, conecta ahí el manejador. **Matiz de seguridad (residual B9):** `error.message` se registra hasta 500 caracteres sin redacción de URLs/tokens; no asumir que los logs están libres de secretos y restringir su acceso (ver [security.md](security.md)).
 - **Notificaciones de reservas (outbox transaccional):** cada correo se guarda en `NotificationMessage` dentro de la misma transacción que la reserva/cambio/evento (o revierte todo). Estados: `pending`, `sent`, `failed`, `superseded` y `dead_letter`. El worker reclama con `SKIP LOCKED` + lease de 60 s, reintenta con backoff exponencial (1, 2, 4, 8… hasta 1 h) y pasa a DLQ tras 5 intentos enviando un aviso al email del negocio. Un mensaje obsoleto (p. ej. `booking_created` al confirmar/cancelar, o un recordatorio tras reprogramar) queda `superseded` y no se entrega; los tokens de invitado nunca se guardan en el outbox. La entrega es **at-least-once** (un crash entre el envío al proveedor y el `sent` puede duplicar un correo; no hay exactly-once). El panel muestra **Notificaciones** con filtros y reenvío manual seguro (reencola y hace un intento con claim/lease, rechazando obsoletos o mensajes en vuelo).
 - **Scheduler único:** `SCHEDULER_MODE=netlify|external|none`. Con `netlify`, solo la Scheduled Function `booking-notifications` (cada 5 min) encola recordatorios y procesa el outbox. Con `external`, el cron/worker externo debe llamar a `POST /api/scheduler/notifications` con `SCHEDULER_SECRET` en `Authorization: Bearer …` o `X-Scheduler-Secret` (401 si no coincide, 404 en otros modos). La ejecución es idempotente y concurrente gracias al claim del outbox y a las claves de deduplicación de recordatorios. Tras cada respuesta de una acción que cambia reservas se hace un intento oportunista de entrega (`after()`, best-effort); el outbox y el scheduler son la garantía durable.
 - **Retención programada segura:** cada tick del scheduler ejecuta `runScheduledRetention` para políticas `enabled=true` con `RETENTION_SCHEDULER_MODE=dry_run|execute|off` (`dry_run` por defecto; `execute` solo si la variable es exactamente `execute`; `off` desactiva; cualquier otro valor falla cerrado a `dry_run`). En `dry_run` solo cuenta y registra `RetentionRun`/`privacy.retention_run` sin borrar. Dedupe por `policyId`+`mode` con ventana deslizante de 24 h UTC para no repetir cada 5 min (`skippedReason: already_ran`). Los errores de retención no bloquean recordatorios/outbox y se reportan en `SchedulerResult.retentionError` sanitizados sin PII.
 - **Logs de funciones**: en Netlify → Functions → `booking-core-dashild` / `booking-notifications`; revisa despliegues y errores 5xx.
 - **Neon**: revisa uso de almacenamiento, conexiones y métricas de la rama de producción. Configura alertas de consumo si el plan lo permite.
 - **Resend**: revisa la entrega, rebotes y que el dominio siga verificado. Mantén SPF, DKIM y DMARC (`v=DMARC1; p=none; rua=mailto:admin@tudominio`) en DNS.
-- **Disponibilidad**: un monitor externo gratuito puede comprobar `GET /` y `GET /reservar` cada 5–15 minutos. No monitorices `/dashboard` sin sesión porque redirige.
+- **Disponibilidad**: un monitor externo gratuito puede comprobar `GET /` y `GET /reservar` cada 5–15 minutos. No monitorices `/dashboard` sin sesión porque redirige. La CLI (`ops:doctor`/`ops:bootstrap`/`ops:health`) valida que `OPS_HEALTH_TOKEN` tenga >= 24 caracteres (ausente o corto = aviso/`degraded`) y sin placeholders conocidos (`cambia_*`, `REPLACE_ME`, `changeme`; placeholder = error); el endpoint protegido `GET /api/health` sigue fallando cerrado con 404 sin `OPS_HEALTH_TOKEN` válido.
 
 ## Función programada y créditos de Netlify
 
@@ -82,17 +84,35 @@ Las líneas esperadas son `Duration: ...` y `booking-notifications { ok: true, r
 ## Demo y datos de prueba
 
 - Las imágenes subidas desde el formulario de Personal/Servicios se guardan en la tabla `MediaAsset` de PostgreSQL (máximo 2 MB por archivo) y se sirven en `/media/<id>` con caché inmutable. Entran en los backups de Neon/`pg_dump`; si mueves la base, se mueven con ella.
-- `DEMO_SEED=true pnpm demo:seed` carga el negocio ficticio **Norte Barbería**, servicios, equipo, clientes y reservas de ejemplo.
-- `DEMO_CLEANUP=true pnpm demo:cleanup` elimina reservas `DEMO-BK-*`, clientes `demo-customer-*`, profesionales y servicios de demo que no tengan reservas reales asociadas. No borra la configuración del negocio.
+- `demo:seed`, `demo:cleanup` y `demo:reset` son **fail-closed**: exigen `DEMO_MODE=true` y `DEMO_ALLOWED_DB_HOSTS` con el host de la base dedicada (si falta o no coincide, abortan antes de abrir transacción), además de `DEMO_SEED=true`/`DEMO_CLEANUP=true`/credenciales demo respectivamente. Con `DEMO_MODE=true` y credenciales demo ausentes/inválidas, `demoStaffChangeError` bloquea cualquier cambio de personal en el panel.
+  ```sh
+  DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host-demo>" DEMO_SEED=true \
+    DEMO_TEMPLATE_SLUG=norte-barberia pnpm demo:seed
+  DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host-demo>" DEMO_CLEANUP=true \
+    pnpm demo:cleanup -- --template centro-estetica
+  ```
+- `demo:seed` carga datos ficticios de la plantilla seleccionada con `DEMO_TEMPLATE_SLUG` (**Norte Barbería** por defecto o **Centro de estética**), incluyendo servicios, equipo, clientes y reservas de ejemplo.
+- `demo:cleanup` es consciente de plantilla: elige con `--template` (prioridad), `DEMO_TEMPLATE_SLUG` o ambas si no se indica, y **solo elimina una plantilla si `BusinessSettings` acredita el slug y al menos 2 marcadores ficticios del seed**; las plantillas sin marcadores se omiten y se informan. Elimina reservas `DEMO-BK-*`, clientes `demo-customer-*`, profesionales/servicios/recursos/sesiones/series de demo que no tengan reservas reales asociadas. No borra la configuración del negocio.
 - El seed actualiza `BusinessSettings`, incluido `publicRegistration: true`. Si no quieres registro abierto, desactívalo después en **Configuración → Reservas**.
 - En una instalación de cliente real no ejecutes el seed de demo ni compartas credenciales de demo.
-- **Modo demo público**: con `DEMO_MODE=true`, `DEMO_ADMIN_EMAIL`/`DEMO_ADMIN_PASSWORD` y `DEMO_ALLOWED_DB_HOSTS` (hosts de la rama demo) definidos, `pnpm demo:reset` (y la Scheduled Function `demo-reset` cada 6 horas) vacía usuarios, reservas, medios y configuración y recarga Norte Barbería creando la cuenta administradora compartida con ficha de personal inactiva. Suprime los correos reales, bloquea cambios de rol/correo/estado/contraseña de la cuenta demo y de creación de administradores, limita escrituras/subidas por IP, oculta la demo de buscadores y muestra aviso persistente con el próximo reinicio. Úsalo solo contra una base dedicada de demo y con backup previo; ver [deployment](deployment.md#demo-pública-cuenta-compartida-y-reinicio-automático).
+- **Modo demo público**: con `DEMO_MODE=true`, `DEMO_ADMIN_EMAIL`/`DEMO_ADMIN_PASSWORD` y `DEMO_ALLOWED_DB_HOSTS` (hosts de la rama demo) definidos, `pnpm demo:reset` (y la Scheduled Function `demo-reset` cada 6 horas) revalida `DEMO_MODE=true`/aislamiento/credenciales, vacía usuarios, reservas, medios y configuración y recarga la plantilla indicada por `DEMO_TEMPLATE_SLUG` (**Norte Barbería** por defecto o **Centro de estética**) creando la cuenta administradora compartida con ficha de personal inactiva. Suprime los correos reales, bloquea cambios de rol/correo/estado/contraseña de la cuenta demo y de creación de administradores, limita escrituras/subidas por IP, oculta la demo de buscadores y muestra aviso persistente con el próximo reinicio. Úsalo solo contra una base dedicada de demo y con backup previo; ver [deployment](deployment.md#demo-pública-cuenta-compartida-y-reinicio-automático) e [installation](installation.md).
 
 ---
 
 ## BookingCore 1.0 — Operación, distribución y recuperación (objetivo aprobado)
 
 > Detalle en [ADR-004](adr/ADR-004-infraestructura-outbox-instalacion-recuperacion.md), [ADR-003](adr/ADR-003-plantillas-configuracion-i18n-portabilidad.md), [scope-1.0.md](scope-1.0.md) y tareas `BC-OPS-01`, `BC-DIST-01`, `BC-LIC-01`, `BC-DOC-01`, `BC-TEST-01`, `BC-REL-01` de [TODO.md](../TODO.md). Lo anterior describe la base gestionada actual (Netlify/Neon/Resend).
+
+### CLI operativa 1.0 (`BC-OPS-01`)
+
+Base implementada sin DRM/activación: `pnpm ops:bootstrap`, `ops:doctor`,
+`ops:upgrade`, `ops:backup`, `ops:restore`, `ops:version`, `ops:health` y
+`ops:inventory`, más healthcheck protegido `GET /api/health` (Bearer
+`OPS_HEALTH_TOKEN`; 404 sin token), `Dockerfile`/`docker-compose.yml`,
+unidades systemd y `deploy/env.production.example`. Consulta el runbook
+[CLI operativa 1.0 y runbook instalación/upgrade/rollback/restore](ops-cli.md) y
+la plantilla [installations-inventory.example.json](installations-inventory.example.json).
+RPO/RTO y restore drill completo en staging siguen **pendientes de medir**.
 
 ### Plataformas y almacenamiento
 

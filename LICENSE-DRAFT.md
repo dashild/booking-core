@@ -8,7 +8,7 @@
 - **Versión del borrador:** 0.1-draft
 - **Fecha:** 27 de diciembre de 2026
 - **Estado:** borrador para revisión de Daljomar y validación jurídica externa
-- **Relación con `LICENSE`/EULA definitivos:** pendiente de creación y aprobación (`BC-LIC-01`). Este borrador no sustituye al `LICENSE` definitivo ni a `THIRD_PARTY_NOTICES` (pendiente).
+- **Relación con `LICENSE`/EULA definitivos:** pendiente de creación y aprobación (`BC-LIC-01`). Este borrador no sustituye al `LICENSE` definitivo ni a `THIRD_PARTY_NOTICES.md` (generado como borrador; pendiente de completar textos/avisos y revisión legal/DJ).
 - **Idioma:** la versión en español es la versión principal y la versión en inglés es su traducción. La versión que prevalezca en caso de discrepancia (español o la que determine el contrato firmado) queda a decisión de Daljomar y del asesoramiento jurídico.
 
 ---
@@ -46,7 +46,7 @@ La identificación concreta del Licenciatario, la instalación, el dominio, la s
 
 2.2. BookingCore es **software propietario de código cerrado**. No se distribuye bajo licencia open source ni bajo MIT, salvo decisión expresa y por escrito del Licenciante. Este Acuerdo no concede al Licenciatario derecho alguno sobre el código fuente salvo el derecho limitado de uso del Software instalado y, en su caso, la personalización contratada.
 
-2.3. El Software puede incorporar componentes, librerías, fuentes, plantillas y otros recursos de terceros (por ejemplo, Dashild y CalendarKit bajo licencia MIT, dependencias bajo MIT/ISC/Apache-2.0 y fuentes bajo OFL), sometidos a sus propias licencias y avisos. Dichos componentes se rigen por sus licencias respectivas y se conservarán en el inventario y en el archivo `THIRD_PARTY_NOTICES` (pendiente de elaboración y revisión).
+2.3. El Software puede incorporar componentes, librerías, fuentes, plantillas y otros recursos de terceros (por ejemplo, Dashild y CalendarKit bajo licencia MIT, dependencias bajo MIT/ISC/Apache-2.0 y fuentes bajo OFL), sometidos a sus propias licencias y avisos. Dichos componentes se rigen por sus licencias respectivas y se conservarán en el inventario y en el archivo `THIRD_PARTY_NOTICES.md` (generado como borrador; pendiente de completar textos/avisos y revisión legal/DJ).
 
 2.4. El Software es una herramienta técnica de gestión. El Licenciatario es el único responsable de su uso, de la configuración de su negocio, de la información que introduce y de la relación contractual y legal con sus propios clientes.
 
@@ -235,7 +235,7 @@ The specific identification of the Licensee, installation, domain, premises, cus
 
 2.2. BookingCore is **proprietary, closed-source software**. It is not distributed under an open-source licence or MIT unless the Licensor expressly decides otherwise in writing. This Agreement grants the Licensee no rights in the source code other than the limited right to use the installed Software and, where applicable, the contracted customisation.
 
-2.3. The Software may include third-party components, libraries, fonts, templates and other assets (for example, Dashild and CalendarKit under MIT, dependencies under MIT/ISC/Apache-2.0 and fonts under OFL), governed by their own licences and notices. Those components remain subject to their respective licences and will be preserved in the inventory and in the `THIRD_PARTY_NOTICES` file (pending preparation and review).
+2.3. The Software may include third-party components, libraries, fonts, templates and other assets (for example, Dashild and CalendarKit under MIT, dependencies under MIT/ISC/Apache-2.0 and fonts under OFL), governed by their own licences and notices. Those components remain subject to their respective licences and will be preserved in the inventory and in the `THIRD_PARTY_NOTICES.md` file (generated as a draft; pending completion of texts/notices and legal/DJ review).
 
 2.4. The Software is a technical management tool. The Licensee is solely responsible for its use, its business configuration, the information it enters and its contractual and legal relationship with its own customers.
 

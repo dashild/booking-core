@@ -20,9 +20,9 @@ Las fotografías de `public/images/barber/` son recursos de stock de **Unsplash*
   - `beard-1000.webp`: bloque de filosofía.
   - `cut-1000.webp`, `fade-1000.webp`, `shave-1000.webp`, `chair-1000.webp`, `tools-1000.webp`: galería y filosofía.
 
-Para vender la plantilla a un negocio real, sustitúyelas por fotos propias del local y del equipo manteniendo los mismos nombres o actualizando las rutas en `src/app/page.tsx`.
+Para vender la plantilla a un negocio real, sustitúyelas por fotos propias del local y del equipo manteniendo los mismos nombres o actualizando las rutas en `src/templates/norte-barberia/manifest.ts` (y en el manifiesto de la plantilla activa si aplica).
 
-> **Nota de auditoría (BookingCore 1.0):** para la plantilla comercial/distribución licenciada, las fotos de stock de Unsplash deben sustituirse por fotografías propias, encargadas o con licencia explícita de redistribución dentro de una plantilla; documentar autoría/licencia. Ver `BC-LIC-01` en `TODO.md` y `docs/scope-1.0.md`.
+> **Nota de auditoría (BookingCore 1.0):** para la plantilla comercial/distribución licenciada, las fotos de stock de Unsplash deben sustituirse por fotografías propias, encargadas o con licencia explícita de redistribución dentro de una plantilla; documentar autoría/licencia. Ver `BC-LIC-01` en `TODO.md`, `docs/scope-1.0.md` y `docs/asset-provenance.md`. Esta nota **no constituye dictamen legal ni certifica cumplimiento**; la revisión legal/DJ y el `LICENSE`/EULA definitivos siguen pendientes (ver `LICENSE-DRAFT.md`, borrador no vinculante).
 
 ## Tipografías
 
@@ -38,7 +38,7 @@ Para la personalización de tipografía del panel se incluyen también en `publi
 ## Dependencias principales
 
 - Next.js, React, Prisma: MIT / Apache 2.0 según el proyecto.
-- Dashild `0.1.0-alpha.21`: MIT.
+- Dashild `0.1.0-alpha.27`: MIT (versión fijada en `package.json` y `THIRD_PARTY_NOTICES.md`).
 - CalendarKit Pro `2.0.0`: MIT.
-- Better Auth: MIT.
+- Better Auth `1.7.32`: MIT (con `@better-auth/passkey` `1.7.32`, MIT).
 - Servicios externos: Netlify, Neon y Resend tienen sus propios términos y planes.

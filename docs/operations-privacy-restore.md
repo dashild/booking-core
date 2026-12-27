@@ -202,7 +202,10 @@ DATABASE_URL="$SCRATCH_DATABASE_URL" DIRECT_URL="$SCRATCH_DATABASE_URL" \
    retención; vuelve a ejecutar la retención en dry-run/ejecución autorizada si
    procede, sin borrar datos con `legalHold`.
 6. Smoke tests de la app contra la base temporal (páginas públicas, login de
-   prueba con datos ficticios, reserva de prueba) y revisa logs sin secretos.
+   prueba con datos ficticios, reserva de prueba) y revisa los logs evitando
+   volcar secretos. Matiz H6 (residual B9): `onRequestError` registra
+   `error.message` sin redacción de URLs/tokens; no asumas que los logs están
+   libres de secretos y revisa su acceso/retención.
 7. **Criterio de no abrir tráfico:** no se abre tráfico, ni se reactivan
    scheduler/workers, ni se apunta producción a la base restaurada hasta que
    todo lo anterior esté en verde en la copia temporal o en la ventana
