@@ -1,6 +1,6 @@
 # Roadmap — BookingCore 1.0
 
-**Alcance congelado** tras la auditoría externa (8 rondas, 137 decisiones empresariales). La lista ejecutable, con IDs, responsables, dependencias, criterios, pruebas y estado, está en [TODO.md](../TODO.md). El alcance funcional está en [scope-1.0.md](scope-1.0.md). Los ADR están en [adr/](adr/README.md).
+**Alcance congelado** tras la auditoría externa (8 rondas, 137 decisiones empresariales). La lista ejecutable, con IDs, responsables, dependencias, criterios, pruebas y estado, está en [TODO.md](../TODO.md). El alcance funcional está en [scope-1.0.md](scope-1.0.md). Los ADR están en [adr/](adr/README.md). Dossier de auditoría H1–H6 para la reunión previa a H7: [audit-briefing-h1-h6.md](audit-briefing-h1-h6.md).
 
 ## Siete hitos (sin fechas comprometidas; paralelizables según dependencias)
 
@@ -14,7 +14,7 @@
 
 ## Base actual
 
-La base pre-auditoría (cuentas/auth, área cliente, reserva de un servicio, panel Dashild, demo, notificaciones básicas, CI, calendario read-only, dashboard básico) está verificada en `docs/quality.md` y contada en `TODO.md` como `BASE-01..07`. H1–H6 implementados y verificados en working tree 2026-12-27 tras integrar Dashild `0.1.0-alpha.28` (unit 245/245, integración 134/134 en una pasada, E2E Norte 48/1 skipped y Centro 17/1 skipped, builds Norte/Centro exit 0); H5 verificado con `BC-A11Y-01` en límite explícito de lector de pantalla/WebKit host; **Docker real validado localmente con Docker+PostgreSQL 16 (no staging)**; H6 con residuales resueltos y pendientes externos (staging Netlify/Neon/VPS productivo, RPO/RTO de staging, legal/DJ, autoría/cesión, revisión de los 7 hallazgos `review`); H7 siguiente/no iniciado y reunión con Alex pendiente. La estimación funcional inicial del alcance 1.0 aprobado (~25–30 %) corresponde a la auditoría de 2026-12-25 y no refleja el avance posterior.
+La base pre-auditoría (cuentas/auth, área cliente, reserva de un servicio, panel Dashild, demo, notificaciones básicas, CI, calendario read-only, dashboard básico) está verificada en `docs/quality.md` y contada en `TODO.md` como `BASE-01..07`. H1–H6 implementados y verificados en commits `b98ba35`/`d8d7fa4` 2026-12-27 tras integrar Dashild `0.1.0-alpha.28` (unit 245/245, integración 134/134 en una pasada, E2E Norte 48/1 skipped y Centro 17/1 skipped, builds Norte/Centro exit 0); H5 verificado con `BC-A11Y-01` en límite explícito de lector de pantalla/WebKit host; **Docker real validado localmente con Docker+PostgreSQL 16 (no staging)**; H6 con residuales resueltos y pendientes externos (staging Netlify/Neon/VPS productivo, RPO/RTO de staging, legal/DJ, autoría/cesión, revisión de los 7 hallazgos `review`); H7 siguiente/no iniciado y reunión con Alex pendiente. La estimación funcional inicial del alcance 1.0 aprobado (~25–30 %) corresponde a la auditoría de 2026-12-25 y no refleja el avance posterior.
 
 ## Dependencias externas
 

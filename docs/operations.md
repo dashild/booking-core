@@ -105,7 +105,7 @@ Las líneas esperadas son `Duration: ...` y `booking-notifications { ok: true, r
 
 ### CLI operativa 1.0 (`BC-OPS-01`)
 
-Implementada y verificada en working tree 2026-12-27 (sin commits/tags), sin DRM/activación: `pnpm ops:bootstrap`, `ops:doctor`,
+Implementada y verificada en commits `b98ba35`/`d8d7fa4` (2026-12-27), sin DRM/activación: `pnpm ops:bootstrap`, `ops:doctor`,
 `ops:upgrade`, `ops:backup`, `ops:restore`, `ops:version`, `ops:health` y
 `ops:inventory`, más healthcheck protegido `GET /api/health` (Bearer
 `OPS_HEALTH_TOKEN`; 404 sin token), `Dockerfile`/`docker-compose.yml`,

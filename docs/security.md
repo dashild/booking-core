@@ -122,9 +122,9 @@ Los límites de Better Auth y de los formularios usan el mismo almacén atómico
 
 ---
 
-## Estado H6 — Endurecimiento de seguridad y riesgos residuales (2026-12-27, working tree)
+## Estado H6 — Endurecimiento de seguridad y riesgos residuales (commits `b98ba35`/`d8d7fa4`, 2026-12-27)
 
-> Revisión independiente de seguridad H6 **sin bloqueantes ni críticos**. Evidencia final tras integrar Dashild `0.1.0-alpha.28` en [quality.md](quality.md): unit 245/245, integración **134/134** en una pasada, E2E Norte 48/1 skipped y Centro 17/1 skipped, builds Norte/Centro exit 0, typecheck/lint/db:verify/dashild doctor/audit verdes. **Docker real validado localmente con Docker+PostgreSQL 16 (no staging)**. Runbooks operativos en [ops-cli.md](ops-cli.md) e [installation.md](installation.md). Sin commits, tags ni release publicada; residuales técnicos resueltos en working tree; quedan pendientes externos (staging Netlify/Neon/VPS, RPO/RTO de staging, SMTP proveedor real, autenticador físico, legal/DJ y autoría/cesión) antes de comercializar/1.0.
+> Revisión independiente de seguridad H6 **sin bloqueantes ni críticos**. Evidencia final tras integrar Dashild `0.1.0-alpha.28` en [quality.md](quality.md): unit 245/245, integración **134/134** en una pasada, E2E Norte 48/1 skipped y Centro 17/1 skipped, builds Norte/Centro exit 0, typecheck/lint/db:verify/dashild doctor/audit verdes. **Docker real validado localmente con Docker+PostgreSQL 16 (no staging)**. Runbooks operativos en [ops-cli.md](ops-cli.md) e [installation.md](installation.md). Commits `b98ba35`/`d8d7fa4`, sin tags ni release publicada; residuales técnicos resueltos; quedan pendientes externos (staging Netlify/Neon/VPS, RPO/RTO de staging, SMTP proveedor real, autenticador físico, legal/DJ y autoría/cesión) antes de comercializar/1.0.
 
 ### Controles implementados
 
@@ -137,7 +137,7 @@ Los límites de Better Auth y de los formularios usan el mismo almacén atómico
 - **Systemd scheduler (B6 resuelto):** la unidad usa `LoadCredential=scheduler-secret:/etc/booking-core/scheduler-secret` (fichero `root:root` `0600`), ejecuta `/opt/booking-core/deploy/systemd/booking-core-scheduler.sh` (`0755`) que lee el secreto de `$CREDENTIALS_DIRECTORY`, valida caracteres base64/url-safe y llama a `curl` con `env -i` y `--config -` por stdin; el secreto no viaja en `argv` ni en el entorno heredado. Endurecimiento systemd adicional (`DynamicUser`, `NoNewPrivileges`, `ProtectSystem=strict`, `PrivateTmp`, `RestrictAddressFamilies`, etc.). Ver provisión y runbook en [ops-cli.md](ops-cli.md) e [installation.md](installation.md).
 - **Redacción de logs (B9 resuelto):** `src/instrumentation.ts` (`onRequestError`) redacta `message` (hasta 500 chars), `digest` (200) y `path` (sin query) con `redactSensitiveText` (`src/lib/log-redaction.ts`): URLs con credenciales, cabeceras/cookies, JSON/query/assignaciones de claves sensibles (`token`, `password`, `secret`, `api_key`, etc.), Bearer/Basic, JWT, tokens largos, emails y teléfonos. Tests `tests/unit/log-redaction.test.ts` (4). No se promete inmunidad absoluta ante formatos nuevos; revisar acceso/retención de logs en Netlify/Neon.
 
-### Riesgos H6 resueltos (working tree 2026-12-27)
+### Riesgos H6 resueltos (commits `b98ba35`/`d8d7fa4` (2026-12-27))
 
 | ID | Resolución | Evidencia |
 | --- | --- | --- |

@@ -107,7 +107,7 @@ Describes the intended commercial model for **BookingCore 1.0** and the **future
 ### 7. Validation status and pending items
 
 - **Pending legal/DJ review:** `LICENSE-DRAFT.md` → definitive `LICENSE`/EULA; ES/EN privacy policy, terms, cookies, legal notice and consent texts; DPA with providers/subprocessors; backup/ledger retention and RPO/RTO; consumer law, trademarks, tax and invoicing; liability, price and jurisdiction clauses (bracketed placeholders in the draft).
-- **Pending technical/legal closure:** formal authorship/assignment confirmation for own assets (Norte and Centro), commit/release consolidation, legal/DJ validation of notices/texts, inventory finding review, and release gates `BC-REL-01`/`BC-PUB-01`. Norte image replacement with own assets is already executed in the working tree (no Unsplash stock).
+- **Pending technical/legal closure:** formal authorship/assignment confirmation for own assets (Norte and Centro), release/tag consolidation, legal/DJ validation of notices/texts, inventory finding review, and release gates `BC-REL-01`/`BC-PUB-01`. Norte image replacement with own assets is already executed in commits `b98ba35`/`d8d7fa4` (no Unsplash stock).
 - **Task relation:** `BC-LIC-01` (licences/assets/compliance) and `BC-DOC-01` (documentation/commercialisation) in [TODO.md](../TODO.md). This summary and [LICENSE-DRAFT.md](../LICENSE-DRAFT.md) **are not legal advice and do not certify compliance**; they require external professional validation and Daljomar's approval before commercialising.
 
 ### 8. References

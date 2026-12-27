@@ -4,9 +4,9 @@ Documentación técnica de implementación de las tareas **BC-CLIENTS-01**, **BC
 **BC-AUTH-01**, **BC-NOTIF-01**, **BC-CSV-01** y **BC-I18N-01**.
 
 **Estado:** redacción verificada contra el código actual de la rama
-`feature/h1-security-stabilization` (sin commit; cambios H4 en el árbol de trabajo).
+`feature/h1-security-stabilization` (H4 en `cea8ffd`/`2c050da`; deudas posteriores en `b98ba35`/`d8d7fa4`).
 **Fecha de verificación documental:** 2026-12-26 (actualizada con passkeys/WebAuthn,
-retención programada e i18n de dominio). **Actualización working tree 2026-12-27:**
+retención programada e i18n de dominio). **Actualización commits `b98ba35`/`d8d7fa4` (2026-12-27):**
 se documentan deudas H4 ya resueltas (campana de notificaciones en header del panel,
 etiquetas de opciones custom por locale en `src/lib/customer-extension-format.ts`,
 `BC-SEC-01` implementado con `tests/integration/guest-access.integration.test.ts` de
@@ -708,7 +708,7 @@ cobertura actual es código/outbox/mocks, `smtp-provider.test.ts` y
   `notification.in_app_read`), `dismissInternalNotification`, `markAllRead`. Ámbito
   por propietario (usuario o cliente); UI `/cuenta/notificaciones` y
   `/dashboard/notificaciones`. `AccountNav` muestra badge de no leídas; el panel
-  ofrece centro de notificaciones enlazado desde navegación y, desde el working tree
+  ofrece centro de notificaciones enlazado desde navegación y, desde el commits `b98ba35`/`d8d7fa4`
   2026-12-27, campana en el header vía `panel.headerSlot` (`src/dashild/widgets/notification-bell.tsx`)
   con contador de no leídas, oculta sin `notification.view`.
 - Permisos `notification.view` / `notification.manage`; el centro del panel exige
