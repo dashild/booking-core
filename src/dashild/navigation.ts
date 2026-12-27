@@ -27,7 +27,7 @@ export async function loadPanelNavigation<TUser extends CurrentUser>(
   locale: Locale,
 ): Promise<{
   visibleResources: ResourceDefinition[];
-  visiblePages: PageDefinition[];
+  visiblePages: PageDefinition<TUser>[];
   groups: NavGroup[];
 }> {
   const visibleResources: ResourceDefinition[] = [];
@@ -38,7 +38,7 @@ export async function loadPanelNavigation<TUser extends CurrentUser>(
     visibleResources.push(resource);
   }
 
-  const visiblePages: PageDefinition[] = [];
+  const visiblePages: PageDefinition<TUser>[] = [];
   for (const page of panel.pages ?? []) {
     const visible = page.canView !== undefined
       ? Boolean(await page.canView({ user, locale }))

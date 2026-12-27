@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 667" width="1000" height="667">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b0b0c"/><stop offset="0.55" stop-color="#121214"/><stop offset="1" stop-color="#1b1408"/></linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset="1" stop-color="#c27405"/></linearGradient>
+    <linearGradient id="cream" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8f3ea"/><stop offset="1" stop-color="#d7cfc0"/></linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#f59e0b" stop-opacity="0.32"/><stop offset="1" stop-color="#f59e0b" stop-opacity="0"/></radialGradient>
+    
+  </defs>
+  <rect width="1000" height="667" fill="#0b0b0c"/>
+<rect x="34" y="34" width="932" height="599" rx="56" fill="#141416" stroke="#f4efe6" stroke-opacity="0.12" stroke-width="2"/>
+<circle cx="780.0" cy="173.42000000000002" r="193.42999999999998" fill="#f59e0b" opacity="0.10"/>
+<g opacity="0.08" stroke="#f4efe6" stroke-width="2">
+      <path d="M-100 100.05 L1100 366.85"/><path d="M-100 233.45 L1100 500.25"/>
+      <path d="M-100 366.85 L1100 633.65"/>
+    </g>
+
+<g transform="translate(400,270)"><g transform="rotate(-22) scale(1.9)" fill="none" stroke="#fbbf24" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="-70" cy="-55" r="28"/><circle cx="-70" cy="55" r="28"/>
+      <path d="M-42 -30 L100 45"/><path d="M-42 30 L100 -45"/>
+      <circle cx="30" cy="0" r="6" fill="#fbbf24" stroke="none"/>
+    </g></g>
+<g stroke="#f4efe6" stroke-width="5" stroke-linecap="round" opacity="0.85">
+  <path d="M610 80 C560 160 590 240 640 300"/><path d="M640 80 C590 160 620 240 670 300"/>
+  <path d="M670 80 C620 160 650 240 700 300"/><path d="M700 80 C650 160 680 240 730 300"/>
+  <path d="M560 120 C520 190 540 250 580 300"/>
+</g>
+<g transform="translate(520,420) rotate(-6)">
+  <rect x="0" y="0" width="330" height="70" rx="16" fill="#1c1c1f" stroke="#f4efe6" stroke-width="4"/>
+  <g stroke="#f59e0b" stroke-width="4"><path d="M22 14 V56"/><path d="M48 14 V56"/><path d="M74 14 V56"/><path d="M100 14 V56"/><path d="M126 14 V56"/><path d="M152 14 V56"/><path d="M178 14 V56"/><path d="M204 14 V56"/><path d="M230 14 V56"/><path d="M256 14 V56"/><path d="M282 14 V56"/><path d="M308 14 V56"/></g>
+</g>
+<text x="70" y="613" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="700" letter-spacing="5" fill="#a8a094">CORTE</text>
+</svg>

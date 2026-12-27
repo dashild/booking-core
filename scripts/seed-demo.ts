@@ -2,8 +2,8 @@
  * Seed de datos ficticios de demostración.
  *
  * Fail-closed: además de DEMO_SEED=true exige DEMO_MODE=true y una base
- * permitida por DEMO_ALLOWED_DB_HOSTS. Nunca debe poder sembrar datos demo en
- * una base real por olvidar una variable.
+ * permitida por DEMO_ALLOWED_DB_HOSTS y DEMO_ALLOWED_DB_NAMES. Nunca debe
+ * poder sembrar datos demo en una base real por olvidar una variable.
  */
 import { config } from "dotenv";
 
@@ -20,14 +20,14 @@ config({ path: ".env.development.local", quiet: true });
 if (process.env.DEMO_SEED !== "true") {
   throw new Error(
     "Define DEMO_SEED=true para cargar los datos ficticios de demostración. " +
-      "También exige DEMO_MODE=true y DEMO_ALLOWED_DB_HOSTS de la base aislada. " +
+      "También exige DEMO_MODE=true, DEMO_ALLOWED_DB_HOSTS y DEMO_ALLOWED_DB_NAMES de la base aislada. " +
       "Usa DEMO_TEMPLATE_SLUG=norte-barberia|centro-estetica para elegir la plantilla (por defecto norte-barberia).",
   );
 }
 
 if (!isDemoMode()) {
   throw new Error(
-    "El seed de demostración exige DEMO_MODE=true y una base aislada autorizada por DEMO_ALLOWED_DB_HOSTS. " +
+    "El seed de demostración exige DEMO_MODE=true y una base aislada autorizada por DEMO_ALLOWED_DB_HOSTS y DEMO_ALLOWED_DB_NAMES. " +
       "No se siembran datos demo sin esas protecciones.",
   );
 }

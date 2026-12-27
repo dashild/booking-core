@@ -24,6 +24,7 @@ const envKeys = [
   "DEMO_ADMIN_EMAIL",
   "DEMO_ADMIN_PASSWORD",
   "DEMO_ALLOWED_DB_HOSTS",
+  "DEMO_ALLOWED_DB_NAMES",
   "DEMO_TEMPLATE_SLUG",
 ] as const;
 const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
@@ -65,14 +66,25 @@ test("reset demo: Norte y Centro de estética en base aislada, atómicos e idemp
     const { getDemoAdminCredentials } = await import("../../src/lib/demo");
     prismaClient = prisma;
 
-    // Rechaza bases no autorizadas antes de tocar datos, incluso con plantilla Centro.
+    // Rechaza configuración ausente o base no autorizada antes de tocar datos,
+    // incluso con plantilla Centro. M8: exige host Y nombre de base.
     process.env.DEMO_TEMPLATE_SLUG = "centro-estetica";
+    delete process.env.DEMO_ALLOWED_DB_HOSTS;
+    delete process.env.DEMO_ALLOWED_DB_NAMES;
+    await assert.rejects(() => resetDemoData(), /DEMO_ALLOWED_DB_HOSTS/);
     process.env.DEMO_ALLOWED_DB_HOSTS = "example.invalid";
+    await assert.rejects(() => resetDemoData(), /DEMO_ALLOWED_DB_NAMES/);
+    process.env.DEMO_ALLOWED_DB_NAMES = testDatabase;
+    await assert.rejects(() => resetDemoData(), /base aislada de la demo/);
+    // Host correcto pero nombre de base incorrecto: falla cerrado.
+    process.env.DEMO_ALLOWED_DB_HOSTS = targetUrl.hostname;
+    process.env.DEMO_ALLOWED_DB_NAMES = `${testDatabase}_otra`;
     await assert.rejects(() => resetDemoData(), /base aislada de la demo/);
     assert.equal(await prisma.user.count(), 0);
     assert.equal(await prisma.businessSettings.count(), 0);
 
-    process.env.DEMO_ALLOWED_DB_HOSTS = targetUrl.hostname;
+    // Host y base correctos: permite resetear la base aislada de la prueba.
+    process.env.DEMO_ALLOWED_DB_NAMES = testDatabase;
 
     // --- Norte Barbería (plantilla por defecto) ---
     delete process.env.DEMO_TEMPLATE_SLUG;
@@ -607,6 +619,7 @@ test("reset demo: Norte y Centro de estética en base aislada, atómicos e idemp
           DEMO_CLEANUP: "true",
           DEMO_MODE: "true",
           DEMO_ALLOWED_DB_HOSTS: "example.invalid",
+          DEMO_ALLOWED_DB_NAMES: testDatabase,
           DEMO_TEMPLATE_SLUG: "centro-estetica",
         },
         encoding: "utf8",
@@ -616,6 +629,34 @@ test("reset demo: Norte y Centro de estética en base aislada, atómicos e idemp
     assert.notEqual(deniedCleanup.status, 0);
     assert.match(
       `${deniedCleanup.stderr}\n${deniedCleanup.stdout}`,
+      /base aislada de la demo/,
+    );
+    assert.equal(await prisma.customer.count(), 20);
+    assert.equal(await prisma.booking.count(), firstCentroSummary.bookings);
+
+    // Host correcto pero nombre de base incorrecto: cleanup también falla cerrado.
+    const deniedCleanupByName = spawnSync(
+      process.execPath,
+      ["node_modules/tsx/dist/cli.mjs", "scripts/cleanup-demo.ts", "--template", "centro-estetica"],
+      {
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          DATABASE_URL: target,
+          DIRECT_URL: target,
+          DEMO_CLEANUP: "true",
+          DEMO_MODE: "true",
+          DEMO_ALLOWED_DB_HOSTS: targetUrl.hostname,
+          DEMO_ALLOWED_DB_NAMES: `${testDatabase}_otra`,
+          DEMO_TEMPLATE_SLUG: "centro-estetica",
+        },
+        encoding: "utf8",
+        timeout: 30_000,
+      },
+    );
+    assert.notEqual(deniedCleanupByName.status, 0);
+    assert.match(
+      `${deniedCleanupByName.stderr}\n${deniedCleanupByName.stdout}`,
       /base aislada de la demo/,
     );
     assert.equal(await prisma.customer.count(), 20);

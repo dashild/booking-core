@@ -160,7 +160,7 @@ test("catálogos i18n: namespaces base y claves críticas existen", () => {
     "public.legal.pages.terms.sections.changes.cancelAllowed",
     "public.legal.pages.cookies.sections.used.items.theme",
     "public.legal.pages.legalNotice.sections.identification.intro",
-    "public.legal.pages.credits.sections.photos.intro",
+    "public.legal.pages.credits.sections.templateAssets.intro",
     "public.booking.title",
     "public.booking.viewTimes",
     "public.booking.confirm",

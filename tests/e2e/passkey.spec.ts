@@ -197,7 +197,9 @@ test("Passkeys: alta con autenticador virtual CDP, renombrado, login sin contras
     await expect(
       page.getByRole("heading", { name: "Dashboard", exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("Resumen del negocio")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Resumen del negocio", exact: true }),
+    ).toBeVisible();
 
     // 4. La sesión creada con passkey permite gestionar y eliminar la clave.
     await page.goto("/dashboard/seguridad");

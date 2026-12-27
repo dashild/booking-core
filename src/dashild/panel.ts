@@ -1,5 +1,5 @@
 // dashild:generated 0.1.0-alpha.15
-import { definePanel } from "@dashild/core";
+import { definePanel, jsonFieldWidgetPreferences, type CurrentUser } from "@dashild/core";
 
 import { signOut } from "../lib/auth-actions";
 import { getCurrentUser } from "../lib/session";
@@ -12,8 +12,30 @@ import { settingsPage } from "./pages/settings";
 import { calendarPage } from "./pages/calendar";
 import { availabilityPage } from "./pages/availability";
 import { auditPage } from "./pages/audit";
-import { dashboardOverviewWidget, upcomingBookingsWidget } from "./widgets/dashboard-overview";
+import { reportsPage } from "./pages/reports";
+import {
+  dashboardOverviewWidget,
+  upcomingBookingsWidget,
+} from "./widgets/dashboard-overview";
+import {
+  bookingsOccupancyChartWidget,
+  customersWidget,
+  sessionsCapacityWidget,
+  topServicesWidget,
+} from "./widgets/dashboard-metrics-widgets";
 import { quickActionsWidget } from "./widgets/quick-actions";
+import { dashboardText } from "./widgets/dashboard-messages";
+import { panelNotificationBell } from "./widgets/notification-bell";
+
+const dashboardWidgets = [
+  dashboardOverviewWidget,
+  quickActionsWidget,
+  upcomingBookingsWidget,
+  bookingsOccupancyChartWidget,
+  topServicesWidget,
+  sessionsCapacityWidget,
+  customersWidget,
+];
 
 /**
  * Panel configuration.
@@ -21,7 +43,7 @@ import { quickActionsWidget } from "./widgets/quick-actions";
  * Better Auth is wired in lib/auth.ts. The other packages never import it:
  * the panel only needs getCurrentUser and signOut.
  */
-export const panel = definePanel({
+export const panel = definePanel<CurrentUser>({
   title: "Administración",
   path: "/dashboard",
   locale: "es",
@@ -35,6 +57,23 @@ export const panel = definePanel({
     dashboard: { group: "Panel", order: 0 },
     groups: ["Panel", "Operaciones", "Negocio", "Seguridad"],
   },
+  dashboardFilters: [
+    {
+      field: "period",
+      type: "dateRange",
+      label: dashboardText("filters.period"),
+    },
+    {
+      field: "compare",
+      type: "boolean",
+      label: dashboardText("filters.compare"),
+    },
+  ],
+  widgetPreferences: jsonFieldWidgetPreferences({
+    model: "User",
+    field: "dashboardPreferences",
+  }),
+  headerSlot: (context) => panelNotificationBell(context),
   resources: [
     serviceResource,
     customerResource,
@@ -42,8 +81,8 @@ export const panel = definePanel({
     bookingResource,
     notificationResource,
   ],
-  pages: [calendarPage, availabilityPage, settingsPage, auditPage],
-  widgets: [dashboardOverviewWidget, quickActionsWidget, upcomingBookingsWidget],
+  pages: [calendarPage, availabilityPage, settingsPage, auditPage, reportsPage],
+  widgets: dashboardWidgets,
   auth: {
     getCurrentUser,
     signOut,

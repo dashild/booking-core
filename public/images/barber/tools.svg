@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 667" width="1000" height="667">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b0b0c"/><stop offset="0.55" stop-color="#121214"/><stop offset="1" stop-color="#1b1408"/></linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset="1" stop-color="#c27405"/></linearGradient>
+    <linearGradient id="cream" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8f3ea"/><stop offset="1" stop-color="#d7cfc0"/></linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#f59e0b" stop-opacity="0.32"/><stop offset="1" stop-color="#f59e0b" stop-opacity="0"/></radialGradient>
+    
+  </defs>
+  <rect width="1000" height="667" fill="#0b0b0c"/>
+<rect x="34" y="34" width="932" height="599" rx="56" fill="#141416" stroke="#f4efe6" stroke-opacity="0.12" stroke-width="2"/>
+<circle cx="780.0" cy="173.42000000000002" r="193.42999999999998" fill="#f59e0b" opacity="0.10"/>
+<g opacity="0.08" stroke="#f4efe6" stroke-width="2">
+      <path d="M-100 100.05 L1100 366.85"/><path d="M-100 233.45 L1100 500.25"/>
+      <path d="M-100 366.85 L1100 633.65"/>
+    </g>
+
+<g transform="translate(300,180)"><g transform="rotate(-12) scale(1.6)" fill="none" stroke="#f59e0b" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="-70" cy="-55" r="28"/><circle cx="-70" cy="55" r="28"/>
+      <path d="M-42 -30 L100 45"/><path d="M-42 30 L100 -45"/>
+      <circle cx="30" cy="0" r="6" fill="#f59e0b" stroke="none"/>
+    </g></g>
+<g transform="translate(660,180) rotate(12)">
+  <rect x="0" y="0" width="200" height="74" rx="22" fill="url(#cream)" stroke="#f59e0b" stroke-width="4"/>
+  <g stroke="#0b0b0c" stroke-width="4"><path d="M20 18 V56"/><path d="M45 18 V56"/><path d="M70 18 V56"/><path d="M95 18 V56"/><path d="M120 18 V56"/><path d="M145 18 V56"/><path d="M170 18 V56"/></g>
+</g>
+<g transform="translate(250,420)">
+  <rect x="0" y="0" width="190" height="86" rx="24" fill="#141416" stroke="#f59e0b" stroke-width="5"/>
+  <rect x="40" y="-28" width="110" height="30" rx="10" fill="#f4efe6" opacity="0.8"/>
+  <circle cx="55" cy="44" r="7" fill="#f59e0b"/><rect x="80" y="36" width="80" height="14" rx="7" fill="#f59e0b"/>
+</g>
+<g transform="translate(560,400)">
+  <rect x="0" y="0" width="72" height="170" rx="18" fill="#f4efe6" opacity="0.86"/>
+  <rect x="18" y="-36" width="36" height="42" rx="10" fill="#f59e0b"/>
+  <rect x="8" y="82" width="56" height="58" rx="6" fill="#f59e0b" opacity="0.7"/>
+</g>
+
+<text x="70" y="613" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="700" letter-spacing="5" fill="#a8a094">HERRAMIENTAS</text>
+</svg>

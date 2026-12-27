@@ -17,6 +17,7 @@ import {
   runRelationAction,
   runResourceAction,
   saveResource,
+  saveWidgetPreferencesAction,
   toggleTheme,
 } from "../../../dashild/server";
 
@@ -76,6 +77,7 @@ export default async function DashildPage({
         deleteAction={deleteResource}
         runAction={runResourceAction}
         relationAction={runRelationAction}
+        widgetPreferencesAction={saveWidgetPreferencesAction}
         IconProvider={AppIconProvider}
         params={params}
         searchParams={searchParams}

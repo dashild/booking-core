@@ -80,33 +80,67 @@ export function requireDemoAdminCredentials(): DemoAdminCredentials {
   return credentials;
 }
 
+function parseAllowedEnvList(value: string | null | undefined): string[] {
+  return (value ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
 /**
- * Fail-closed guard: demo mode may only run against explicitly allowed hosts
- * (the dedicated demo branch). Never expose the allowed list to clients.
+ * Fail-closed guard: demo mode may only run against explicitly allowed
+ * hosts AND database names (the dedicated demo branch/database). Matching
+ * the hostname alone is not enough because the same PostgreSQL host can
+ * serve both the demo database and a real client database.
+ *
+ * Contract:
+ * - `DEMO_ALLOWED_DB_HOSTS`: comma-separated hostnames (case-insensitive).
+ * - `DEMO_ALLOWED_DB_NAMES`: comma-separated database names (exact,
+ *   case-sensitive, taken from the URL path). Missing/empty or malformed
+ *   configuration fails closed even if the other variable matches.
+ *
+ * Never expose the allowed lists to clients.
  */
 export function assertDemoDatabaseIsolation(
   databaseUrl = process.env.DATABASE_URL,
 ): void {
   if (!isDemoMode()) return;
-  const allowed = (process.env.DEMO_ALLOWED_DB_HOSTS ?? "")
-    .split(",")
-    .map((host) => host.trim().toLowerCase())
-    .filter(Boolean);
-  if (allowed.length === 0) {
+  const allowedHosts = parseAllowedEnvList(
+    process.env.DEMO_ALLOWED_DB_HOSTS,
+  ).map((host) => host.toLowerCase());
+  if (allowedHosts.length === 0) {
     throw new Error(
       "DEMO_MODE=true requiere DEMO_ALLOWED_DB_HOSTS con los hosts de la base demo.",
+    );
+  }
+  const allowedNames = parseAllowedEnvList(process.env.DEMO_ALLOWED_DB_NAMES);
+  if (allowedNames.length === 0) {
+    throw new Error(
+      "DEMO_MODE=true requiere DEMO_ALLOWED_DB_NAMES con los nombres de la base demo.",
     );
   }
   if (!databaseUrl) {
     throw new Error("Falta DATABASE_URL en el entorno de demo.");
   }
-  let hostname = "";
+  let parsed: URL;
   try {
-    hostname = new URL(databaseUrl).hostname.toLowerCase();
+    parsed = new URL(databaseUrl);
   } catch {
     throw new Error("DATABASE_URL no es una URL válida en el entorno de demo.");
   }
-  if (!allowed.includes(hostname)) {
+  const hostname = parsed.hostname.toLowerCase();
+  let databaseName = "";
+  try {
+    databaseName = decodeURIComponent(parsed.pathname.replace(/^\/+/, ""));
+  } catch {
+    databaseName = "";
+  }
+  if (
+    !hostname ||
+    !databaseName ||
+    !allowedHosts.includes(hostname) ||
+    !allowedNames.includes(databaseName)
+  ) {
     throw new Error(
       "La base de datos configurada no es la base aislada de la demo.",
     );

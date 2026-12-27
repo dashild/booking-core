@@ -1,12 +1,17 @@
 # Booking Core — Docker Compose (VPS/pruebas).
 # Usa: docker compose --env-file /etc/booking-core/booking-core.env up -d --build
-# Variables obligatorias: POSTGRES_PASSWORD, BETTER_AUTH_SECRET, BETTER_AUTH_URL.
+# Variables obligatorias: POSTGRES_PASSWORD, BETTER_AUTH_SECRET, BETTER_AUTH_URL,
+# SCHEDULER_SECRET (con SCHEDULER_MODE=external, valor por defecto).
 # No guardes secretos en este archivo ni en el repositorio.
 
 services:
   db:
-    image: postgres:16-bookworm
+    # Imagen fijada por digest multiarch real de docker.io/library/postgres:16-bookworm
+    # (16.16-bookworm, 2026-12-19). No usa tag mutable.
+    image: postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-booking}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD}
@@ -30,6 +35,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       NODE_ENV: production
       PORT: 3000
@@ -49,8 +58,11 @@ services:
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_SECURE: ${SMTP_SECURE:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      # SCHEDULER_MODE=external por defecto: SCHEDULER_SECRET es obligatorio.
+      # Si usas netlify/none, ajusta también este bloque (Compose no permite
+      # interpolación condicional); el scheduler externo falla cerrado sin secreto.
       SCHEDULER_MODE: ${SCHEDULER_MODE:-external}
-      SCHEDULER_SECRET: ${SCHEDULER_SECRET:-}
+      SCHEDULER_SECRET: ${SCHEDULER_SECRET:?Define SCHEDULER_SECRET (obligatorio con SCHEDULER_MODE=external)}
       RETENTION_SCHEDULER_MODE: ${RETENTION_SCHEDULER_MODE:-dry_run}
       TRUST_PROXY: ${TRUST_PROXY:-proxy}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
@@ -64,9 +76,12 @@ services:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
     volumes:
       - backups:/backups
-    read_only: false
+    # Root filesystem de solo lectura; Next.js solo necesita temporales y la
+    # caché de imágenes en tmpfs. El volumen /backups sigue siendo persistente.
+    read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:rw,size=64m,mode=1777
+      - /app/.next/cache:rw,size=256m,mode=1777
     healthcheck:
       test:
         [

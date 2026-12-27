@@ -1,0 +1,15 @@
+Lato Regular — report PDF font (BC-REP-01)
+==========================================
+
+Source: Google Fonts repository, `ofl/lato/Lato-Regular.ttf`
+https://github.com/google/fonts/tree/main/ofl/lato
+License: SIL Open Font License, Version 1.1 (see OFL.txt in this directory)
+Copyright (c) 2010-2014 by tyPoland Lukasz Dziedzic (team@latofonts.com)
+with Reserved Font Name "Lato".
+
+SHA-256 of the original TTF:
+d636e4683231f931eda222d588e944d082bfd3bdba02f928bee461c0f185b251
+
+Runtime usage: `lato-regular-data.ts` contains the official TTF gzip+base64
+embedded in the server bundle to avoid filesystem reads in Next/serverless
+runtime. The original TTF is kept here for provenance and audit.

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 667" width="1000" height="667">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b0b0c"/><stop offset="0.55" stop-color="#121214"/><stop offset="1" stop-color="#1b1408"/></linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset="1" stop-color="#c27405"/></linearGradient>
+    <linearGradient id="cream" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8f3ea"/><stop offset="1" stop-color="#d7cfc0"/></linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#f59e0b" stop-opacity="0.32"/><stop offset="1" stop-color="#f59e0b" stop-opacity="0"/></radialGradient>
+    
+  </defs>
+  <rect width="1000" height="667" fill="#0b0b0c"/>
+<rect x="34" y="34" width="932" height="599" rx="56" fill="#141416" stroke="#f4efe6" stroke-opacity="0.12" stroke-width="2"/>
+<circle cx="780.0" cy="173.42000000000002" r="193.42999999999998" fill="#f59e0b" opacity="0.10"/>
+<g opacity="0.08" stroke="#f4efe6" stroke-width="2">
+      <path d="M-100 100.05 L1100 366.85"/><path d="M-100 233.45 L1100 500.25"/>
+      <path d="M-100 366.85 L1100 633.65"/>
+    </g>
+
+<g transform="translate(430,40)">
+  <path d="M60 420 C20 220 110 40 250 40 C390 40 480 220 440 420 C410 480 90 480 60 420 Z" fill="#1c1c1f" stroke="#f4efe6" stroke-width="5"/>
+  <path d="M120 120 C190 70 310 70 380 120" fill="none" stroke="#f59e0b" stroke-width="8" stroke-linecap="round"/>
+  <g stroke="#f59e0b" stroke-width="5" opacity="0.75">
+    <path d="M100 180 C180 155 320 155 400 180"/><path d="M92 230 C180 205 320 205 408 230"/>
+    <path d="M88 280 C180 255 320 255 412 280"/><path d="M94 330 C180 310 320 310 406 330"/>
+  </g>
+  <path d="M170 420 C170 350 220 310 250 310 C280 310 330 350 330 420" fill="#141416" stroke="#f59e0b" stroke-width="4"/>
+</g>
+<g transform="translate(120,430) rotate(-20)">
+  <rect x="0" y="0" width="210" height="70" rx="26" fill="url(#amber)"/>
+  <rect x="200" y="18" width="70" height="34" rx="10" fill="#f4efe6"/>
+  <rect x="30" y="-18" width="90" height="18" rx="9" fill="#a8a094"/>
+</g>
+<text x="70" y="613" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="700" letter-spacing="5" fill="#a8a094">FADE</text>
+</svg>

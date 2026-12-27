@@ -151,7 +151,7 @@
         "credits": "Créditos"
       },
       "demoLink": "Probar el panel · demo ({code})",
-      "photos": "Fotografías: Unsplash"
+      "photos": "Ilustraciones: BookingCore"
     },
     "hero": {
       "eyebrow": "Barbería urbana",
@@ -497,7 +497,7 @@
             },
             "ip": {
               "heading": "3. Propiedad intelectual e industrial",
-              "body": "Los textos, diseños, logotipos, imágenes, código y demás contenidos están protegidos por derechos de propiedad intelectual o industrial. Queda prohibida su reproducción, distribución o transformación sin autorización, salvo el uso personal y las excepciones legales. Las fotografías de demostración proceden de Unsplash y las tipografías Bebas Neue y Manrope se distribuyen bajo licencia OFL."
+              "body": "Los textos, diseños, logotipos, imágenes, código y demás contenidos están protegidos por derechos de propiedad intelectual o industrial. Queda prohibida su reproducción, distribución o transformación sin autorización, salvo el uso personal y las excepciones legales. Las ilustraciones y recursos visuales de demostración son propios de BookingCore; las tipografías Bebas Neue, Manrope y las fuentes del panel se distribuyen bajo licencia OFL."
             },
             "liability": {
               "heading": "4. Exclusión de responsabilidad",
@@ -511,7 +511,7 @@
         },
         "credits": {
           "metaTitle": "Créditos y licencias",
-          "description": "Fuentes, fotografías y licencias utilizadas en la plantilla.",
+          "description": "Fuentes, ilustraciones y licencias utilizadas en las plantillas.",
           "title": "Créditos y licencias",
           "updated": "22 de diciembre de 2026",
           "sections": {
@@ -523,21 +523,6 @@
               },
               "panel": "<strong>Fuentes del panel</strong> — Inter, Roboto, Open Sans, Lato, Montserrat, Poppins, Raleway, Nunito, Oswald y Playfair Display, de Google Fonts, distribuidas bajo <license>SIL Open Font License 1.1</license>.",
               "local": "Las fuentes se incluyen como archivos locales <code>WOFF2</code> en <code>public/fonts/</code> para no depender de peticiones a terceros."
-            },
-            "photos": {
-              "heading": "Fotografías",
-              "intro": "Las imágenes de demostración son fotografías de stock de <unsplash>Unsplash</unsplash> y se usan como recurso visual de ejemplo. La licencia de Unsplash permite el uso comercial gratuito, sin atribución obligatoria. No representan al personal ni a clientes reales del negocio: sustitúyelas por fotos propias antes de publicar la web de un cliente.",
-              "outro": "La imagen social <code>public/images/barber/og.jpg</code> está compuesta a partir de <code>hero-1600.webp</code> y el logotipo de la plantilla.",
-              "items": {
-                "hero": "hero-1600.webp / hero-800.webp (portada)",
-                "barber": "barber-1000.webp (equipo y galería)",
-                "beard": "beard-1000.webp (filosofía)",
-                "cut": "cut-1000.webp (galería)",
-                "fade": "fade-1000.webp (galería)",
-                "shave": "shave-1000.webp (filosofía)",
-                "chair": "chair-1000.webp (galería)",
-                "tools": "tools-1000.webp (galería)"
-              }
             },
             "software": {
               "heading": "Software",
@@ -1210,17 +1195,35 @@
       "week": "Semana",
       "month": "Mes",
       "agenda": "Próximas",
-      "list": "Lista"
+      "resource": "Recursos",
+      "list": "Lista",
+      "aria": "Vista del calendario"
     },
     "legend": {
       "title": "Leyenda",
+      "aria": "Estados y tipos del calendario",
+      "statusesTitle": "Estados de las reservas",
+      "typesTitle": "Tipos de evento",
       "pending": "Pendiente",
       "confirmed": "Confirmada",
       "inProgress": "En curso",
       "completed": "Completada",
       "cancelled": "Cancelada",
       "noShow": "No presentado",
-      "blocked": "Bloqueado"
+      "interrupted": "Interrumpida",
+      "expired": "Caducada",
+      "blocked": "Bloqueado",
+      "types": {
+        "booking": "Reserva",
+        "group_session": "Sesión grupal",
+        "absence": "Ausencia",
+        "block": "Bloqueo",
+        "closure": "Cierre o festivo",
+        "resource_block": "Bloqueo de recurso",
+        "schedule_exception": "Excepción de horario",
+        "conflict": "Conflicto",
+        "margin": "Margen"
+      }
     },
     "today": "Hoy",
     "createEvent": "Crear cita",
@@ -1236,7 +1239,94 @@
     "loadError": "No se pudieron cargar las reservas del calendario.",
     "filterBy": "Filtrar por {label}",
     "filterAria": "Filtrar por {label}",
-    "all": "Todos"
+    "all": "Todos",
+    "createdNotice": "Reserva creada: {reference}.",
+    "noStaffProfile": "Tu usuario no tiene un perfil de {staff} vinculado.",
+    "createToggle": "+ Crear {booking}",
+    "mutationUnavailable": "La acción «{action}» todavía no está disponible en el servidor.",
+    "mutationError": "No se pudo completar el cambio. Se han recargado los datos del servidor.",
+    "filters": {
+      "legend": "Filtros del calendario",
+      "resource": "Recurso",
+      "service": "Servicio",
+      "category": "Categoría",
+      "status": "Estado",
+      "type": "Tipo",
+      "sessions": "Sesiones",
+      "timeline": "Timeline",
+      "timelineStaff": "Profesionales",
+      "timelineResources": "Recursos",
+      "filterLabel": "Filtrar {label}",
+      "allResources": "Todos los recursos",
+      "allServices": "Todos los servicios",
+      "allCategories": "Todas las categorías",
+      "allStatuses": "Todos los estados",
+      "allTypes": "Todos los tipos",
+      "sessionsAll": "Todas las sesiones",
+      "sessionsHide": "Ocultar sesiones grupales",
+      "clear": "Limpiar filtros"
+    },
+    "list": {
+      "title": "Lista de eventos",
+      "description": "Alternativa accesible a arrastrar y soltar para el rango visible.",
+      "empty": "No hay eventos en el rango seleccionado.",
+      "openBooking": "Abrir reserva {reference}",
+      "manage": "Gestionar",
+      "manageAria": "Gestionar {title}",
+      "viewDetail": "Ver detalle",
+      "nonBookingDetail": "Detalle del evento: {title}",
+      "capacity": "Aforo: {booked}/{capacity}",
+      "capacityOnly": "Aforo: {capacity}",
+      "conflict": "Conflicto de disponibilidad",
+      "staff": "Profesional",
+      "resource": "Recurso",
+      "noStaff": "Sin profesional",
+      "noResource": "Sin recurso",
+      "unassigned": "Sin asignar"
+    },
+    "edit": {
+      "title": "Editar cita",
+      "description": "Cambia la fecha, la hora, la duración, el profesional o el recurso. El servidor valida la disponibilidad.",
+      "date": "Fecha",
+      "time": "Hora",
+      "duration": "Duración (min)",
+      "staff": "Profesional",
+      "resource": "Recurso",
+      "keepStaff": "Mantener profesional",
+      "keepResource": "Mantener recurso",
+      "save": "Guardar cambios",
+      "saving": "Guardando…",
+      "cancel": "Cancelar",
+      "close": "Cerrar",
+      "invalid": "Revisa la fecha, la hora y la duración.",
+      "saveSuccess": "Cita actualizada."
+    },
+    "drag": {
+      "savingMove": "Reprogramando la cita…",
+      "savingResize": "Actualizando la duración…",
+      "savingStaff": "Cambiando el profesional…",
+      "savingResource": "Cambiando el recurso…"
+    },
+    "regionAria": "Calendario interactivo",
+    "actions": {
+      "move": "Mover cita",
+      "resize": "Cambiar duración",
+      "staff": "Cambiar profesional",
+      "resource": "Cambiar recurso"
+    },
+    "errors": {
+      "invalid": "Revisa los datos del calendario.",
+      "unavailable": "La acción no está disponible para esta reserva.",
+      "conflict": "La franja se solapa con otra ocupación.",
+      "forbidden": "No tienes permiso para modificar el calendario.",
+      "unauthenticated": "Tu sesión ha caducado. Vuelve a iniciar sesión.",
+      "stepUpRequired": "Confirma tu identidad para continuar.",
+      "mfaRequired": "Debes activar la verificación en dos pasos para continuar.",
+      "securityCheckFailed": "No se pudo verificar tu sesión. Vuelve a iniciar sesión o confirma tu identidad para continuar.",
+      "rateLimited": "La demo pública limita los cambios por IP. Inténtalo de nuevo en unos minutos.",
+      "demoIsolation": "La base de datos demo no está autorizada.",
+      "internal": "No se pudo completar la acción del calendario."
+    }
   },
   "notifications": {
     "title": "Notificaciones",
@@ -1893,6 +1983,135 @@
       "empty": "No hay registros para exportar."
     }
   },
+  "dashboard": {
+    "a11y": {
+      "skipToContent": "Saltar al contenido",
+      "table": "Tabla"
+    },
+    "filters": {
+      "period": "Período",
+      "from": "Desde",
+      "to": "Hasta",
+      "compare": "Comparar con el periodo anterior"
+    },
+    "header": {
+      "notifications": "Notificaciones",
+      "notificationsUnread": "Notificaciones: {count} sin leer"
+    },
+    "comparison": {
+      "delta": "vs periodo anterior: {delta}",
+      "noPrevious": "Sin periodo anterior comparable"
+    },
+    "widgets": {
+      "quick": {
+        "title": "Acciones rápidas",
+        "description": "Atajos para las tareas más frecuentes del negocio.",
+        "aria": "Acciones rápidas",
+        "actions": {
+          "newBooking": "Nueva reserva",
+          "newCustomer": "Nuevo cliente",
+          "newService": "Nuevo servicio",
+          "newStaff": "Nuevo profesional",
+          "calendar": "Ver calendario",
+          "availability": "Disponibilidad",
+          "settings": "Configuración"
+        }
+      },
+      "overview": {
+        "title": "Resumen del negocio",
+        "description": "Reservas, servicios, ocupación e importes del periodo seleccionado.",
+        "bookings": "Reservas del periodo",
+        "bookingsDescription": "{confirmed} confirmadas · {pending} pendientes",
+        "services": "Servicios realizados",
+        "servicesDescription": "Items completados en el periodo",
+        "occupancy": "Ocupación prevista",
+        "occupancyDescription": "{booked} h de {available} h disponibles",
+        "occupancyNoAvailability": "Sin horas disponibles en el periodo",
+        "cancelled": "Canceladas",
+        "cancelledDescription": "Tasa: {rate}",
+        "noShow": "No presentadas",
+        "noShowDescription": "Tasa: {rate}",
+        "forecast": "Importe previsto",
+        "forecastDescription": "Valor comprometido, no cobrado",
+        "realized": "Importe realizado",
+        "realizedDescription": "Valor de servicios completados, no cobrado",
+        "collected": "Cobros registrados",
+        "collectedValue": "—",
+        "collectedDescription": "Sin información de pagos disponible"
+      },
+      "upcoming": {
+        "title": "Próximas citas",
+        "description": "Orden cronológico de las reservas pendientes o confirmadas.",
+        "empty": "No hay próximas reservas.",
+        "reference": "Referencia",
+        "customer": "Cliente",
+        "service": "Servicio",
+        "staff": "Personal",
+        "startsAt": "Inicio",
+        "status": "Estado",
+        "statuses": {
+          "pending": "Pendiente",
+          "confirmed": "Confirmada",
+          "in_progress": "En curso",
+          "completed": "Completada",
+          "cancelled": "Cancelada",
+          "no_show": "No presentada",
+          "interrupted": "Interrumpida",
+          "expired": "Caducada"
+        }
+      },
+      "chart": {
+        "title": "Reservas y ocupación por día",
+        "description": "Reservas y porcentaje de ocupación prevista por día del periodo.",
+        "day": "Día",
+        "summary": "Total de reservas: {bookings}. Ocupación media: {occupancy}.",
+        "empty": "No hay datos para el periodo.",
+        "bookings": "Reservas",
+        "occupancy": "Ocupación (%)",
+        "previousBookings": "Reservas (periodo anterior)",
+        "previousOccupancy": "Ocupación (% periodo anterior)"
+      },
+      "top": {
+        "title": "Top servicios, variantes y packs",
+        "description": "Ranking del periodo por unidades reservadas y completadas.",
+        "empty": "No hay actividad en el periodo.",
+        "kind": "Tipo",
+        "name": "Nombre",
+        "booked": "Unidades",
+        "completed": "Completadas",
+        "service": "Servicio",
+        "variant": "Variante",
+        "pack": "Pack"
+      },
+      "sessions": {
+        "title": "Sesiones y capacidad",
+        "description": "Plazas de sesiones grupales y capacidad comprometida de recursos.",
+        "sessions": "Sesiones del periodo",
+        "seats": "Plazas ocupadas / ofertadas",
+        "seatsDescription": "{occupied} de {capacity} plazas ocupadas",
+        "fillRate": "Ocupación de plazas",
+        "fillRateDescription": "Ponderada: {weighted}",
+        "belowMinimum": "Sesiones bajo mínimo",
+        "belowMinimumDescription": "{count} sesiones requieren revisión",
+        "sharedPeak": "Pico de recursos compartidos",
+        "sharedPeakDescription": "{peak} de {capacity} simultáneos",
+        "exclusivePeak": "Recursos exclusivos comprometidos",
+        "exclusivePeakDescription": "{count} recursos con reservas",
+        "resourceConflicts": "Conflictos de capacidad",
+        "resourceConflictsDescription": "{count} recursos exceden su capacidad"
+      },
+      "customers": {
+        "title": "Clientes nuevos y recurrentes",
+        "description": "Clientes canónicos del periodo, excluyendo fichas fusionadas.",
+        "newCustomers": "Clientes nuevos",
+        "newDescription": "Primera reserva válida en el periodo",
+        "recurring": "Clientes recurrentes",
+        "recurringDescription": "Con reserva válida anterior al periodo",
+        "total": "Clientes únicos del periodo",
+        "totalDescription": "Excluidas {excluded} fichas fusionadas"
+      }
+    }
+  },
   "errors": {
     "generic": "Ha ocurrido un error inesperado.",
     "network": "No se pudo conectar. Inténtalo de nuevo.",
@@ -2164,7 +2383,74 @@
       "account.claimCodeSent": "Te hemos enviado un código de 6 dígitos al correo de la ficha. Introdúcelo para verificar la titularidad.",
       "account.claimUnderReview": "Solicitud registrada. El negocio revisará la reclamación antes de vincular el historial.",
       "account.claimCodeVerifiedUnderReview": "Código verificado. El negocio revisará la reclamación antes de vincular el historial.",
-      "account.mergeConfirmationRegistered": "Confirmación registrada. El negocio podrá completar la fusión cuando el otro titular también confirme."
+      "account.mergeConfirmationRegistered": "Confirmación registrada. El negocio podrá completar la fusión cuando el otro titular también confirme.",
+      "calendar.ElRecursoNoTieneHorarioEfectivo": "El recurso no tiene horario efectivo para ese intervalo.",
+      "calendar.SoloSePuedenModificarReservasPendientes": "Solo se pueden modificar reservas pendientes o confirmadas.",
+      "calendar.ItemDeReservaNoEncontrado": "Item de reserva no encontrado.",
+      "calendar.IndicaElItemDeLaReserva": "Indica el item de la reserva a modificar.",
+      "calendar.SoloSePuedenMoverReservasPendientes": "Solo se pueden mover reservas pendientes o confirmadas.",
+      "calendar.LaReservaNecesitaUnProfesionalPara": "La reserva necesita un profesional para poder moverla.",
+      "calendar.ElProfesionalSeleccionadoNoEstaDisponible": "El profesional seleccionado no está disponible.",
+      "calendar.ElProfesionalSeleccionadoNoPuedeRealizar": "El profesional seleccionado no puede realizar este servicio.",
+      "calendar.LaDuracionDebeEstarEntre1": "La duración debe estar entre 1 y 1440 minutos.",
+      "calendar.SoloSePuedeCambiarLaDuracion": "Solo se puede cambiar la duración de reservas con un único item activo.",
+      "calendar.LosPacksTienenDuracionFijaCambia": "Los packs tienen duración fija; cambia el servicio o la variante.",
+      "calendar.LaNuevaDuracionSeSolapaCon": "La nueva duración se solapa con otra ocupación.",
+      "calendar.ElRecursoSeleccionadoNoEsValido": "El recurso seleccionado no es válido para este servicio.",
+      "calendar.ElItemNoTieneUnaAsignacion": "El item no tiene una asignación de recurso activa que reemplazar.",
+      "calendar.ElRecursoEstaBloqueadoEnEse": "El recurso está bloqueado en ese horario.",
+      "calendar.ElRecursoExclusivoEstaOcupadoEn": "El recurso exclusivo está ocupado en ese horario.",
+      "calendar.ElRecursoExclusivoEstaOcupadoPor": "El recurso exclusivo está ocupado por un uso compartido.",
+      "calendar.ElRecursoCompartidoEstaOcupadoPor": "El recurso compartido está ocupado por un uso exclusivo.",
+      "calendar.LaCapacidadCompartidaDelRecursoEsta": "La capacidad compartida del recurso está llena.",
+      "calendar.ElRecursoAcabaDeOcuparseVuelve": "El recurso acaba de ocuparse. Vuelve a intentarlo.",
+      "calendar.ReservaNoEncontrada": "Reserva no encontrada.",
+      "calendar.ElProfesionalSeleccionadoNoEsValido": "El profesional seleccionado no es válido.",
+      "calendar.ElEstadoSeleccionadoNoEsValido": "El estado seleccionado no es válido.",
+      "calendar.ElTipoDeEventoSeleccionadoNo": "El tipo de evento seleccionado no es válido.",
+      "calendar.ElRecursoSeleccionadoNoEsValido2": "El recurso seleccionado no es válido.",
+      "calendar.ElServicioSeleccionadoNoEsValido": "El servicio seleccionado no es válido.",
+      "calendar.LaCategoriaSeleccionadaNoEsValida": "La categoría seleccionada no es válida.",
+      "calendar.LaVistaDeTimelineNoEs": "La vista de timeline no es válida.",
+      "calendar.NoAutenticado": "No autenticado.",
+      "calendar.SinPermisoParaVerElCalendario": "Sin permiso para ver el calendario.",
+      "calendar.ParametrosDelCalendarioNoValidos": "Parámetros del calendario no válidos.",
+      "calendar.NoSePudieronCargarLosEventos": "No se pudieron cargar los eventos del calendario.",
+      "calendar.FechaDelCalendarioNoValida": "Fecha del calendario no válida.",
+      "calendar.NoSePudieronCargarLasReservas": "No se pudieron cargar las reservas del calendario.",
+      "calendar.BaseDemoNoAutorizada": "Base demo no autorizada.",
+      "calendar.LaDemoPublicaLimitaLosCambios": "La demo pública limita los cambios por IP. Inténtalo de nuevo en unos minutos.",
+      "calendar.NoSePudoCompletarLaAccion": "No se pudo completar la acción del calendario.",
+      "calendar.DatosDeMovimientoNoValidos": "Datos de movimiento no válidos.",
+      "calendar.IndicaElNuevoInicioIsoO": "Indica el nuevo inicio ISO o fecha y hora.",
+      "calendar.IndicaElInicioIsoOFecha": "Indica el inicio ISO o fecha y hora, pero no ambos.",
+      "calendar.DatosDeProfesionalNoValidos": "Datos de profesional no válidos.",
+      "calendar.DuracionDeReservaNoValida": "Duración de reserva no válida.",
+      "calendar.RecursoNoValido": "Recurso no válido.",
+      "calendar.RevisaLosDatosDeLaReserva": "Revisa los datos de la reserva.",
+      "calendar.LaHoraNoEsValida": "La hora no es válida.",
+      "calendar.SinPermisoParaCrearReservas": "Sin permiso para crear reservas.",
+      "calendar.SinPermisoParaCrearClientes": "Sin permiso para crear clientes.",
+      "calendar.RevisaLosDatosDelCliente": "Revisa los datos del cliente.",
+      "calendar.IndicaElNombre": "Indica el nombre.",
+      "calendar.IndicaLosApellidos": "Indica los apellidos.",
+      "calendar.IndicaUnTelefonoValido": "Indica un teléfono válido.",
+      "calendar.IntroduceUnTelefonoValidoConPrefijo": "Introduce un teléfono válido, con prefijo si procede.",
+      "calendar.NoSePudoCrearElCliente": "No se pudo crear el cliente. Inténtalo de nuevo.",
+      "calendar.LaReservaYaEstabaEnEse": "La reserva ya estaba en ese horario.",
+      "calendar.ReservaReprogramada": "Reserva reprogramada.",
+      "calendar.LaReservaYaTieneEseProfesional": "La reserva ya tiene ese profesional.",
+      "calendar.ProfesionalDeLaReservaActualizado": "Profesional de la reserva actualizado.",
+      "calendar.LaReservaYaTeniaEsaDuracion": "La reserva ya tenía esa duración.",
+      "calendar.DuracionDeLaReservaActualizada": "Duración de la reserva actualizada.",
+      "calendar.LaReservaYaUsaEseRecurso": "La reserva ya usa ese recurso.",
+      "calendar.RecursoDeLaReservaActualizado": "Recurso de la reserva actualizado.",
+      "calendar.SinPermisoParaModificarElCalendario": "Sin permiso para modificar el calendario.",
+      "calendar.NoTienesPermisoParaModificarReservas": "No tienes permiso para modificar reservas de otro profesional.",
+      "calendar.SinPermisoParaVerLaAgenda": "Sin permiso para ver la agenda de otro profesional.",
+      "calendar.ElClienteNoPuedeRealizarNuevas": "El cliente no puede realizar nuevas reservas online. Contacta con el negocio.",
+      "calendar.ElProfesionalNoPuedeRealizarEste": "El profesional no puede realizar este servicio.",
+      "calendar.customerCannotBookOnlineProfile": "No se pueden realizar nuevas reservas online con este perfil. Contacta con el negocio."
     }
   },
   "auth": {
@@ -2337,7 +2623,7 @@
         "siteName": "Norte Barbería"
       },
       "footer": {
-        "photos": "Fotografías: Unsplash"
+        "photos": "Ilustraciones: BookingCore"
       },
       "hero": {
         "eyebrow": "Barbería urbana",
@@ -2521,6 +2807,87 @@
         "friday": "Viernes",
         "saturday": "Sábado"
       }
+    }
+  },
+  "reports": {
+    "title": "Informes",
+    "tableRegion": "Tabla: {title}",
+    "description": "Informes agregados del negocio, profesionales, recursos, sesiones y rankings. Sin datos personales de clientes.",
+    "forbidden": "No tienes permiso para ver informes.",
+    "empty": "No hay datos para los filtros seleccionados en este periodo.",
+    "emptyTable": "Sin datos para mostrar.",
+    "definitions": {
+      "overview": {
+        "title": "Resumen",
+        "description": "Indicadores del negocio, servicios, clientes, ocupación, sesiones y rankings."
+      },
+      "staff": {
+        "title": "Productividad por profesional",
+        "description": "Ocupación, servicios realizados, cancelaciones y no-show por profesional."
+      },
+      "resources": {
+        "title": "Recursos y capacidad",
+        "description": "Uso, pico simultáneo y capacidad comprometida de recursos compartidos y exclusivos."
+      },
+      "sessions": {
+        "title": "Sesiones grupales",
+        "description": "Sesiones, plazas ocupadas y disponibles, asistencia y mínimos."
+      },
+      "catalog": {
+        "title": "Top servicios, variantes y packs",
+        "description": "Ranking del periodo por unidades reservadas y completadas."
+      },
+      "financial": {
+        "title": "Importes y cobros",
+        "description": "Importe previsto, realizado y cobros registrados (— en 1.0)."
+      }
+    },
+    "filters": {
+      "legend": "Filtros del informe",
+      "report": "Informe",
+      "from": "Desde",
+      "to": "Hasta",
+      "staff": "Profesional",
+      "allStaff": "Todos los profesionales",
+      "service": "Servicio",
+      "allServices": "Todos los servicios",
+      "resource": "Recurso",
+      "allResources": "Todos los recursos",
+      "category": "Categoría",
+      "allCategories": "Todas las categorías",
+      "status": "Estado",
+      "allStatuses": "Todos los estados",
+      "compare": "Comparar con el periodo anterior",
+      "apply": "Aplicar filtros",
+      "reset": "Limpiar filtros"
+    },
+    "statuses": {
+      "pending": "Pendiente",
+      "confirmed": "Confirmada",
+      "in_progress": "En curso",
+      "completed": "Completada",
+      "cancelled": "Cancelada",
+      "no_show": "No presentada",
+      "interrupted": "Interrumpida",
+      "expired": "Caducada"
+    },
+    "scope": {
+      "staffOnly": "Tu ámbito de informe está limitado a tus propios datos."
+    },
+    "compare": {
+      "note": "Comparado con el periodo anterior: {period}."
+    },
+    "export": {
+      "csv": "Exportar CSV",
+      "pdf": "Exportar PDF",
+      "aria": "Exportar {format} del informe {report}"
+    },
+    "financial": {
+      "note": "Importes previsto y realizado separados; cobros registrados: — (sin módulo de pagos en 1.0)."
+    },
+    "errors": {
+      "invalidFilters": "Los filtros no son válidos. Revisa fechas, estado e identificadores.",
+      "generic": "No se pudo cargar el informe."
     }
   }
 }

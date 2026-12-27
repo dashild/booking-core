@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 
@@ -8,12 +8,15 @@ import {
   createAdminBooking,
   createCustomerQuick,
 } from "../../dashild/actions/calendar";
+import { translateDomainMessage } from "../../i18n/translate-domain-error";
 
 const inputClass =
-  "min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
+  "min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
 const labelClass = "flex flex-col gap-1.5 text-sm font-medium";
 const buttonClass =
-  "inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60";
+  "inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60";
+const secondaryButtonClass =
+  "inline-flex min-h-11 items-center justify-center rounded-md border border-input px-4 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60";
 
 export interface BookingCustomerOption {
   id: string;
@@ -48,6 +51,7 @@ export function BookingCreateForm({
   services,
   staff,
   defaultDate,
+  defaultTime = "",
   selectedStaffId,
   labels,
 }: {
@@ -55,6 +59,7 @@ export function BookingCreateForm({
   services: BookingServiceOption[];
   staff: BookingStaffOption[];
   defaultDate: string;
+  defaultTime?: string;
   selectedStaffId: string;
   labels: {
     customer: string;
@@ -65,6 +70,7 @@ export function BookingCreateForm({
   };
 }) {
   const t = useTranslations("panel.bookingCreate");
+  const locale = useLocale();
   const [customers, setCustomers] = useState(() => sortCustomers(initialCustomers));
   const [customerId, setCustomerId] = useState("");
   const [createdNotice, setCreatedNotice] = useState<string | null>(null);
@@ -72,6 +78,8 @@ export function BookingCreateForm({
   const [modalError, setModalError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const modalFormRef = useRef<HTMLFormElement>(null);
+  const firstFieldRef = useRef<HTMLInputElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   if (services.length === 0 || staff.length === 0) {
     return (
@@ -85,13 +93,28 @@ export function BookingCreateForm({
   }
 
   function openModal() {
+    previousFocusRef.current =
+      typeof document !== "undefined" &&
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     setModalError(null);
     modalFormRef.current?.reset();
     dialogRef.current?.showModal();
+    window.requestAnimationFrame(() => firstFieldRef.current?.focus());
   }
 
   function closeModal() {
     dialogRef.current?.close();
+  }
+
+  function handleModalClose() {
+    setModalError(null);
+    const target = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (target && target.isConnected) {
+      window.requestAnimationFrame(() => target.focus());
+    }
   }
 
   async function createCustomer(event: React.FormEvent<HTMLFormElement>) {
@@ -108,7 +131,16 @@ export function BookingCreateForm({
         internalNotes: String(formData.get("internalNotes") ?? ""),
       });
       if (!result.ok) {
-        setModalError(result.message);
+        const message = result.message.trim();
+        const looksEnglishZod =
+          /^(Invalid|Expected|Too small|Too big|Unrecognized|Required|String must|Number must|Failed to fetch|NetworkError|Load failed|AbortError)/i.test(
+            message,
+          );
+        setModalError(
+          looksEnglishZod
+            ? t("createError")
+            : translateDomainMessage(locale, message),
+        );
         return;
       }
       setCustomers((current) =>
@@ -159,7 +191,7 @@ export function BookingCreateForm({
               onClick={openModal}
               aria-label={t("createCustomerAria", { customer: labels.customer.toLowerCase() })}
               title={t("createCustomerAria", { customer: labels.customer.toLowerCase() })}
-              className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-input bg-background text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-input bg-background text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Plus className="size-5" aria-hidden="true" />
             </button>
@@ -213,6 +245,7 @@ export function BookingCreateForm({
         <label className={labelClass}>
           <span>{t("date")}</span>
           <input
+            key={`date-${defaultDate}`}
             type="date"
             name="date"
             defaultValue={defaultDate}
@@ -223,7 +256,14 @@ export function BookingCreateForm({
 
         <label className={labelClass}>
           <span>{t("time")}</span>
-          <input type="time" name="time" required className={inputClass} />
+          <input
+            key={`time-${defaultTime}`}
+            type="time"
+            name="time"
+            defaultValue={defaultTime}
+            required
+            className={inputClass}
+          />
         </label>
 
         <label className={`${labelClass} sm:col-span-2`}>
@@ -256,17 +296,21 @@ export function BookingCreateForm({
       <dialog
         ref={dialogRef}
         aria-labelledby="quick-customer-title"
-        onClose={() => {
-          setModalError(null);
+        aria-describedby="quick-customer-description"
+        onClose={handleModalClose}
+        onCancel={(event) => {
+          if (modalPending) event.preventDefault();
         }}
         onClick={(event) => {
-          if (event.target === event.currentTarget) closeModal();
+          if (event.target === event.currentTarget && !modalPending) closeModal();
         }}
         className="m-auto w-[min(92vw,30rem)] rounded-xl border bg-background p-0 text-foreground shadow-2xl backdrop:bg-black/60"
       >
         <form
           ref={modalFormRef}
           onSubmit={createCustomer}
+          aria-describedby={modalError ? "quick-customer-error" : undefined}
+          aria-busy={modalPending}
           className="flex flex-col gap-4 p-5"
         >
           <div className="flex items-start justify-between gap-3">
@@ -274,15 +318,16 @@ export function BookingCreateForm({
               <h2 id="quick-customer-title" className="text-lg font-semibold">
                 {t("modalTitle", { customer: labels.customer.toLowerCase() })}
               </h2>
-              <p className="text-sm text-muted-foreground">
+              <p id="quick-customer-description" className="text-sm text-muted-foreground">
                 {t("modalDescription")}
               </p>
             </div>
             <button
               type="button"
               onClick={closeModal}
+              disabled={modalPending}
               aria-label={t("close")}
-              className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-input text-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-input text-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
             >
               <X className="size-4" aria-hidden="true" />
             </button>
@@ -292,6 +337,7 @@ export function BookingCreateForm({
             <label className="flex flex-col gap-1.5 text-sm font-medium">
               <span>{t("firstName")}</span>
               <input
+                ref={firstFieldRef}
                 name="firstName"
                 type="text"
                 autoComplete="off"
@@ -347,8 +393,9 @@ export function BookingCreateForm({
 
           {modalError ? (
             <p
+              id="quick-customer-error"
               role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-foreground"
             >
               {modalError}
             </p>
@@ -359,7 +406,7 @@ export function BookingCreateForm({
               type="button"
               onClick={closeModal}
               disabled={modalPending}
-              className="inline-flex min-h-11 items-center justify-center rounded-md border border-input px-4 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+              className={secondaryButtonClass}
             >
               {t("cancel")}
             </button>

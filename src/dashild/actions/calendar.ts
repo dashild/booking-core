@@ -1,21 +1,38 @@
 "use server";
 
+import { Temporal } from "@js-temporal/polyfill";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { AUDIT_EVENT_TYPES, auditActorFromUser, writeAuditEvent } from "../../domain/audit";
+import { StepUpRequiredError } from "../../domain/auth-security";
+import {
+  changeCalendarBookingResource as changeCalendarBookingResourceUseCase,
+  changeCalendarBookingStaff as changeCalendarBookingStaffUseCase,
+  rescheduleCalendarBooking as rescheduleCalendarBookingUseCase,
+  resizeBookingItem as resizeBookingItemUseCase,
+} from "../../domain/calendar-admin";
+import {
+  canViewCalendar,
+  getCalendarBookingEvents,
+  getCalendarEvents,
+  getCalendarPayload,
+} from "../../domain/calendar-data";
+import type {
+  CalendarEventDto,
+  CalendarFilters,
+  CalendarMutationResult,
+  CalendarPayload,
+  CalendarView,
+} from "../../domain/calendar-events";
 import { BookingError, createBooking } from "../../domain/bookings";
 import { localTimeToInstant } from "../../domain/availability";
 import { syncPrimaryContacts } from "../../domain/customer-contacts";
-import {
-  canViewCalendar,
-  getCalendarEvents,
-} from "../../domain/calendar-data";
-import type { CalendarEventDto } from "../../domain/calendar-events";
 import { normalizeOptionalEmail, normalizePhone } from "../../domain/phone";
-import { currentUserCan } from "../../domain/rbac";
+import { PermissionDeniedError, currentUserCan } from "../../domain/rbac";
 import { parseTimeInput } from "../../domain/settings";
+import { assertPanelActionSecurity } from "../../lib/auth-security";
 import { assertDemoDatabaseIsolation, isDemoMode } from "../../lib/demo";
 import { kickNotificationOutbox } from "../../lib/outbox-kick";
 import { prisma } from "../../lib/prisma";
@@ -36,18 +53,119 @@ const adminBookingSchema = z.object({
   internalNotes: z.string().trim().max(2000),
 });
 
+const calendarFiltersSchema = z.object({
+  staffId: z.string().trim().min(1).max(64).optional(),
+  resourceId: z.string().trim().min(1).max(64).optional(),
+  serviceId: z.string().trim().min(1).max(64).optional(),
+  categoryId: z.string().trim().min(1).max(64).optional(),
+  status: z
+    .enum([
+      "pending",
+      "confirmed",
+      "in_progress",
+      "completed",
+      "cancelled",
+      "no_show",
+      "interrupted",
+      "expired",
+    ])
+    .optional(),
+  type: z
+    .enum([
+      "all",
+      "booking",
+      "group_session",
+      "absence",
+      "block",
+      "closure",
+      "resource_block",
+      "schedule_exception",
+      "conflict",
+    ])
+    .optional(),
+  includeSessions: z.boolean().optional(),
+  timeline: z.enum(["staff", "resources"]).optional(),
+});
+
 const calendarLoadSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  view: z.enum(["day", "week", "month", "agenda", "resource"]).optional(),
   staffId: z.string().min(1).max(64).optional(),
+  filters: calendarFiltersSchema.optional(),
 });
 
 export type LoadCalendarBookingsResult =
   | { ok: true; events: CalendarEventDto[] }
   | { ok: false; message: string };
 
+export type LoadCalendarEventsInput = {
+  date: string;
+  view?: CalendarView;
+  staffId?: string;
+  filters?: CalendarFilters;
+};
+
+export type LoadCalendarEventsResult =
+  | ({ ok: true } & CalendarPayload)
+  | { ok: false; message: string };
+
+function calendarErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof PermissionDeniedError) return error.message;
+  if (error instanceof BookingError) return error.message;
+  console.error(fallback, {
+    error: error instanceof Error ? error.message : String(error),
+  });
+  return fallback;
+}
+
+async function timezoneOf(): Promise<string> {
+  const settings = await prisma.businessSettings.findUnique({
+    where: { id: 1 },
+    select: { timezone: true },
+  });
+  return settings?.timezone ?? "Europe/Madrid";
+}
+
+export async function loadCalendarEvents(
+  input: LoadCalendarEventsInput,
+): Promise<LoadCalendarEventsResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, message: "No autenticado." };
+  if (!canViewCalendar(user)) {
+    return { ok: false, message: "Sin permiso para ver el calendario." };
+  }
+  const parsed = calendarLoadSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Parámetros del calendario no válidos.",
+    };
+  }
+  const timezone = await timezoneOf();
+  try {
+    const payload = await getCalendarPayload(user, {
+      date: parsed.data.date,
+      timezone,
+      view: parsed.data.view,
+      filters: {
+        ...(parsed.data.filters ?? {}),
+        ...(parsed.data.staffId ? { staffId: parsed.data.staffId } : {}),
+      },
+    });
+    return { ok: true, ...payload };
+  } catch (error) {
+    return {
+      ok: false,
+      message: calendarErrorMessage(error, "No se pudieron cargar los eventos del calendario."),
+    };
+  }
+}
+
 export async function loadCalendarBookings(input: {
   date: string;
   staffId?: string;
+  view?: CalendarView;
+  filters?: CalendarFilters;
 }): Promise<LoadCalendarBookingsResult> {
   const user = await getCurrentUser();
   if (!user) return { ok: false, message: "No autenticado." };
@@ -67,11 +185,351 @@ export async function loadCalendarBookings(input: {
     const events = await getCalendarEvents(user, {
       date: parsed.data.date,
       timezone,
+      view: parsed.data.view,
       staffId: parsed.data.staffId,
+      filters: {
+        ...(parsed.data.filters ?? {}),
+      },
     });
     return { ok: true, events };
+  } catch (error) {
+    return {
+      ok: false,
+      message: calendarErrorMessage(error, "No se pudieron cargar las reservas del calendario."),
+    };
+  }
+}
+
+async function calendarMutationGuard(): Promise<CalendarMutationResult | null> {
+  if (isDemoMode()) {
+    try {
+      assertDemoDatabaseIsolation();
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : "Base demo no autorizada.",
+        code: "demo_isolation",
+      };
+    }
+    const limited = await isDemoRateLimited(
+      DEMO_PANEL_WRITE_BUDGET.scope,
+      DEMO_PANEL_WRITE_BUDGET.limit,
+      DEMO_PANEL_WRITE_BUDGET.windowMs,
+    );
+    if (limited) {
+      return {
+        ok: false,
+        message: "La demo pública limita los cambios por IP. Inténtalo de nuevo en unos minutos.",
+        code: "rate_limited",
+      };
+    }
+  }
+  return null;
+}
+
+async function calendarSecurityGuard(
+  user: Awaited<ReturnType<typeof getCurrentUser>>,
+): Promise<CalendarMutationResult | null> {
+  try {
+    await assertPanelActionSecurity(user);
+    return null;
+  } catch (error) {
+    if (error instanceof StepUpRequiredError) {
+      return { ok: false, message: error.message, code: "step_up_required" };
+    }
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error as { code?: unknown }).code === "MFA_ENROLLMENT_REQUIRED"
+    ) {
+      return { ok: false, message: error.message, code: "mfa_required" };
+    }
+    console.error("No se pudo comprobar la seguridad de la acción de calendario", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return {
+      ok: false,
+      message:
+        "No se pudo verificar tu sesión. Vuelve a iniciar sesión o confirma tu identidad para continuar.",
+      code: "security_check_failed",
+    };
+  }
+}
+
+async function assertCanMutateBooking(
+  user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
+  bookingId: string,
+): Promise<CalendarMutationResult | null> {
+  const canManage = currentUserCan(user, "calendar.manage");
+  const canReschedule = currentUserCan(user, "booking.reschedule");
+  if (!canManage && !canReschedule) {
+    return {
+      ok: false,
+      message: "Sin permiso para modificar el calendario.",
+      code: "forbidden",
+    };
+  }
+  if (canManage || currentUserCan(user, "calendar.view_others")) return null;
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    select: {
+      id: true,
+      staffId: true,
+      items: {
+        where: { fulfillment: { not: "cancelled" } },
+        select: { staffId: true },
+      },
+    },
+  });
+  if (!booking) {
+    return { ok: false, message: "Reserva no encontrada.", code: "invalid" };
+  }
+  const ownStaff = await prisma.staff.findFirst({
+    where: { userId: user.id, active: true },
+    select: { id: true },
+  });
+  const staffIds = [
+    booking.staffId,
+    ...booking.items.map((item) => item.staffId),
+  ].filter((value): value is string => Boolean(value));
+  if (!ownStaff || !staffIds.includes(ownStaff.id)) {
+    return {
+      ok: false,
+      message: "No tienes permiso para modificar reservas de otro profesional.",
+      code: "forbidden",
+    };
+  }
+  return null;
+}
+
+async function mutationEvent(
+  user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
+  bookingId: string,
+): Promise<CalendarEventDto | undefined> {
+  try {
+    const timezone = await timezoneOf();
+    const events = await getCalendarBookingEvents(user, bookingId, timezone);
+    return events[0];
   } catch {
-    return { ok: false, message: "No se pudieron cargar las reservas del calendario." };
+    return undefined;
+  }
+}
+
+function mutationError(error: unknown): CalendarMutationResult {
+  if (error instanceof BookingError) {
+    return { ok: false, message: error.message, code: error.kind };
+  }
+  if (error instanceof PermissionDeniedError) {
+    return { ok: false, message: error.message, code: "forbidden" };
+  }
+  console.error("No se pudo completar la acción de calendario", {
+    error: error instanceof Error ? error.message : String(error),
+  });
+  return {
+    ok: false,
+    message: "No se pudo completar la acción del calendario.",
+    code: "internal",
+  };
+}
+
+const calendarMoveSchema = z
+  .object({
+    bookingId: z.string().trim().min(1).max(64),
+    startsAt: z.string().trim().min(1).optional(),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+    staffId: z.string().trim().min(1).max(64).optional(),
+  })
+  .refine((value) => Boolean(value.startsAt) || Boolean(value.date && value.time), {
+    message: "Indica el nuevo inicio ISO o fecha y hora.",
+  })
+  .refine((value) => !(value.startsAt && (value.date || value.time)), {
+    message: "Indica el inicio ISO o fecha y hora, pero no ambos.",
+  });
+
+export type MoveCalendarBookingInput = z.input<typeof calendarMoveSchema>;
+
+export async function moveCalendarBooking(
+  input: MoveCalendarBookingInput,
+): Promise<CalendarMutationResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, message: "No autenticado.", code: "unauthenticated" };
+  const parsed = calendarMoveSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Datos de movimiento no válidos.",
+      code: "invalid",
+    };
+  }
+  const permission = await assertCanMutateBooking(user, parsed.data.bookingId);
+  if (permission) return permission;
+  const demoGuard = await calendarMutationGuard();
+  if (demoGuard) return demoGuard;
+  const security = await calendarSecurityGuard(user);
+  if (security) return security;
+  let startsAt: Date;
+  try {
+    if (parsed.data.startsAt) {
+      startsAt = new Date(parsed.data.startsAt);
+      if (Number.isNaN(startsAt.getTime())) throw new RangeError();
+    } else {
+      const timezone = await timezoneOf();
+      const minute = parseTimeInput(parsed.data.time ?? "");
+      if (minute === null) throw new RangeError();
+      Temporal.PlainDate.from(parsed.data.date ?? "");
+      startsAt = localTimeToInstant(parsed.data.date ?? "", minute, timezone);
+    }
+  } catch {
+    return { ok: false, message: "La nueva fecha u hora no es válida.", code: "invalid" };
+  }
+  try {
+    const outcome = await rescheduleCalendarBookingUseCase({
+      bookingId: parsed.data.bookingId,
+      startsAt,
+      staffId: parsed.data.staffId ?? undefined,
+      actor: auditActorFromUser(user, { channel: "panel" }),
+    });
+    if (!outcome.noop) kickNotificationOutbox();
+    return {
+      ok: true,
+      event: await mutationEvent(user, parsed.data.bookingId),
+      message: outcome.noop ? "La reserva ya estaba en ese horario." : "Reserva reprogramada.",
+    };
+  } catch (error) {
+    return mutationError(error);
+  }
+}
+
+export async function rescheduleCalendarBooking(
+  input: MoveCalendarBookingInput,
+): Promise<CalendarMutationResult> {
+  return moveCalendarBooking(input);
+}
+
+const calendarStaffSchema = z.object({
+  bookingId: z.string().trim().min(1).max(64),
+  staffId: z.string().trim().min(1).max(64),
+});
+
+export type ChangeCalendarBookingStaffInput = z.input<typeof calendarStaffSchema>;
+
+export async function changeCalendarBookingStaff(
+  input: ChangeCalendarBookingStaffInput,
+): Promise<CalendarMutationResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, message: "No autenticado.", code: "unauthenticated" };
+  const parsed = calendarStaffSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, message: "Datos de profesional no válidos.", code: "invalid" };
+  }
+  const permission = await assertCanMutateBooking(user, parsed.data.bookingId);
+  if (permission) return permission;
+  const demoGuard = await calendarMutationGuard();
+  if (demoGuard) return demoGuard;
+  const security = await calendarSecurityGuard(user);
+  if (security) return security;
+  try {
+    const outcome = await changeCalendarBookingStaffUseCase({
+      bookingId: parsed.data.bookingId,
+      staffId: parsed.data.staffId,
+      actor: auditActorFromUser(user, { channel: "panel" }),
+    });
+    if (!outcome.noop) kickNotificationOutbox();
+    return {
+      ok: true,
+      event: await mutationEvent(user, parsed.data.bookingId),
+      message: outcome.noop
+        ? "La reserva ya tiene ese profesional."
+        : "Profesional de la reserva actualizado.",
+    };
+  } catch (error) {
+    return mutationError(error);
+  }
+}
+
+const calendarResizeSchema = z.object({
+  bookingId: z.string().trim().min(1).max(64),
+  itemId: z.string().trim().min(1).max(64).optional(),
+  durationMinutes: z.coerce.number().int().min(1).max(1440),
+});
+
+export type ResizeCalendarBookingInput = z.input<typeof calendarResizeSchema>;
+
+export async function resizeCalendarBooking(
+  input: ResizeCalendarBookingInput,
+): Promise<CalendarMutationResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, message: "No autenticado.", code: "unauthenticated" };
+  const parsed = calendarResizeSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, message: "Duración de reserva no válida.", code: "invalid" };
+  }
+  const permission = await assertCanMutateBooking(user, parsed.data.bookingId);
+  if (permission) return permission;
+  const demoGuard = await calendarMutationGuard();
+  if (demoGuard) return demoGuard;
+  const security = await calendarSecurityGuard(user);
+  if (security) return security;
+  try {
+    const outcome = await resizeBookingItemUseCase({
+      bookingId: parsed.data.bookingId,
+      itemId: parsed.data.itemId ?? null,
+      durationMinutes: parsed.data.durationMinutes,
+      actor: auditActorFromUser(user, { channel: "panel" }),
+    });
+    if (!outcome.noop) kickNotificationOutbox();
+    return {
+      ok: true,
+      event: await mutationEvent(user, parsed.data.bookingId),
+      message: outcome.noop
+        ? "La reserva ya tenía esa duración."
+        : "Duración de la reserva actualizada.",
+    };
+  } catch (error) {
+    return mutationError(error);
+  }
+}
+
+const calendarResourceSchema = z.object({
+  bookingId: z.string().trim().min(1).max(64),
+  resourceId: z.string().trim().min(1).max(64),
+  itemId: z.string().trim().min(1).max(64).optional(),
+});
+
+export type ChangeCalendarBookingResourceInput = z.input<typeof calendarResourceSchema>;
+
+export async function changeCalendarBookingResource(
+  input: ChangeCalendarBookingResourceInput,
+): Promise<CalendarMutationResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, message: "No autenticado.", code: "unauthenticated" };
+  const parsed = calendarResourceSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, message: "Recurso no válido.", code: "invalid" };
+  }
+  const permission = await assertCanMutateBooking(user, parsed.data.bookingId);
+  if (permission) return permission;
+  const demoGuard = await calendarMutationGuard();
+  if (demoGuard) return demoGuard;
+  const security = await calendarSecurityGuard(user);
+  if (security) return security;
+  try {
+    const outcome = await changeCalendarBookingResourceUseCase({
+      bookingId: parsed.data.bookingId,
+      resourceId: parsed.data.resourceId,
+      itemId: parsed.data.itemId ?? null,
+      actor: auditActorFromUser(user, { channel: "panel" }),
+    });
+    return {
+      ok: true,
+      event: await mutationEvent(user, parsed.data.bookingId),
+      message: outcome.noop
+        ? "La reserva ya usa ese recurso."
+        : "Recurso de la reserva actualizado.",
+    };
+  } catch (error) {
+    return mutationError(error);
   }
 }
 

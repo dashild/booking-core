@@ -1,18 +1,74 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import test from "node:test";
+import test, { before } from "node:test";
 
 import { config } from "dotenv";
 import { NextRequest } from "next/server";
+// @ts-expect-error pg no incluye declaraciones de tipos en este proyecto.
+import { Client } from "pg";
 
 // Base aislada derivada de .env.development.local antes de la primera query.
 config({ path: ".env.development.local", quiet: true });
 const baseDatabaseUrl = process.env.DATABASE_URL;
 if (!baseDatabaseUrl) throw new Error("Falta DATABASE_URL en .env.development.local.");
-const testUrl = new URL(baseDatabaseUrl);
+const sourceDatabaseUrl: string = baseDatabaseUrl;
+const testUrl = new URL(sourceDatabaseUrl);
 testUrl.pathname = "/booking_core_testing_csv";
 process.env.DATABASE_URL = testUrl.toString();
 process.env.DIRECT_URL = testUrl.toString();
+
+const TEST_CSV_DATABASE = "booking_core_testing_csv";
+
+async function ensureTestDatabaseAndMigrations(): Promise<void> {
+  const maintenanceUrl = new URL(sourceDatabaseUrl);
+  maintenanceUrl.pathname = "/postgres";
+  let admin: InstanceType<typeof Client>;
+  try {
+    admin = new Client({ connectionString: maintenanceUrl.toString() });
+    await admin.connect();
+  } catch {
+    const current = new URL(sourceDatabaseUrl);
+    admin = new Client({ connectionString: current.toString() });
+    await admin.connect();
+  }
+  try {
+    await admin.query(`CREATE DATABASE "${TEST_CSV_DATABASE}"`);
+  } catch (error) {
+    if (
+      !(
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        (error as { code?: string }).code === "42P04"
+      )
+    ) {
+      throw error;
+    }
+  } finally {
+    await admin.end();
+  }
+  const result = spawnSync(
+    "pnpm",
+    ["prisma", "migrate", "deploy"],
+    {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        DATABASE_URL: testUrl.toString(),
+        DIRECT_URL: testUrl.toString(),
+      },
+      encoding: "utf8",
+    },
+  );
+  if (result.status !== 0) {
+    throw new Error(`prisma migrate deploy falló: ${result.stderr || result.stdout}`);
+  }
+}
+
+before(async () => {
+  await ensureTestDatabaseAndMigrations();
+});
 
 import { GET as csvExportGet } from "../../src/app/api/csv-export/[token]/route";
 import {

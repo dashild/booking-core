@@ -6,6 +6,7 @@ import {
   readPanelAppearance,
 } from "../../domain/panel-appearance";
 import { prisma } from "../../lib/prisma";
+import "./panel-a11y.css";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   return (
     <div
       data-panel-font={font.id}
+      data-panel-scope
       style={font.family ? { fontFamily: font.family } : undefined}
     >
       <PanelFontApplier fontId={font.id} family={font.family} />

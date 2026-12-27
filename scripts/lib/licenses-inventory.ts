@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export type LicenseStatus = "permissive" | "review" | "blocked" | "unknown";
 export type PackageRole =
@@ -30,6 +31,9 @@ export interface InstalledMetadata {
   version: string;
   license: string;
   licenseFile: boolean;
+  packageDir: string;
+  licenseFileName?: string;
+  packageCopyright?: string;
   author?: string;
   repository?: string;
   homepage?: string;
@@ -49,6 +53,7 @@ export interface InventoryPackage {
   repository?: string;
   homepage?: string;
   licenseFile: boolean;
+  copyright: string[];
   snapshotKey: string;
 }
 
@@ -108,6 +113,7 @@ const PERMISSIVE_LICENSES = new Set([
   "CC0-1.0",
   "BLUEOAK-1.0.0",
   "PYTHON-2.0",
+  "ZLIB",
 ]);
 
 export function unquote(value: string): string {
@@ -468,13 +474,24 @@ function formatRepository(repository: unknown): string | undefined {
   return url.trim().replace(/^git\+/, "").replace(/\.git$/, "");
 }
 
-function hasLicenseFile(packageDir: string): boolean {
+function findLicenseFileName(packageDir: string): string | undefined {
   try {
-    return readdirSync(packageDir).some((name) =>
-      /^(licen[cs]e|copying|notice)(\.|$)/i.test(name),
-    );
+    const candidates = readdirSync(packageDir)
+      .filter((name) => /^(licen[cs]e|copying|notice)(\.|$)/i.test(name))
+      .sort((a, b) => {
+        const rank = (name: string): number => {
+          const lower = name.toLowerCase();
+          if (lower === "license" || lower === "licence") return 0;
+          if (lower === "license.md" || lower === "license.txt" || lower === "licence.md" || lower === "licence.txt") return 1;
+          if (lower.startsWith("copying")) return 2;
+          if (lower.startsWith("notice")) return 3;
+          return 4;
+        };
+        return rank(a) - rank(b) || a.localeCompare(b);
+      });
+    return candidates[0];
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -495,11 +512,16 @@ function readPackageMetadata(packageDir: string): InstalledMetadata | null {
         }
       }
     }
+    const licenseFileName = findLicenseFileName(packageDir);
     return {
       name,
       version,
       license: normalizeLicense(raw.license ?? raw.licenses),
-      licenseFile: hasLicenseFile(packageDir),
+      licenseFile: Boolean(licenseFileName),
+      packageDir,
+      licenseFileName,
+      packageCopyright:
+        typeof raw.copyright === "string" ? raw.copyright.trim() || undefined : undefined,
       author: formatAuthor(raw.author),
       repository: formatRepository(raw.repository),
       homepage: typeof raw.homepage === "string" ? raw.homepage.trim() || undefined : undefined,
@@ -508,6 +530,67 @@ function readPackageMetadata(packageDir: string): InstalledMetadata | null {
   } catch {
     return null;
   }
+}
+
+const COPYRIGHT_PLACEHOLDER_PATTERNS = [
+  /<year>/i,
+  /<owner>/i,
+  /<copyright holders?>/i,
+  /\[yyyy\]/i,
+  /\[name of copyright owner\]/i,
+  /\{yyyy\}/i,
+  /\{name of copyright owner\}/i,
+];
+
+const COPYRIGHT_PROSE_PREFIX =
+  /^Copyright\s+(?:and\b|copyright\b|notice\b|holder\b|owner\b|in\b|to\b|of\b|for\b|is\b|shall\b|this\b|the\b|any\b|law\b|license\b|protection\b|interest\b|rights\b|claims\b|infringement\b|dispute\b|mean\b)/i;
+
+/**
+ * Extrae líneas de copyright reales de un texto LICENSE. Ignora prosa de la
+ * propia licencia y marcadores genéricos (<year>, [yyyy], etc.): no inventa
+ * titulares. Sólo considera líneas que empiezan por "Copyright"/"©" con forma
+ * reconocible de aviso de copyright.
+ */
+export function extractCopyrightLines(licenseText: string): string[] {
+  const lines: string[] = [];
+  for (const raw of licenseText.split(/\r?\n/)) {
+    const line = raw.trim().replace(/\s+/g, " ");
+    if (!line) continue;
+    if (!/^(?:Copyright\b|©)/.test(line)) continue;
+    if (COPYRIGHT_PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(line))) continue;
+    if (COPYRIGHT_PROSE_PREFIX.test(line)) continue;
+    if (!/^(?:Copyright\s+(?:\([cC]\)|©|\(C\)|\d{4}|[A-Z]|contributors\b)|©)/.test(line)) continue;
+    if (line.length > 400) continue;
+    if (!lines.includes(line)) lines.push(line);
+    if (lines.length >= 8) break;
+  }
+  return lines;
+}
+
+function packageCopyrightNotices(
+  meta: InstalledMetadata,
+  cache: Map<string, string[]>,
+): string[] {
+  const lines: string[] = [];
+  if (meta.packageDir && meta.licenseFileName) {
+    const filePath = join(meta.packageDir, meta.licenseFileName);
+    let extracted = cache.get(filePath);
+    if (!extracted) {
+      try {
+        extracted = extractCopyrightLines(
+          readFileSync(filePath, "utf8").slice(0, 40000),
+        );
+      } catch {
+        extracted = [];
+      }
+      cache.set(filePath, extracted);
+    }
+    lines.push(...extracted);
+  }
+  if (meta.packageCopyright && !lines.includes(meta.packageCopyright)) {
+    lines.push(meta.packageCopyright);
+  }
+  return lines;
 }
 
 function collectFromNodeModulesDir(
@@ -588,6 +671,7 @@ export function buildInventory(
 
   const packages: InventoryPackage[] = [];
   const missingMetadata: MissingPackage[] = [];
+  const copyrightCache = new Map<string, string[]>();
 
   const append = (key: string, scope: "runtime" | "development") => {
     const parsed = parseSnapshotKey(key);
@@ -628,6 +712,7 @@ export function buildInventory(
       repository: meta.repository,
       homepage: meta.homepage,
       licenseFile: meta.licenseFile,
+      copyright: packageCopyrightNotices(meta, copyrightCache),
       snapshotKey: key,
     });
   };
@@ -859,60 +944,132 @@ export function renderInventoryMarkdown(report: InventoryReport): string {
   return lines.join("\n");
 }
 
-const MIT_TEXT = `MIT License
+export interface LicenseDocuments {
+  mit: string;
+  isc: string;
+  apache2: string;
+  ofl11: string;
+}
 
-Copyright (c) <año> <titular del copyright>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.`;
-
-const ISC_TEXT = `ISC License
-
-Copyright (c) <año> <titular del copyright>
-
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.`;
+/**
+ * Lee los textos estándar completos desde `licenses/` (raíz indicada o la del
+ * repositorio). Son ficheros versionados procedentes de SPDX license-list-data.
+ */
+export function loadLicenseDocuments(rootDir?: string): LicenseDocuments {
+  const bundledDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../licenses");
+  const dirs = [
+    rootDir ? join(rootDir, "licenses") : null,
+    bundledDir,
+  ].filter((dir): dir is string => Boolean(dir));
+  const read = (name: string): string => {
+    for (const dir of dirs) {
+      const file = join(dir, name);
+      if (existsSync(file)) {
+        return readFileSync(file, "utf8").replace(/\r\n/g, "\n").replace(/\s+$/, "");
+      }
+    }
+    throw new Error(`No se encontró licenses/${name}`);
+  };
+  return {
+    mit: read("MIT.txt"),
+    isc: read("ISC.txt"),
+    apache2: read("Apache-2.0.txt"),
+    ofl11: read("OFL-1.1.txt"),
+  };
+}
 
 const OFL_FONTS = [
-  ["Bebas Neue", "Ryoichi Tsunekawa", "public/fonts/bebas-neue-latin.woff2", "Copyright 2019 The Bebas Neue Project Authors"],
-  ["Manrope", "Mikhail Sharanda", "public/fonts/manrope-latin.woff2", "Copyright 2019 The Manrope Project Authors"],
-  ["Inter", "Rasmus Andersson", "public/fonts/panel/inter-latin-400-700.woff2", "Copyright 2016 The Inter Project Authors"],
-  ["Roboto", "Christian Robertson, ParaType, Font Bureau", "public/fonts/panel/roboto-latin-400-700.woff2", "Copyright 2011 The Roboto Project Authors"],
-  ["Open Sans", "Steve Matteson", "public/fonts/panel/open-sans-latin-400-700.woff2", "Copyright 2020 The Open Sans Project Authors"],
-  ["Lato", "Łukasz Dziedzic", "public/fonts/panel/lato-latin-400.woff2, public/fonts/panel/lato-latin-700.woff2", "Copyright (c) 2011-2015 by tyPoland Lukasz Dziedzic, Reserved Font Name \"Lato\""],
-  ["Montserrat", "Julieta Ulanovsky, Sol Matas, Juan Pablo del Peral, Jacques Le Bailly", "public/fonts/panel/montserrat-latin-400-700.woff2", "Copyright 2011 The Montserrat Project Authors"],
-  ["Poppins", "Indian Type Foundry, Jonny Pinhorn, Ninad Kale", "public/fonts/panel/poppins-latin-400.woff2, public/fonts/panel/poppins-latin-700.woff2", "Copyright 2020 The Poppins Project Authors"],
-  ["Raleway", "Matt McInerney, Pablo Impallari, Rodrigo Fuenzalida", "public/fonts/panel/raleway-latin-400-700.woff2", "Copyright 2010 The Raleway Project Authors, Reserved Font Name \"Raleway\""],
-  ["Nunito", "Vernon Adams, Cyreal, Jacques Le Bailly", "public/fonts/panel/nunito-latin-400-700.woff2", "Copyright 2014 The Nunito Project Authors"],
-  ["Oswald", "Vernon Adams, Kalapi Gajjar, Cyreal", "public/fonts/panel/oswald-latin-400-700.woff2", "Copyright 2016 The Oswald Project Authors"],
-  ["Playfair Display", "Claus Eggers Sørensen", "public/fonts/panel/playfair-display-latin-400-700.woff2", "Copyright 2017 The Playfair Display Project Authors, Reserved Font Name \"Playfair Display\""],
+  ["Bebas Neue", "Ryoichi Tsunekawa", "public/fonts/bebas-neue-latin.woff2", "Copyright 2019 The Bebas Neue Project Authors", "https://github.com/google/fonts/tree/main/ofl/bebasneue"],
+  ["Manrope", "Mikhail Sharanda", "public/fonts/manrope-latin.woff2", "Copyright 2019 The Manrope Project Authors", "https://github.com/google/fonts/tree/main/ofl/manrope"],
+  ["Inter", "Rasmus Andersson", "public/fonts/panel/inter-latin-400-700.woff2", "Copyright 2016 The Inter Project Authors", "https://github.com/google/fonts/tree/main/ofl/inter"],
+  ["Roboto", "Christian Robertson, ParaType, Font Bureau", "public/fonts/panel/roboto-latin-400-700.woff2", "Copyright 2011 The Roboto Project Authors", "https://github.com/google/fonts/tree/main/ofl/roboto"],
+  ["Open Sans", "Steve Matteson", "public/fonts/panel/open-sans-latin-400-700.woff2", "Copyright 2020 The Open Sans Project Authors", "https://github.com/google/fonts/tree/main/ofl/opensans"],
+  ["Lato", "Łukasz Dziedzic", "public/fonts/panel/lato-latin-400.woff2, public/fonts/panel/lato-latin-700.woff2", "Copyright (c) 2011-2015 by tyPoland Lukasz Dziedzic (http://www.typoland.com/), Reserved Font Name \"Lato\"", "https://github.com/google/fonts/tree/main/ofl/lato"],
+  ["Montserrat", "Julieta Ulanovsky, Sol Matas, Juan Pablo del Peral, Jacques Le Bailly", "public/fonts/panel/montserrat-latin-400-700.woff2", "Copyright 2011 The Montserrat Project Authors", "https://github.com/google/fonts/tree/main/ofl/montserrat"],
+  ["Poppins", "Indian Type Foundry, Jonny Pinhorn, Ninad Kale", "public/fonts/panel/poppins-latin-400.woff2, public/fonts/panel/poppins-latin-700.woff2", "Copyright 2020 The Poppins Project Authors", "https://github.com/google/fonts/tree/main/ofl/poppins"],
+  ["Raleway", "Matt McInerney, Pablo Impallari, Rodrigo Fuenzalida", "public/fonts/panel/raleway-latin-400-700.woff2", "Copyright 2010 The Raleway Project Authors (impallari@gmail.com), Reserved Font Name \"Raleway\"", "https://github.com/google/fonts/tree/main/ofl/raleway"],
+  ["Nunito", "Vernon Adams, Cyreal, Jacques Le Bailly", "public/fonts/panel/nunito-latin-400-700.woff2", "Copyright 2014 The Nunito Project Authors", "https://github.com/google/fonts/tree/main/ofl/nunito"],
+  ["Oswald", "Vernon Adams, Kalapi Gajjar, Cyreal", "public/fonts/panel/oswald-latin-400-700.woff2", "Copyright 2016 The Oswald Project Authors", "https://github.com/google/fonts/tree/main/ofl/oswald"],
+  ["Playfair Display", "Claus Eggers Sørensen", "public/fonts/panel/playfair-display-latin-400-700.woff2", "Copyright 2017 The Playfair Display Project Authors, Reserved Font Name \"Playfair Display\"", "https://github.com/google/fonts/tree/main/ofl/playfairdisplay"],
 ] as const;
 
-export function renderThirdPartyNotices(report: InventoryReport): string {
+const REVIEW_LICENSE_NOTICES: Record<string, { url: string; notice: string }> = {
+  "LGPL-3.0-or-later": {
+    url: "https://www.gnu.org/licenses/lgpl-3.0.html",
+    notice:
+      "Copyleft débil. Si el binario se distribuye, conservar avisos y cumplir obligaciones de licencia (incluida la posibilidad de relink/código fuente según LGPL); confirmar alcance con revisión legal/DJ.",
+  },
+  "MPL-2.0": {
+    url: "https://www.mozilla.org/en-US/MPL/2.0/",
+    notice:
+      "Copyleft por archivo. Conservar avisos y licencia de los archivos MPL; las modificaciones propias de esos archivos quedan bajo MPL. Actualmente en herramientas de desarrollo.",
+  },
+  "EPL-2.0": {
+    url: "https://www.eclipse.org/legal/epl-2.0/",
+    notice:
+      "Copyleft débil. Revisar si se distribuye el paquete y conservar avisos; actualmente en herramientas de desarrollo.",
+  },
+  "CC-BY-4.0": {
+    url: "https://creativecommons.org/licenses/by/4.0/",
+    notice:
+      "Atribución obligatoria si se redistribuye el dataset: conservar autoría, licencia, enlace y cambios. `caniuse-lite` declara autor Ben Briggs en package.json.",
+  },
+};
+
+const EXTRA_LICENSE_URLS: Record<string, string> = {
+  "BSD-2-Clause": "https://opensource.org/license/bsd-2-clause",
+  "BSD-3-Clause": "https://opensource.org/license/bsd-3-clause",
+  "0BSD": "https://opensource.org/license/0bsd",
+  "MIT-0": "https://opensource.org/license/mit-0",
+  "Unlicense": "https://unlicense.org/",
+  "CC0-1.0": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "BlueOak-1.0.0": "https://blueoakcouncil.org/license/1.0.0",
+  "Python-2.0": "https://www.python.org/psf/license/",
+  "(MIT AND Zlib)": "https://zlib.net/zlib_license.html",
+  "(MIT OR CC0-1.0)": "https://opensource.org/license/mit",
+  "Apache-2.0 AND MIT": "https://www.apache.org/licenses/LICENSE-2.0",
+  "MIT and ISC": "https://opensource.org/license/mit",
+  "MIT AND ISC AND BSD-3-Clause": "https://opensource.org/license/mit",
+};
+
+function codeSpan(value: string): string {
+  return `\`${value.replace(/`/g, "'").replace(/\|/g, "\\|")}\``;
+}
+
+export function renderFontNotices(): string {
+  const lines: string[] = [];
+  lines.push("# Avisos de fuentes — BookingCore");
+  lines.push("");
+  lines.push("> Generado por `scripts/licenses-inventory.ts`; no editar a mano. Acompaña a las fuentes servidas localmente desde `public/fonts/`.");
+  lines.push("");
+  lines.push("Las 12 familias se distribuyen bajo **SIL Open Font License 1.1 (OFL-1.1)**. Texto íntegro: [`licenses/OFL-1.1.txt`](OFL-1.1.txt) (también incrustado en [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)). Metadatos de familia, diseñadores y copyright verificados el 2026-12-27 contra `https://github.com/google/fonts` (`ofl/<familia>/METADATA.pb`).");
+  lines.push("");
+  lines.push("| Fuente | Archivo(s) | Diseñadores | Aviso de copyright | Origen |");
+  lines.push("|---|---|---|---|---|");
+  for (const [family, authors, files, copyright, source] of OFL_FONTS) {
+    lines.push(
+      `| ${family} | ${mdEscape(files)} | ${mdEscape(authors)} | ${mdEscape(copyright)} | ${source} |`,
+    );
+  }
+  lines.push("");
+  lines.push("## Reserved Font Names");
+  lines.push("");
+  lines.push("- **Lato**, **Raleway** y **Playfair Display** declaran Reserved Font Name; una versión modificada no puede usar esos nombres sin permiso escrito del titular.");
+  lines.push("- Conservar este aviso y el texto completo de OFL-1.1 junto a las fuentes (o en el paquete de distribución) y en los créditos públicos cuando corresponda.");
+  lines.push("- Cualquier modificación o subconjunto de las fuentes debe revisarse contra OFL-1.1 antes de distribuir.");
+  lines.push("");
+  return lines.join("\n");
+}
+
+export interface NoticesOptions {
+  licenseDocuments?: LicenseDocuments;
+}
+
+export function renderThirdPartyNotices(
+  report: InventoryReport,
+  options?: NoticesOptions,
+): string {
+  const licenseDocuments = options?.licenseDocuments ?? loadLicenseDocuments();
   const lines: string[] = [];
   const runtime = report.packages.filter((p) => p.scope === "runtime");
   const development = report.packages.filter((p) => p.scope === "development");
@@ -923,14 +1080,15 @@ export function renderThirdPartyNotices(report: InventoryReport): string {
 
   lines.push("# THIRD_PARTY_NOTICES — BookingCore");
   lines.push("");
-  lines.push("> **ESTADO: BORRADOR GENERADO PARA REVISIÓN LEGAL/DJ (`BC-LIC-01`).** Este archivo recopila el inventario de licencias de terceros a partir de `pnpm-lock.yaml`, `package.json` y `node_modules`. No constituye dictamen legal ni certifica cumplimiento. Los textos completos de licencia y avisos de copyright por paquete, así como los avisos OFL de fuentes y el `LICENSE`/EULA definitivo, quedan **pendientes de revisión legal y aprobación de Daljomar** antes de distribuir o comercializar BookingCore.");
+  lines.push("> **ESTADO: BORRADOR GENERADO PARA REVISIÓN LEGAL/DJ (`BC-LIC-01`).** Este archivo recopila el inventario de licencias de terceros a partir de `pnpm-lock.yaml`, `package.json` y `node_modules`, los avisos de copyright/atribución declarados por cada paquete (sin inventar titulares), los textos estándar completos de MIT, ISC, Apache-2.0 y OFL-1.1, y enlaces/avisos de licencias en revisión. No constituye dictamen legal ni certifica cumplimiento. El `LICENSE`/EULA definitivo, la validación legal de avisos y textos, y los assets pendientes (estado de sustitución de imágenes Norte Barbería y autoría/cesión de assets propios) siguen requiriendo revisión legal y aprobación de Daljomar antes de distribuir o comercializar BookingCore.");
   lines.push("");
   lines.push("- **Documento:** `THIRD_PARTY_NOTICES.md` (generado por `scripts/licenses-inventory.ts`; no editar a mano: regenerar con el comando indicado).");
-  lines.push(`- **Generado:** ${report.generatedAt}`);
+  lines.push(`- **Generado (referencia):** ${report.generatedAt}`);
   lines.push(`- **Comando de regeneración:** \`${report.command}\``);
   lines.push("- **Inventario completo (JSON/Markdown):** `docs/licenses-inventory.json`, `docs/licenses-inventory.md`.");
   lines.push("- **Borrador de licencia/EULA propia:** `LICENSE-DRAFT.md` (no vinculante, pendiente de validación legal y aprobación de Daljomar; BookingCore no es open source salvo decisión expresa del titular).");
-  lines.push("- **Procedencia de assets y fuentes:** `docs/asset-provenance.md` y `docs/demo-assets.md`.");
+  lines.push("- **Procedencia de assets y fuentes:** `docs/asset-provenance.md` y `docs/demo-assets.md`; **pendientes legales abiertos:** `docs/legal-open-items.md`.");
+  lines.push("- **Textos de licencia:** `licenses/MIT.txt`, `licenses/ISC.txt`, `licenses/Apache-2.0.txt`, `licenses/OFL-1.1.txt`; avisos de fuentes: `licenses/FONT-NOTICES.md`; índice: `licenses/README.md`.");
   lines.push("");
   lines.push("## Resumen del inventario");
   lines.push("");
@@ -1037,14 +1195,14 @@ export function renderThirdPartyNotices(report: InventoryReport): string {
   }
   lines.push("");
   lines.push("- Metadatos verificados contra `google/fonts` (carpeta `ofl/<familia>/METADATA.pb`) el 2026-12-27; las 12 familias declaran `license: OFL`.");
-  lines.push("- **Pendiente legal:** incluir el texto completo de OFL-1.1 y los avisos de copyright/reserved font names por fuente en `public/fonts/` o en el paquete de distribución. Este archivo recoge el aviso resumido, no el texto íntegro.");
+  lines.push("- **Texto OFL-1.1 completo** incluido más abajo y en `licenses/OFL-1.1.txt`; avisos de fuentes también en `licenses/FONT-NOTICES.md`. **Pendiente legal/DJ:** validar la inclusión y acompañar las fuentes con este aviso y licencia en el paquete de distribución.");
   lines.push("- **Lato, Raleway y Playfair Display** declaran Reserved Font Names; no renombrar ficheros modificados con esos nombres sin revisar OFL.");
   lines.push("");
   lines.push("### Assets y plantillas");
   lines.push("");
-  lines.push("- Logotipo/iconos/favicon originales de BookingCore (ver `docs/asset-provenance.md`).");
-  lines.push("- Fotografías de `public/images/barber/`: stock Unsplash para demo; **pendientes de sustitución por assets propios/licenciados para plantilla comercial** (`BC-LIC-01`).");
-  lines.push("- Segunda plantilla Centro de estética (`public/images/estetica/`): pendiente de creación por Francisco y de documentar procedencia/licencia en `docs/asset-provenance.md`.");
+  lines.push("- Logotipo/iconos/favicon originales de BookingCore (ver `docs/asset-provenance.md`); autoría/cesión formal pendiente de confirmación por Daljomar.");
+  lines.push("- Imágenes de `public/images/barber/`: estado de sustitución del stock Unsplash original y criterios en `docs/asset-provenance.md`; **pendientes de confirmación formal de autoría/cesión por Daljomar** (`BC-LIC-01`). Si la sustitución observada no se consolida, el stock Unsplash original sigue pendiente de sustitución.");
+  lines.push("- Segunda plantilla Centro de estética (`public/images/estetica/`): original declarado para BookingCore; autoría/cesión pendiente de confirmación formal de Daljomar (ver `docs/asset-provenance.md`).");
   lines.push("");
   lines.push("## Dependencias directas de producción");
   lines.push("");
@@ -1100,41 +1258,130 @@ export function renderThirdPartyNotices(report: InventoryReport): string {
     }
     lines.push("");
   }
-  lines.push("## Textos y avisos de licencia");
+  lines.push("## Avisos de copyright y atribución por paquete");
   lines.push("");
-  lines.push("### MIT (avisos textuales; copyright por paquete pendiente de inclusión)");
+  lines.push("Copyright extraído de las líneas `Copyright`/`©` del `LICENSE` del paquete cuando existen; autoría tomada de `author`/`copyright` de `package.json`. No se inventan titulares: si el paquete no declara copyright ni autor, se indica expresamente.");
+  lines.push("");
+  const renderNoticeList = (pkgs: InventoryPackage[]) => {
+    for (const pkg of pkgs) {
+      const parts: string[] = [];
+      const copyright = pkg.copyright ?? [];
+      if (copyright.length > 0) {
+        parts.push(`Copyright (LICENSE): ${copyright.map(codeSpan).join("; ")}`);
+      }
+      if (pkg.author) {
+        parts.push(`Autor (package.json): ${codeSpan(pkg.author)}`);
+      }
+      if (parts.length === 0) {
+        parts.push("sin copyright ni autor explícito en package.json/LICENSE; titular a confirmar upstream");
+      }
+      lines.push(
+        `- **${pkg.name}@${pkg.version}** (${pkg.license}, ${pkg.role}): ${parts.join("; ")}`,
+      );
+    }
+  };
+  lines.push("### Runtime");
+  lines.push("");
+  renderNoticeList(runtime);
+  lines.push("");
+  lines.push("### Desarrollo");
+  lines.push("");
+  renderNoticeList(development);
+  lines.push("");
+  lines.push("## Textos completos de licencias principales");
+  lines.push("");
+  lines.push("Los textos siguientes se incluyen íntegros y proceden de SPDX license-list-data (`https://github.com/spdx/license-list-data`), copiados en `licenses/`. Los avisos de copyright concretos por paquete figuran en la sección anterior.");
+  lines.push("");
+  lines.push("### MIT");
+  lines.push("");
+  lines.push("Archivo: [`licenses/MIT.txt`](licenses/MIT.txt). El texto estándar contiene marcadores `<year> <copyright holders>`; los titulares concretos de cada paquete se listan en los avisos por paquete.");
   lines.push("");
   lines.push("```text");
-  lines.push(MIT_TEXT);
+  lines.push(licenseDocuments.mit);
   lines.push("```");
   lines.push("");
   lines.push("### ISC");
   lines.push("");
+  lines.push("Archivo: [`licenses/ISC.txt`](licenses/ISC.txt).");
+  lines.push("");
   lines.push("```text");
-  lines.push(ISC_TEXT);
+  lines.push(licenseDocuments.isc);
   lines.push("```");
   lines.push("");
-  lines.push("### Apache-2.0");
+  lines.push("### Apache License 2.0");
   lines.push("");
-  lines.push("Los paquetes con Apache-2.0 (Prisma y dependencias) se rigen por Apache License 2.0. Texto completo y `NOTICE` por paquete: https://www.apache.org/licenses/LICENSE-2.0. **Pendiente:** incluir el texto íntegro y los avisos de copyright/NOTICE de cada paquete en el paquete de distribución.");
+  lines.push("Archivo: [`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt). Aplicable a Prisma (`@prisma/client`, `@prisma/adapter-pg`, `prisma`) y resto de paquetes Apache-2.0; conservar avisos/NOTICE por paquete si existen.");
+  lines.push("");
+  lines.push("```text");
+  lines.push(licenseDocuments.apache2);
+  lines.push("```");
   lines.push("");
   lines.push("### SIL Open Font License 1.1 (OFL-1.1)");
   lines.push("");
-  lines.push("Las fuentes listadas se rigen por SIL Open Font License 1.1: https://openfontlicense.org / https://scripts.sil.org/OFL. **Pendiente:** incluir el texto íntegro de OFL-1.1 y los avisos de copyright/reserved font names por fuente en el paquete de distribución.");
+  lines.push("Archivos: [`licenses/OFL-1.1.txt`](licenses/OFL-1.1.txt) y avisos de las 12 familias en [`licenses/FONT-NOTICES.md`](licenses/FONT-NOTICES.md).");
   lines.push("");
-  lines.push("### Otras licencias presentes");
+  lines.push("```text");
+  lines.push(licenseDocuments.ofl11);
+  lines.push("```");
   lines.push("");
-  lines.push("BSD-2-Clause, BSD-3-Clause, 0BSD, BlueOak-1.0.0, Unlicense, CC0-1.0, Python-2.0, MIT-0 y combinaciones SPDX (`MIT OR CC0-1.0`, `Apache-2.0 AND MIT`, etc.). **Pendiente:** recopilar textos íntegros y avisos de copyright por paquete mediante generación automática desde `node_modules/<pkg>/LICENSE*` antes del release (`BC-LIC-01`, `BC-REL-01`).");
+  lines.push("## Licencias en revisión (aviso y URL)");
   lines.push("");
-  lines.push("## Textos completos pendientes");
+  const reviewByLicense = new Map<string, InventoryPackage[]>();
+  for (const pkg of report.packages) {
+    if (pkg.status === "permissive") continue;
+    const list = reviewByLicense.get(pkg.license) ?? [];
+    list.push(pkg);
+    reviewByLicense.set(pkg.license, list);
+  }
+  if (reviewByLicense.size === 0) {
+    lines.push("Sin licencias en revisión.");
+  } else {
+    lines.push("| Licencia | Paquetes | URL | Aviso / obligaciones |");
+    lines.push("|---|---|---|---|");
+    for (const license of [...reviewByLicense.keys()].sort()) {
+      const pkgs = reviewByLicense.get(license) ?? [];
+      const info = REVIEW_LICENSE_NOTICES[license];
+      const pkgList = pkgs
+        .map((p) => `${p.name}@${p.version} (${p.scope})`)
+        .join(", ");
+      lines.push(
+        `| ${mdEscape(license)} | ${mdEscape(pkgList)} | ${info?.url ?? "—"} | ${mdEscape(info?.notice ?? "Revisar licencia y obligaciones con asesoría legal.")} |`,
+      );
+    }
+    lines.push("");
+    lines.push("Los textos completos de estas licencias **no se incrustan aquí**; consultar la URL indicada. Si el release final incluye esos paquetes en el artefacto distribuido, añadir sus textos y avisos íntegros antes de publicar (`BC-LIC-01`/`BC-REL-01`).");
+  }
   lines.push("");
-  lines.push("- [ ] Texto íntegro de licencia y aviso de copyright individual por cada paquete distribuido (MIT, ISC, BSD, Apache-2.0, MIT-0, Unlicense, CC0, BlueOak, Python-2.0, 0BSD).");
-  lines.push("- [ ] `NOTICE`/texto Apache-2.0 completo de Prisma y dependencias.");
-  lines.push("- [ ] Texto OFL-1.1 completo + avisos de copyright/reserved font names por fuente en `public/fonts/`.");
-  lines.push("- [ ] Aviso de atribución CC-BY-4.0 de `caniuse-lite` si su dataset se redistribuye.");
-  lines.push("- [ ] Revisión legal del hallazgo LGPL (`@img/sharp-libvips-linux-x64`) y de MPL/EPL en herramientas de desarrollo.");
-  lines.push("- [ ] Sustitución de fotos Unsplash por assets propios/licenciados y documentación de assets de la segunda plantilla.");
-  lines.push("- [ ] `LICENSE`/EULA definitivo y aprobación de Daljomar (`LICENSE-DRAFT.md` es borrador no vinculante).");
+  lines.push("## Otras licencias permisivas presentes");
+  lines.push("");
+  const otherLicenses = Object.keys(report.summary.byLicense).filter(
+    (license) =>
+      !["MIT", "ISC", "Apache-2.0"].includes(license) &&
+      !Object.prototype.hasOwnProperty.call(REVIEW_LICENSE_NOTICES, license),
+  );
+  if (otherLicenses.length === 0) {
+    lines.push("Sin otras licencias.");
+  } else {
+    lines.push("| Licencia | Total | URL de referencia |");
+    lines.push("|---|---:|---|");
+    for (const license of otherLicenses) {
+      const url = EXTRA_LICENSE_URLS[license] ?? "ver texto en `node_modules/<pkg>/LICENSE*`";
+      lines.push(`| ${mdEscape(license)} | ${report.summary.byLicense[license]} | ${url} |`);
+    }
+    lines.push("");
+    lines.push("Los avisos de copyright por paquete están en la sección anterior. Los textos íntegros de estas licencias secundarias permanecen en los `LICENSE` de cada paquete en `node_modules`; si el release debe ser autocontenido para ellas, archivarlos junto a este documento antes de publicar.");
+  }
+  lines.push("");
+  lines.push("## Textos y avisos pendientes");
+  lines.push("");
+  lines.push("- [x] Textos completos MIT, ISC, Apache-2.0 y OFL-1.1 incluidos en este archivo y en `licenses/`.");
+  lines.push("- [x] Avisos de copyright/atribución por paquete incluidos cuando constan en `package.json` o `LICENSE`.");
+  lines.push("- [x] Avisos de las 12 familias de fuentes OFL en este archivo y en `licenses/FONT-NOTICES.md`.");
+  lines.push("- [ ] Validación legal/DJ de `THIRD_PARTY_NOTICES.md`, `licenses/` y avisos; `LICENSE`/EULA definitivo (`LICENSE-DRAFT.md` es borrador no vinculante).");
+  lines.push("- [ ] Revisión legal de LGPL `@img/sharp-libvips-linux-x64`, CC-BY `caniuse-lite` y MPL/EPL de desarrollo; añadir textos completos si se distribuyen.");
+  lines.push("- [ ] Archivar textos `LICENSE` íntegros por paquete si legal lo exige (actualmente textos principales + avisos de copyright; los originales están en `node_modules`).");
+  lines.push("- [ ] Textos completos de licencias permisivas secundarias (BSD-2/3, MIT-0, 0BSD, Unlicense, CC0, BlueOak, Python-2.0) si se exige autocontenido.");
+  lines.push("- [ ] Consolidar la sustitución de imágenes Norte Barbería y confirmar autoría/cesión de assets propios por Daljomar (si no se consolida, sustituir el stock Unsplash original).");
   lines.push("");
   return lines.join("\n");
 }

@@ -67,7 +67,11 @@ test("Calendario: alta manual desde móvil, disponibilidad y conflicto", async (
   await page.getByRole("combobox", { name: "Servicio", exact: true }).selectOption({ label: `${serviceName} (30 min)` });
   await page.getByRole("combobox", { name: /^(Profesional|Barbero)$/ }).selectOption({ label: `${staffName} Prueba` });
   await page.getByLabel("Hora", { exact: true }).fill("04:00");
-  await page.getByRole("button", { name: /^Crear (?!cliente)/i }).click();
+  await page
+    .locator("form")
+    .filter({ has: page.locator('select[name="customerId"]') })
+    .getByRole("button", { name: /^Crear (?!cliente)/i })
+    .click();
   await expect(page).toHaveURL(/created=BK-/);
   const createdMessage = page.getByRole("status").filter({ hasText: "Reserva creada" });
   await expect(createdMessage).toBeVisible();
@@ -83,7 +87,11 @@ test("Calendario: alta manual desde móvil, disponibilidad y conflicto", async (
   await page.getByRole("combobox", { name: "Servicio", exact: true }).selectOption({ label: `${serviceName} (30 min)` });
   await page.getByRole("combobox", { name: /^(Profesional|Barbero)$/ }).selectOption({ label: `${staffName} Prueba` });
   await page.getByLabel("Hora", { exact: true }).fill("04:00");
-  await page.getByRole("button", { name: /^Crear (?!cliente)/i }).click();
+  await page
+    .locator("form")
+    .filter({ has: page.locator('select[name="customerId"]') })
+    .getByRole("button", { name: /^Crear (?!cliente)/i })
+    .click();
   await expect(page.getByRole("alert").filter({ hasText: "ya no está disponible" })).toBeVisible();
 
   for (const width of [320, 375, 390, 430]) {

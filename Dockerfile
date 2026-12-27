@@ -8,6 +8,12 @@ ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     NEXT_TELEMETRY_DISABLED=1 \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# Prisma's postinstall detects the OpenSSL version at install time; without the
+# openssl binary it falls back to openssl-1.1.x and the runner (Bookworm,
+# OpenSSL 3) cannot find its schema engine.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 RUN corepack enable && corepack prepare pnpm@12.29.0 --activate
 
 FROM base AS deps
@@ -54,6 +60,7 @@ COPY --from=builder --chown=node:node /app/src ./src
 
 RUN mkdir -p /app/backups /backups && chown node:node /app/backups /backups
 
+STOPSIGNAL SIGTERM
 USER node
 EXPOSE 3000
 

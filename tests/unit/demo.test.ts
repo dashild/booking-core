@@ -87,10 +87,12 @@ test("aislamiento de base demo y reglas de seguridad de administradores", async 
     email: process.env.DEMO_ADMIN_EMAIL,
     password: process.env.DEMO_ADMIN_PASSWORD,
     hosts: process.env.DEMO_ALLOWED_DB_HOSTS,
+    names: process.env.DEMO_ALLOWED_DB_NAMES,
   };
   try {
     delete process.env.DEMO_MODE;
     delete process.env.DEMO_ALLOWED_DB_HOSTS;
+    delete process.env.DEMO_ALLOWED_DB_NAMES;
     assert.doesNotThrow(() => assertDemoDatabaseIsolation("postgresql://u:p@real-client-db/x"));
 
     process.env.DEMO_MODE = "true";
@@ -98,14 +100,31 @@ test("aislamiento de base demo y reglas de seguridad de administradores", async 
     process.env.DEMO_ADMIN_PASSWORD = "Demo-Panel-2026!";
     assert.throws(() => assertDemoDatabaseIsolation("postgresql://u:p@demo-branch/x"), /DEMO_ALLOWED_DB_HOSTS/);
     process.env.DEMO_ALLOWED_DB_HOSTS = "demo-branch.example,ep-demo-pooler.example";
-    assert.doesNotThrow(() =>
-      assertDemoDatabaseIsolation("postgresql://u:p@demo-branch.example/x"),
-    );
-    assert.doesNotThrow(() =>
-      assertDemoDatabaseIsolation("postgresql://u:p@ep-demo-pooler.example/x"),
-    );
+    // El host por sí solo no basta: sin DEMO_ALLOWED_DB_NAMES falla cerrado.
     assert.throws(
-      () => assertDemoDatabaseIsolation("postgresql://u:p@real-client-db/x"),
+      () => assertDemoDatabaseIsolation("postgresql://u:p@demo-branch.example/demo_isolated"),
+      /DEMO_ALLOWED_DB_NAMES/,
+    );
+    process.env.DEMO_ALLOWED_DB_NAMES = "demo_isolated";
+    assert.doesNotThrow(() =>
+      assertDemoDatabaseIsolation("postgresql://u:p@demo-branch.example/demo_isolated"),
+    );
+    assert.doesNotThrow(() =>
+      assertDemoDatabaseIsolation("postgresql://u:p@ep-demo-pooler.example/demo_isolated"),
+    );
+    // M8: host permitido pero nombre de base incorrecto (misma instancia).
+    assert.throws(
+      () => assertDemoDatabaseIsolation("postgresql://u:p@demo-branch.example/real_client_db"),
+      /base aislada de la demo/,
+    );
+    // Host incorrecto aunque el nombre coincida.
+    assert.throws(
+      () => assertDemoDatabaseIsolation("postgresql://u:p@real-client-db/demo_isolated"),
+      /base aislada de la demo/,
+    );
+    // URL sin nombre de base: falla cerrado.
+    assert.throws(
+      () => assertDemoDatabaseIsolation("postgresql://u:p@demo-branch.example"),
       /base aislada de la demo/,
     );
     assert.ok(DEMO_BLOCKED_AUTH_PATHS.includes("/change-password"));
@@ -165,6 +184,7 @@ test("aislamiento de base demo y reglas de seguridad de administradores", async 
       ["DEMO_ADMIN_EMAIL", previous.email],
       ["DEMO_ADMIN_PASSWORD", previous.password],
       ["DEMO_ALLOWED_DB_HOSTS", previous.hosts],
+      ["DEMO_ALLOWED_DB_NAMES", previous.names],
     ] as const) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -178,6 +198,7 @@ test("plantilla de demo: selección fail-closed y protecciones intactas", async 
     email: process.env.DEMO_ADMIN_EMAIL,
     password: process.env.DEMO_ADMIN_PASSWORD,
     hosts: process.env.DEMO_ALLOWED_DB_HOSTS,
+    names: process.env.DEMO_ALLOWED_DB_NAMES,
     template: process.env.DEMO_TEMPLATE_SLUG,
   };
   try {
@@ -194,6 +215,7 @@ test("plantilla de demo: selección fail-closed y protecciones intactas", async 
     process.env.DEMO_ADMIN_EMAIL = "demo@centroestetica.test";
     process.env.DEMO_ADMIN_PASSWORD = "Demo-Panel-2026!";
     delete process.env.DEMO_ALLOWED_DB_HOSTS;
+    delete process.env.DEMO_ALLOWED_DB_NAMES;
     const { assertDemoDatabaseIsolation, DEMO_BLOCKED_AUTH_PATHS, demoStaffChangeError } =
       await import("../../src/lib/demo");
     // La variable de plantilla no relaja el aislamiento ni los bloqueos demo.
@@ -202,8 +224,13 @@ test("plantilla de demo: selección fail-closed y protecciones intactas", async 
       /DEMO_ALLOWED_DB_HOSTS/,
     );
     process.env.DEMO_ALLOWED_DB_HOSTS = "demo-branch.example";
+    process.env.DEMO_ALLOWED_DB_NAMES = "demo_isolated";
     assert.throws(
       () => assertDemoDatabaseIsolation("postgresql://u:p@real-client-db/x"),
+      /base aislada de la demo/,
+    );
+    assert.throws(
+      () => assertDemoDatabaseIsolation("postgresql://u:p@demo-branch.example/otra_base"),
       /base aislada de la demo/,
     );
     assert.ok(DEMO_BLOCKED_AUTH_PATHS.includes("/change-password"));
@@ -246,6 +273,7 @@ test("plantilla de demo: selección fail-closed y protecciones intactas", async 
       ["DEMO_ADMIN_EMAIL", previous.email],
       ["DEMO_ADMIN_PASSWORD", previous.password],
       ["DEMO_ALLOWED_DB_HOSTS", previous.hosts],
+      ["DEMO_ALLOWED_DB_NAMES", previous.names],
       ["DEMO_TEMPLATE_SLUG", previous.template],
     ] as const) {
       if (value === undefined) delete process.env[key];

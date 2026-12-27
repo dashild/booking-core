@@ -128,6 +128,8 @@ test("cleanup demo: recuentos esperados por plantilla y guardas del script", () 
   assert.ok(seedSource.includes("DEMO_SEED"));
   assert.ok(seedSource.includes("isDemoMode"));
   assert.ok(seedSource.includes("assertDemoDatabaseIsolation"));
+  assert.ok(seedSource.includes("DEMO_ALLOWED_DB_HOSTS"));
+  assert.ok(seedSource.includes("DEMO_ALLOWED_DB_NAMES"));
 
   const cleanupScriptSource = readFileSync("scripts/cleanup-demo.ts", "utf8");
   assert.ok(cleanupScriptSource.includes("DEMO_CLEANUP"));
@@ -136,6 +138,12 @@ test("cleanup demo: recuentos esperados por plantilla y guardas del script", () 
   assert.ok(cleanupScriptSource.includes("resolveDemoCleanupTargets"));
   assert.ok(cleanupScriptSource.includes("cleanupDemoData"));
   assert.ok(cleanupScriptSource.includes("DEMO_TEMPLATE_SLUG"));
+  assert.ok(cleanupScriptSource.includes("DEMO_ALLOWED_DB_HOSTS"));
+  assert.ok(cleanupScriptSource.includes("DEMO_ALLOWED_DB_NAMES"));
+
+  const demoSource = readFileSync("src/lib/demo.ts", "utf8");
+  assert.ok(demoSource.includes("DEMO_ALLOWED_DB_HOSTS"));
+  assert.ok(demoSource.includes("DEMO_ALLOWED_DB_NAMES"));
 
   const cleanupSource = readFileSync("src/domain/demo-cleanup.ts", "utf8");
   for (const marker of [

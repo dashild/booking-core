@@ -45,6 +45,32 @@ export function readFieldOptions(value: unknown): FieldOptionDisplay[] {
   return options;
 }
 
+export function isEnglishLocale(locale: string | null | undefined): boolean {
+  return (
+    typeof locale === "string" &&
+    locale.trim().toLowerCase().startsWith("en")
+  );
+}
+
+/**
+ * Etiqueta visible de una opción según el idioma del usuario:
+ * `labelEn` si el locale es inglés y no está vacío; si no `labelEs`; si no
+ * el `value` crudo. Así un usuario en inglés no recibe siempre el fallback ES.
+ */
+export function resolveFieldOptionLabel(
+  value: string,
+  options: readonly FieldOptionDisplay[],
+  locale?: string | null,
+): string {
+  const option = options.find((entry) => entry.value === value);
+  if (!option) return value;
+  if (isEnglishLocale(locale) && option.labelEn.trim()) {
+    return option.labelEn;
+  }
+  if (option.labelEs.trim()) return option.labelEs;
+  return value;
+}
+
 export function formatFieldOptionsInput(value: unknown): string {
   return readFieldOptions(value)
     .map((option) => {

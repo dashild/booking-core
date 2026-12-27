@@ -5,10 +5,12 @@ import {
   classifyLicense,
   computeScopes,
   exitCodeForReport,
+  extractCopyrightLines,
   normalizeLicense,
   parseLockfile,
   parseLockfileSnapshots,
   parseSnapshotKey,
+  renderFontNotices,
   renderInventoryMarkdown,
   renderThirdPartyNotices,
   resolveDependencyKey,
@@ -183,6 +185,7 @@ test("normaliza y clasifica licencias permisivas, pocas copyleft y bloqueadas", 
     "Unlicense",
     "CC0-1.0",
     "Python-2.0",
+    "(MIT AND Zlib)",
     "(MIT OR CC0-1.0)",
     "Apache-2.0 AND MIT",
     "MIT and ISC",
@@ -320,7 +323,9 @@ test("los informes renderizan hallazgos y textos pendientes sin declarar cumplim
         scope: "runtime",
         role: "direct-runtime",
         direct: true,
+        author: "Test Author",
         licenseFile: true,
+        copyright: ["Copyright (c) 2026 Test Holder"],
         snapshotKey: "lib-test@1.0.0",
       },
     ],
@@ -334,9 +339,58 @@ test("los informes renderizan hallazgos y textos pendientes sin declarar cumplim
 
   const notices = renderThirdPartyNotices(report);
   assert.match(notices, /BORRADOR/);
-  assert.match(notices, /Textos completos pendientes/);
-  assert.match(notices, /MIT License/);
-  assert.match(notices, /SIL Open Font License 1\.1/);
+  assert.match(notices, /Textos y avisos pendientes/);
+  assert.match(notices, /^MIT License$/m);
+  assert.match(notices, /Apache License\nVersion 2\.0/);
+  assert.match(notices, /SIL OPEN FONT LICENSE\n\nVersion 1\.1 - 26 February 2007/);
   assert.match(notices, /LGPL-3\.0-or-later/);
+  assert.match(notices, /https:\/\/www\.gnu\.org\/licenses\/lgpl-3\.0\.html/);
+  assert.match(notices, /Copyright \(LICENSE\): `Copyright \(c\) 2026 Test Holder`/);
+  assert.match(notices, /Autor \(package\.json\): `Test Author`/);
+  assert.match(notices, /licenses\/FONT-NOTICES\.md/);
   assert.match(notices, /Unsplash/);
+});
+
+test("extrae sólo líneas de copyright reales y descarta prosa y marcadores", () => {
+  const licenseText = [
+    "MIT License",
+    "",
+    "Copyright (c) 2025 Vercel, Inc.",
+    "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+    "Copyright notice that is included in or attached to the work",
+    "Copyright [yyyy] [name of copyright owner]",
+    "Copyright <year> <owner>",
+    "Copyright and related rights for sample code are waived via CC0.",
+    "© 2024 Ejemplo",
+  ].join("\n");
+
+  assert.deepEqual(extractCopyrightLines(licenseText), [
+    "Copyright (c) 2025 Vercel, Inc.",
+    "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+    "© 2024 Ejemplo",
+  ]);
+  assert.deepEqual(extractCopyrightLines("Licencia sin aviso de titular."), []);
+});
+
+test("los avisos OFL incluyen las 12 familias y enlazan la licencia completa", () => {
+  const fontNotices = renderFontNotices();
+  for (const family of [
+    "Bebas Neue",
+    "Manrope",
+    "Inter",
+    "Roboto",
+    "Open Sans",
+    "Lato",
+    "Montserrat",
+    "Poppins",
+    "Raleway",
+    "Nunito",
+    "Oswald",
+    "Playfair Display",
+  ]) {
+    assert.match(fontNotices, new RegExp(family), family);
+  }
+  assert.match(fontNotices, /OFL-1\.1\.txt/);
+  assert.match(fontNotices, /Reserved Font Name/);
+  assert.match(fontNotices, /Copyright 2019 The Bebas Neue Project Authors/);
 });

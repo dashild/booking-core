@@ -22,6 +22,7 @@ import { resolveStaffService } from "./effective-service";
 import { expireExpiredHolds } from "./holds";
 import { hashIdempotencyRequest, IDEMPOTENCY_TTL_MS } from "./idempotency";
 import { lockOccupancyScopes } from "./locks";
+import { allocateResourcesForBookingItem } from "./resources";
 import { BookingError } from "./booking-error";
 import { dateInTimeZone, dayBounds, nextLocalDate } from "./time";
 
@@ -312,7 +313,7 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
           createdByUserId: actorUserId,
         },
       });
-      await createBookingFoundation(tx, {
+      const foundation = await createBookingFoundation(tx, {
         bookingId: created.id,
         service: {
           id: service.id,
@@ -338,6 +339,19 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
         policySnapshot: policySnapshot as unknown as Prisma.InputJsonValue,
         status: bookingStatus,
         now,
+      });
+      // The legacy/manual/public single-item path must allocate required
+      // resources too (exclusive GiST, shared capacity sweep and resource
+      // schedule checks); otherwise resource requirements would be skipped.
+      await allocateResourcesForBookingItem(tx, {
+        bookingId: created.id,
+        bookingItemId: foundation.itemId,
+        serviceId: service.id,
+        variantId: null,
+        occupiedFrom: slot.occupiedFrom,
+        occupiedUntil: slot.allocationUntil,
+        timezone: availabilitySettings.timezone,
+        actor: auditActor,
       });
       const createdReason =
         input.actor?.type === "customer"

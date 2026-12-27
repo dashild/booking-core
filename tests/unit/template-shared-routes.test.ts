@@ -78,13 +78,15 @@ test("manifest de plantilla: negocio y Centro de estética usan marca/colores ac
   assert.equal(manifestShortName("  "), "Booking Core");
 });
 
-test("créditos de plantilla: Norte mantiene terceros/Unsplash y Centro usa assets propios", () => {
+test("créditos de plantilla: Norte y Centro usan assets propios y sin terceros", () => {
   const norte = resolveTemplateCredits(norteBarberiaTemplate);
-  assert.equal(norte.mode, "third-party");
+  assert.equal(norte.mode, "own");
   assert.equal(norte.showBebasFont, true);
-  assert.equal(templateUsesThirdPartyAssets(norteBarberiaTemplate), true);
+  assert.equal(templateUsesThirdPartyAssets(norteBarberiaTemplate), false);
   assert.ok(norte.assetPaths.some((src) => src.startsWith("/images/barber/")));
   assert.ok(norte.assetPaths.includes("/images/barber/logo.svg"));
+  assert.ok(norte.assetPaths.some((src) => src.includes("beard-tall-1000.webp")));
+  assert.equal(/unsplash/i.test(JSON.stringify(norteBarberiaTemplate.assets)), false);
 
   const centro = resolveTemplateCredits(centroEsteticaTemplate);
   assert.equal(centro.mode, "own");
@@ -161,5 +163,6 @@ test("créditos página: usa helper de plantilla y conserva secciones legales", 
   assert.ok(source.includes("getActiveTemplate"));
   assert.ok(source.includes("templateAssets"));
   assert.ok(source.includes("sections.software.notices"));
-  assert.equal(source.includes("unsplash.com"), true);
+  assert.equal(source.includes("unsplash.com"), false);
+  assert.equal(source.includes("sections.photos"), false);
 });

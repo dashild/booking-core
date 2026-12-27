@@ -122,6 +122,8 @@ export const AUDIT_EVENT_LABELS: Record<string, string> = {
   "customer.csv_exported": "CSV de clientes exportado",
   "business.exported": "Datos del negocio exportados",
   "business.imported": "Datos del negocio importados",
+  "report.viewed": "Informe consultado",
+  "report.exported": "Informe exportado",
   "template.changed": "Plantilla de la instalación cambiada",
 };
 
@@ -252,6 +254,8 @@ export const AUDIT_EVENT_TYPES = {
   customerCsvExported: "customer.csv_exported",
   businessExported: "business.exported",
   businessImported: "business.imported",
+  reportViewed: "report.viewed",
+  reportExported: "report.exported",
   templateChanged: "template.changed",
 } as const;
 
@@ -349,6 +353,14 @@ const COMMON_SAFE_FIELDS = [
   "manifestVersion",
   "entityCounts",
   "mediaCount",
+  "reportKey",
+  "format",
+  "filterKeys",
+  "filterHash",
+  "fromDate",
+  "toDate",
+  "compare",
+  "includesFinancial",
   "mfaVerified",
   "role",
   "previousRole",

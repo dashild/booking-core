@@ -3,10 +3,15 @@ allowBuilds:
   "@prisma/engines": true
   esbuild: true
   sharp: true
+  # Optional native watchers/compilers are not needed for Next/Prisma builds;
+  # explicitly deny their install scripts so pnpm 12 frozen installs succeed
+  # without interactive approval.
+  "@parcel/watcher": false
+  "@swc/core": false
 minimumReleaseAgeExclude:
-  - "@dashild/admin@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20 || 0.1.0-alpha.21 || 0.1.0-alpha.22 || 0.1.0-alpha.25 || 0.1.0-alpha.26 || 0.1.0-alpha.27"
-  - "@dashild/cli@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20 || 0.1.0-alpha.21 || 0.1.0-alpha.22 || 0.1.0-alpha.25 || 0.1.0-alpha.26 || 0.1.0-alpha.27"
-  - "@dashild/core@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20 || 0.1.0-alpha.21 || 0.1.0-alpha.22 || 0.1.0-alpha.25 || 0.1.0-alpha.26 || 0.1.0-alpha.27"
-  - "@dashild/prisma@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20 || 0.1.0-alpha.21 || 0.1.0-alpha.22 || 0.1.0-alpha.25 || 0.1.0-alpha.26 || 0.1.0-alpha.27"
+  - "@dashild/admin@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20 || 0.1.0-alpha.21 || 0.1.0-alpha.22 || 0.1.0-alpha.25 || 0.1.0-alpha.26 || 0.1.0-alpha.27 || 0.1.0-alpha.28"
+  - "@dashild/cli@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20 || 0.1.0-alpha.21 || 0.1.0-alpha.22 || 0.1.0-alpha.25 || 0.1.0-alpha.26 || 0.1.0-alpha.27 || 0.1.0-alpha.28"
+  - "@dashild/core@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20 || 0.1.0-alpha.21 || 0.1.0-alpha.22 || 0.1.0-alpha.25 || 0.1.0-alpha.26 || 0.1.0-alpha.27 || 0.1.0-alpha.28"
+  - "@dashild/prisma@0.1.0-alpha.17 || 0.1.0-alpha.18 || 0.1.0-alpha.19 || 0.1.0-alpha.20 || 0.1.0-alpha.21 || 0.1.0-alpha.22 || 0.1.0-alpha.25 || 0.1.0-alpha.26 || 0.1.0-alpha.27 || 0.1.0-alpha.28"
 overrides:
   mysql2: ">=3.27.0"

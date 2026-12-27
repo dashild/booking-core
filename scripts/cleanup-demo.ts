@@ -2,7 +2,8 @@
  * Limpieza de datos ficticios de demostración.
  *
  * Fail-closed: exige DEMO_CLEANUP=true, DEMO_MODE=true y una base permitida por
- * DEMO_ALLOWED_DB_HOSTS (assertDemoDatabaseIsolation siempre). Además,
+ * DEMO_ALLOWED_DB_HOSTS y DEMO_ALLOWED_DB_NAMES (assertDemoDatabaseIsolation
+ * siempre). Además,
  * cleanupDemoData solo borra si BusinessSettings acredita los marcadores demo
  * de la plantilla seleccionada.
  */
@@ -21,14 +22,14 @@ config({ path: ".env.development.local", quiet: true });
 if (process.env.DEMO_CLEANUP !== "true") {
   throw new Error(
     "Define DEMO_CLEANUP=true para eliminar los datos ficticios de demostración. " +
-      "También exige DEMO_MODE=true y DEMO_ALLOWED_DB_HOSTS de la base aislada. " +
+      "También exige DEMO_MODE=true, DEMO_ALLOWED_DB_HOSTS y DEMO_ALLOWED_DB_NAMES de la base aislada. " +
       "Selecciona plantilla con --template norte-barberia|centro-estetica|all o DEMO_TEMPLATE_SLUG (sin variable limpia ambas de forma segura).",
   );
 }
 
 if (!isDemoMode()) {
   throw new Error(
-    "La limpieza de demostración exige DEMO_MODE=true y una base aislada autorizada por DEMO_ALLOWED_DB_HOSTS. " +
+    "La limpieza de demostración exige DEMO_MODE=true y una base aislada autorizada por DEMO_ALLOWED_DB_HOSTS y DEMO_ALLOWED_DB_NAMES. " +
       "No se borran datos demo sin esas protecciones.",
   );
 }
@@ -39,7 +40,7 @@ const targets = resolveDemoCleanupTargets({
   envTemplate: process.env.DEMO_TEMPLATE_SLUG,
 });
 
-// Verifica el host permitido siempre antes de abrir la transacción de borrado.
+// Verifica host y base permitidos siempre antes de abrir la transacción de borrado.
 assertDemoDatabaseIsolation();
 
 async function main() {

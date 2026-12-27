@@ -1,12 +1,33 @@
 [Unit]
 Description=Booking Core scheduler tick (POST /api/scheduler/notifications)
-After=booking-core.service
-Wants=booking-core.service
+After=booking-core.service network-online.target
+Wants=booking-core.service network-online.target
+
+# Solo se habilita con SCHEDULER_MODE=external; con netlify/none desactiva el timer.
+# Requisito: fichero de secreto root:root 0600 en /etc/booking-core/scheduler-secret
+# (mismo valor que SCHEDULER_SECRET de la app; no se carga como variable de entorno).
+# El secreto se lee vía LoadCredential (systemd >=247) en un directorio privado de
+# credenciales. El script /opt/booking-core/deploy/systemd/booking-core-scheduler.sh
+# ejecuta curl con `env -i` (sin heredar DATABASE_URL/BETTER_AUTH_SECRET ni el resto
+# del entorno), lee la cabecera Authorization por stdin (`--config -`) y usa
+# `${APP_PORT:-3000}` como URL por defecto: el secreto nunca viaja en argv ni en `ps`.
 
 [Service]
 Type=oneshot
-EnvironmentFile=/etc/booking-core/booking-core.env
-# Solo aplica con SCHEDULER_MODE=external; si es otro modo, desactiva este timer.
-ExecStart=/usr/bin/curl -fsS -X POST -H "Authorization: Bearer ${SCHEDULER_SECRET}" http://127.0.0.1:${APP_PORT}/api/scheduler/notifications
+# Puerto por defecto si no se sobrescribe APP_PORT en un drop-in/EnvironmentFile mínimo.
+Environment=APP_PORT=3000
+# El secreto lo inyecta systemd en $CREDENTIALS_DIRECTORY/scheduler-secret.
+LoadCredential=scheduler-secret:/etc/booking-core/scheduler-secret
+ExecStart=/bin/sh /opt/booking-core/deploy/systemd/booking-core-scheduler.sh
 TimeoutStartSec=60
+DynamicUser=yes
 NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+LockPersonality=true
+MemoryDenyWriteExecute=true

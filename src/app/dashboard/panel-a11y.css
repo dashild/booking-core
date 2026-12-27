@@ -1,0 +1,33 @@
+/* Panel accessibility helpers (H5). Scoped to the dashboard layout. */
+[data-panel-scope]
+  :where(
+    a[href],
+    button,
+    input,
+    select,
+    textarea,
+    summary,
+    [tabindex]:not([tabindex="-1"])
+  ):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* CalendarKit's local Undo toast duplicates server-side mutation feedback and
+   could suggest a local-only undo; hide only that fixed live-region toast. */
+[data-calendar-shell]
+  .ck-root
+  div[role="status"][aria-live="polite"][class*="ck:fixed"] {
+  display: none !important;
+}
+
+/* Calendar toolbar/dialog touch targets >=44px on mobile and coarse pointers. */
+@media (pointer: coarse), (max-width: 767px) {
+  [data-calendar-shell] .ck-root [role="toolbar"] button,
+  [data-calendar-shell] .ck-root [role="toolbar"] select,
+  [data-calendar-shell] .ck-root [role="dialog"] button,
+  [data-calendar-shell] .ck-root [data-ck-sheet] button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

@@ -15,7 +15,12 @@ import {
   listCustomerConsents,
 } from "../../../domain/customer-extensions";
 import { getCustomerAccount } from "../../../lib/account";
-import { readLocalizedText, readFieldOptions } from "../../../lib/customer-extension-format";
+import {
+  isEnglishLocale,
+  readLocalizedText,
+  readFieldOptions,
+  resolveFieldOptionLabel,
+} from "../../../lib/customer-extension-format";
 
 export const dynamic = "force-dynamic";
 
@@ -25,12 +30,12 @@ function formatFieldValue(
   options: ReturnType<typeof readFieldOptions>,
   yesLabel: string,
   noLabel: string,
+  locale: string | null | undefined,
 ): string {
   if (value === null || value === undefined) return "—";
   if (type === "boolean") return value === true ? yesLabel : noLabel;
   if (type === "select" && typeof value === "string") {
-    const option = options.find((entry) => entry.value === value);
-    return option?.labelEs || value;
+    return resolveFieldOptionLabel(value, options, locale);
   }
   if (typeof value === "string" || typeof value === "number") {
     return String(value);
@@ -65,7 +70,7 @@ export default async function CustomerProfilePage() {
           viewer: "customer",
         }),
       ]);
-    const preferEnglish = user.locale?.toLowerCase().startsWith("en") === true;
+    const preferEnglish = isEnglishLocale(user.locale);
     consentDefinitions = definitions.map((definition) => {
       const title = readLocalizedText(definition.title);
       const body = readLocalizedText(definition.body);
@@ -108,6 +113,7 @@ export default async function CustomerProfilePage() {
           options,
           common("yes"),
           common("no"),
+          user.locale,
         ),
       };
     });

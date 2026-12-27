@@ -17,17 +17,6 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export const dynamic = "force-dynamic";
 
-const photoKeys = [
-  "hero",
-  "barber",
-  "beard",
-  "cut",
-  "fade",
-  "shave",
-  "chair",
-  "tools",
-] as const;
-
 export default async function CreditsPage() {
   const [settings, template] = await Promise.all([
     prisma.businessSettings.findUnique({ where: { id: 1 } }),
@@ -42,12 +31,6 @@ export default async function CreditsPage() {
       {chunks}
     </a>
   );
-  const unsplash = (chunks: ReactNode) => (
-    <a href="https://unsplash.com/license" target="_blank" rel="noreferrer">
-      {chunks}
-    </a>
-  );
-
   return (
     <LegalPage
       title={t("title")}
@@ -64,33 +47,16 @@ export default async function CreditsPage() {
       <p>{t.rich("sections.fonts.panel", { strong, license })}</p>
       <p>{t.rich("sections.fonts.local", { code })}</p>
 
-      {credits.mode === "third-party" ? (
-        <>
-          <h2>{t("sections.photos.heading")}</h2>
-          <p>{t.rich("sections.photos.intro", { unsplash })}</p>
-          <ul>
-            {photoKeys.map((photoKey) => (
-              <li key={photoKey}>
-                <code>public/images/barber/{t(`sections.photos.items.${photoKey}`)}</code>
-              </li>
-            ))}
-          </ul>
-          <p>{t.rich("sections.photos.outro", { code })}</p>
-        </>
-      ) : (
-        <>
-          <h2>{t("sections.templateAssets.heading")}</h2>
-          <p>{t("sections.templateAssets.intro")}</p>
-          <ul>
-            {credits.assetPaths.map((assetPath) => (
-              <li key={assetPath}>
-                <code>{assetPath}</code>
-              </li>
-            ))}
-          </ul>
-          <p>{t("sections.templateAssets.outro")}</p>
-        </>
-      )}
+      <h2>{t("sections.templateAssets.heading")}</h2>
+      <p>{t("sections.templateAssets.intro")}</p>
+      <ul>
+        {credits.assetPaths.map((assetPath) => (
+          <li key={assetPath}>
+            <code>{assetPath}</code>
+          </li>
+        ))}
+      </ul>
+      <p>{t("sections.templateAssets.outro")}</p>
 
       <h2>{t("sections.software.heading")}</h2>
       <ul>

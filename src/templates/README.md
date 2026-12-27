@@ -21,8 +21,13 @@ src/templates/
   `tests/unit/templates.test.ts`.
 - Los assets propios viven en `public/images/<plantilla>/`; Centro de estética
   usa SVG/WebP propios creados para BookingCore en `public/images/estetica/`
-  (sin fotografías de terceros ni Unsplash). Norte Barbería mantiene sus
-  assets actuales en `public/images/barber/`.
+  (ilustraciones SVG/WebP propias declaradas por BookingCore). Norte Barbería
+  usa ilustraciones SVG/WebP/JPG propias en `public/images/barber/`
+  (`hero.svg`, `chair.svg`, `fade.svg`, `beard.svg`, `beard-tall.svg`,
+  `tools.svg`, `cut.svg`, `barber.svg`, `shave.svg`, `og.svg`, `logo.svg` y
+  derivados; sin stock de terceros) declaradas propias por BookingCore.
+  En ambos casos la autoría/cesión formal por Daljomar y la revisión legal
+  siguen pendientes (`BC-LIC-01`); ver `docs/asset-provenance.md`.
 
 ## Contrato (`TemplateDefinition`)
 

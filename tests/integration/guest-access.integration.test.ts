@@ -11,9 +11,11 @@ import { dateInTimeZone, localTimeToInstant } from "../../src/domain/availabilit
 import { expirePendingBooking } from "../../src/domain/booking-lifecycle";
 import { BookingError, createBooking } from "../../src/domain/bookings";
 import {
+  GUEST_VERIFICATION_TTL_MS,
   cancelGuestBooking,
   createGuestBookingArtifacts,
   getBookingForGuestToken,
+  hashBookingAccessToken,
   verifyGuestEmailByCode,
   verifyGuestEmailByToken,
 } from "../../src/domain/guest-access";
@@ -149,6 +151,23 @@ test("invitado: token de acceso gestionable, verificación link y autoConfirm tr
     assert.equal(artifacts.verification?.method, "link");
     const rawLink = artifacts.verification?.method === "link" ? artifacts.verification.token : "";
 
+    // Tokens/enlaces solo se persisten hasheados y acotados a su reserva.
+    const storedAccess = await prisma.bookingAccessToken.findFirstOrThrow({
+      where: { bookingId: booking.id },
+    });
+    assert.equal(storedAccess.bookingId, booking.id);
+    assert.notEqual(storedAccess.tokenHash, artifacts.accessToken);
+    assert.equal(
+      storedAccess.tokenHash,
+      hashBookingAccessToken(artifacts.accessToken),
+    );
+    const storedLink = await prisma.guestVerification.findFirstOrThrow({
+      where: { bookingId: booking.id, method: "link" },
+    });
+    assert.ok(storedLink.tokenHash);
+    assert.notEqual(storedLink.tokenHash, rawLink);
+    assert.equal(storedLink.tokenHash, hashBookingAccessToken(rawLink));
+
     assert.equal(await getBookingForGuestToken("invalid-token-value"), null);
     const viewed = await getBookingForGuestToken(artifacts.accessToken, now);
     assert.equal(viewed?.id, booking.id);
@@ -199,6 +218,63 @@ test("invitado: verificar OTP no aprueba una reserva que requiere confirmación 
     const saved = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
     assert.equal(saved.status, "pending");
     assert.ok(saved.guestEmailVerifiedAt);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("invitado: verificación caducada (enlace y OTP) no acredita el correo ni confirma", async () => {
+  const f = await prepareFixture(true);
+  try {
+    const now = new Date();
+    const booking = await createBooking({
+      customerId: f.customer.id,
+      staffId: f.staff.id,
+      serviceId: f.service.id,
+      startsAt: f.startsAt,
+      source: "online",
+      guestVerificationRequired: true,
+      actor: { type: "customer" },
+    }, now);
+
+    const linkArtifacts = await createGuestBookingArtifacts(booking.id, {
+      requireVerification: true,
+      method: "link",
+      now,
+    });
+    const rawLink =
+      linkArtifacts.verification?.method === "link"
+        ? linkArtifacts.verification.token
+        : "";
+    const expiredAt = new Date(now.getTime() + GUEST_VERIFICATION_TTL_MS + 1_000);
+    await assert.rejects(
+      verifyGuestEmailByToken(rawLink, expiredAt),
+      (error: unknown) => error instanceof BookingError,
+    );
+
+    const otpArtifacts = await createGuestBookingArtifacts(booking.id, {
+      requireVerification: true,
+      method: "otp",
+      now,
+    });
+    const code =
+      otpArtifacts.verification?.method === "otp"
+        ? otpArtifacts.verification.code
+        : "";
+    await assert.rejects(
+      verifyGuestEmailByCode(booking.reference, code, expiredAt),
+      (error: unknown) => error instanceof BookingError,
+    );
+
+    const saved = await prisma.booking.findUniqueOrThrow({
+      where: { id: booking.id },
+    });
+    assert.equal(saved.status, "pending");
+    assert.equal(saved.guestEmailVerifiedAt, null);
+    const unconsumed = await prisma.guestVerification.count({
+      where: { bookingId: booking.id, consumedAt: null },
+    });
+    assert.equal(unconsumed, 2);
   } finally {
     await f.cleanup();
   }

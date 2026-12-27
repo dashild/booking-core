@@ -247,7 +247,11 @@ test("Panel: reprogramar reserva y reenviar notificación fallida", async ({ pag
     label: `${staffName} Prueba`,
   });
   await page.getByLabel("Hora", { exact: true }).fill("03:00");
-  await page.getByRole("button", { name: /^Crear (?!cliente)/i }).click();
+  await page
+    .locator("form")
+    .filter({ has: page.locator('select[name="customerId"]') })
+    .getByRole("button", { name: /^Crear (?!cliente)/i })
+    .click();
   await expect(page).toHaveURL(/created=BK-/);
   const statusMessage = await page
     .getByRole("status")

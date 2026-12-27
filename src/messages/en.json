@@ -151,7 +151,7 @@
         "credits": "Credits"
       },
       "demoLink": "Try the panel · demo ({code})",
-      "photos": "Photography: Unsplash"
+      "photos": "Illustrations: BookingCore"
     },
     "hero": {
       "eyebrow": "Urban barbershop",
@@ -497,7 +497,7 @@
             },
             "ip": {
               "heading": "3. Intellectual and industrial property",
-              "body": "Texts, designs, logos, images, code and other contents are protected by intellectual or industrial property rights. Reproduction, distribution or transformation without authorisation is prohibited, except for personal use and legal exceptions. Demo photographs come from Unsplash, and the Bebas Neue and Manrope typefaces are distributed under the OFL licence."
+              "body": "Texts, designs, logos, images, code and other contents are protected by intellectual or industrial property rights. Reproduction, distribution or transformation without authorisation is prohibited, except for personal use and legal exceptions. Demo illustrations and visual assets are owned by BookingCore; the Bebas Neue and Manrope typefaces and panel fonts are distributed under the OFL licence."
             },
             "liability": {
               "heading": "4. Limitation of liability",
@@ -511,7 +511,7 @@
         },
         "credits": {
           "metaTitle": "Credits and licences",
-          "description": "Fonts, photographs and licences used in the template.",
+          "description": "Fonts, illustrations and licences used in the templates.",
           "title": "Credits and licences",
           "updated": "22 December 2026",
           "sections": {
@@ -523,21 +523,6 @@
               },
               "panel": "<strong>Panel fonts</strong> — Inter, Roboto, Open Sans, Lato, Montserrat, Poppins, Raleway, Nunito, Oswald and Playfair Display, from Google Fonts, distributed under the <license>SIL Open Font License 1.1</license>.",
               "local": "Fonts are bundled as local <code>WOFF2</code> files in <code>public/fonts/</code> to avoid relying on third-party requests."
-            },
-            "photos": {
-              "heading": "Photographs",
-              "intro": "The demo images are stock photographs from <unsplash>Unsplash</unsplash> and are used as visual placeholders. The Unsplash licence allows free commercial use without mandatory attribution. They do not depict real members of staff or customers of the business: replace them with your own photos before publishing a client's website.",
-              "outro": "The social image <code>public/images/barber/og.jpg</code> is composed from <code>hero-1600.webp</code> and the template logo.",
-              "items": {
-                "hero": "hero-1600.webp / hero-800.webp (cover)",
-                "barber": "barber-1000.webp (team and gallery)",
-                "beard": "beard-1000.webp (philosophy)",
-                "cut": "cut-1000.webp (gallery)",
-                "fade": "fade-1000.webp (gallery)",
-                "shave": "shave-1000.webp (philosophy)",
-                "chair": "chair-1000.webp (gallery)",
-                "tools": "tools-1000.webp (gallery)"
-              }
             },
             "software": {
               "heading": "Software",
@@ -1210,17 +1195,35 @@
       "week": "Week",
       "month": "Month",
       "agenda": "Upcoming",
-      "list": "List"
+      "resource": "Resources",
+      "list": "List",
+      "aria": "Calendar view"
     },
     "legend": {
       "title": "Legend",
+      "aria": "Calendar statuses and event types",
+      "statusesTitle": "Booking statuses",
+      "typesTitle": "Event types",
       "pending": "Pending",
       "confirmed": "Confirmed",
       "inProgress": "In progress",
       "completed": "Completed",
       "cancelled": "Cancelled",
       "noShow": "No-show",
-      "blocked": "Blocked"
+      "interrupted": "Interrupted",
+      "expired": "Expired",
+      "blocked": "Blocked",
+      "types": {
+        "booking": "Booking",
+        "group_session": "Group session",
+        "absence": "Absence",
+        "block": "Block",
+        "closure": "Closure or holiday",
+        "resource_block": "Resource block",
+        "schedule_exception": "Schedule exception",
+        "conflict": "Conflict",
+        "margin": "Margin"
+      }
     },
     "today": "Today",
     "createEvent": "Create appointment",
@@ -1236,7 +1239,94 @@
     "loadError": "Could not load calendar bookings.",
     "filterBy": "Filter by {label}",
     "filterAria": "Filter by {label}",
-    "all": "All"
+    "all": "All",
+    "createdNotice": "Booking created: {reference}.",
+    "noStaffProfile": "Your user has no linked {staff} profile.",
+    "createToggle": "+ Create {booking}",
+    "mutationUnavailable": "The “{action}” action is not available on the server yet.",
+    "mutationError": "Could not complete the change. Server data has been reloaded.",
+    "filters": {
+      "legend": "Calendar filters",
+      "resource": "Resource",
+      "service": "Service",
+      "category": "Category",
+      "status": "Status",
+      "type": "Type",
+      "sessions": "Sessions",
+      "timeline": "Timeline",
+      "timelineStaff": "Staff",
+      "timelineResources": "Resources",
+      "filterLabel": "Filter {label}",
+      "allResources": "All resources",
+      "allServices": "All services",
+      "allCategories": "All categories",
+      "allStatuses": "All statuses",
+      "allTypes": "All types",
+      "sessionsAll": "All sessions",
+      "sessionsHide": "Hide group sessions",
+      "clear": "Clear filters"
+    },
+    "list": {
+      "title": "Event list",
+      "description": "Accessible alternative to drag and drop for the visible range.",
+      "empty": "No events in the selected range.",
+      "openBooking": "Open booking {reference}",
+      "manage": "Manage",
+      "manageAria": "Manage {title}",
+      "viewDetail": "View details",
+      "nonBookingDetail": "Event details: {title}",
+      "capacity": "Capacity: {booked}/{capacity}",
+      "capacityOnly": "Capacity: {capacity}",
+      "conflict": "Availability conflict",
+      "staff": "Staff",
+      "resource": "Resource",
+      "noStaff": "No staff",
+      "noResource": "No resource",
+      "unassigned": "Unassigned"
+    },
+    "edit": {
+      "title": "Edit appointment",
+      "description": "Change the date, time, duration, staff member or resource. The server validates availability.",
+      "date": "Date",
+      "time": "Time",
+      "duration": "Duration (min)",
+      "staff": "Staff",
+      "resource": "Resource",
+      "keepStaff": "Keep staff",
+      "keepResource": "Keep resource",
+      "save": "Save changes",
+      "saving": "Saving…",
+      "cancel": "Cancel",
+      "close": "Close",
+      "invalid": "Check the date, time and duration.",
+      "saveSuccess": "Appointment updated."
+    },
+    "drag": {
+      "savingMove": "Rescheduling the appointment…",
+      "savingResize": "Updating the duration…",
+      "savingStaff": "Changing the staff member…",
+      "savingResource": "Changing the resource…"
+    },
+    "regionAria": "Interactive calendar",
+    "actions": {
+      "move": "Move booking",
+      "resize": "Change duration",
+      "staff": "Change staff member",
+      "resource": "Change resource"
+    },
+    "errors": {
+      "invalid": "Check the calendar data.",
+      "unavailable": "The action is not available for this booking.",
+      "conflict": "The slot overlaps another occupancy.",
+      "forbidden": "You do not have permission to modify the calendar.",
+      "unauthenticated": "Your session has expired. Please sign in again.",
+      "stepUpRequired": "Confirm your identity to continue.",
+      "mfaRequired": "You must enable two-step verification to continue.",
+      "securityCheckFailed": "We could not verify your session. Sign in again or confirm your identity to continue.",
+      "rateLimited": "The public demo limits changes per IP. Try again in a few minutes.",
+      "demoIsolation": "The demo database is not authorized.",
+      "internal": "Could not complete the calendar action."
+    }
   },
   "notifications": {
     "title": "Notifications",
@@ -1893,6 +1983,135 @@
       "empty": "There are no records to export."
     }
   },
+  "dashboard": {
+    "a11y": {
+      "skipToContent": "Skip to content",
+      "table": "Table"
+    },
+    "filters": {
+      "period": "Period",
+      "from": "From",
+      "to": "To",
+      "compare": "Compare with previous period"
+    },
+    "header": {
+      "notifications": "Notifications",
+      "notificationsUnread": "Notifications: {count} unread"
+    },
+    "comparison": {
+      "delta": "vs previous period: {delta}",
+      "noPrevious": "No comparable previous period"
+    },
+    "widgets": {
+      "quick": {
+        "title": "Quick actions",
+        "description": "Shortcuts for the most frequent business tasks.",
+        "aria": "Quick actions",
+        "actions": {
+          "newBooking": "New booking",
+          "newCustomer": "New customer",
+          "newService": "New service",
+          "newStaff": "New staff member",
+          "calendar": "View calendar",
+          "availability": "Availability",
+          "settings": "Settings"
+        }
+      },
+      "overview": {
+        "title": "Business summary",
+        "description": "Bookings, services, occupancy and amounts for the selected period.",
+        "bookings": "Bookings in period",
+        "bookingsDescription": "{confirmed} confirmed · {pending} pending",
+        "services": "Services performed",
+        "servicesDescription": "Completed items in the period",
+        "occupancy": "Planned occupancy",
+        "occupancyDescription": "{booked} h of {available} h available",
+        "occupancyNoAvailability": "No available hours in the period",
+        "cancelled": "Cancelled",
+        "cancelledDescription": "Rate: {rate}",
+        "noShow": "No-shows",
+        "noShowDescription": "Rate: {rate}",
+        "forecast": "Forecast amount",
+        "forecastDescription": "Committed value, not collected",
+        "realized": "Realized amount",
+        "realizedDescription": "Value of completed services, not collected",
+        "collected": "Collected payments",
+        "collectedValue": "—",
+        "collectedDescription": "No payment information available"
+      },
+      "upcoming": {
+        "title": "Upcoming appointments",
+        "description": "Chronological list of pending or confirmed bookings.",
+        "empty": "No upcoming bookings.",
+        "reference": "Reference",
+        "customer": "Customer",
+        "service": "Service",
+        "staff": "Staff",
+        "startsAt": "Start",
+        "status": "Status",
+        "statuses": {
+          "pending": "Pending",
+          "confirmed": "Confirmed",
+          "in_progress": "In progress",
+          "completed": "Completed",
+          "cancelled": "Cancelled",
+          "no_show": "No-show",
+          "interrupted": "Interrupted",
+          "expired": "Expired"
+        }
+      },
+      "chart": {
+        "title": "Bookings and occupancy per day",
+        "description": "Bookings and planned occupancy percentage per day in the period.",
+        "day": "Day",
+        "summary": "Total bookings: {bookings}. Average occupancy: {occupancy}.",
+        "empty": "No data for the period.",
+        "bookings": "Bookings",
+        "occupancy": "Occupancy (%)",
+        "previousBookings": "Bookings (previous period)",
+        "previousOccupancy": "Occupancy (% previous period)"
+      },
+      "top": {
+        "title": "Top services, variants and packs",
+        "description": "Period ranking by booked and completed units.",
+        "empty": "No activity in the period.",
+        "kind": "Type",
+        "name": "Name",
+        "booked": "Units",
+        "completed": "Completed",
+        "service": "Service",
+        "variant": "Variant",
+        "pack": "Pack"
+      },
+      "sessions": {
+        "title": "Sessions and capacity",
+        "description": "Group session seats and committed resource capacity.",
+        "sessions": "Sessions in period",
+        "seats": "Occupied / offered seats",
+        "seatsDescription": "{occupied} of {capacity} seats occupied",
+        "fillRate": "Seat occupancy",
+        "fillRateDescription": "Weighted: {weighted}",
+        "belowMinimum": "Sessions below minimum",
+        "belowMinimumDescription": "{count} sessions need review",
+        "sharedPeak": "Shared resource peak",
+        "sharedPeakDescription": "{peak} of {capacity} concurrent",
+        "exclusivePeak": "Committed exclusive resources",
+        "exclusivePeakDescription": "{count} resources with bookings",
+        "resourceConflicts": "Capacity conflicts",
+        "resourceConflictsDescription": "{count} resources exceed capacity"
+      },
+      "customers": {
+        "title": "New and returning customers",
+        "description": "Canonical customers in the period, excluding merged records.",
+        "newCustomers": "New customers",
+        "newDescription": "First valid booking in the period",
+        "recurring": "Returning customers",
+        "recurringDescription": "With a valid booking before the period",
+        "total": "Unique customers in period",
+        "totalDescription": "Excluded {excluded} merged records"
+      }
+    }
+  },
   "errors": {
     "generic": "An unexpected error occurred.",
     "network": "Could not connect. Please try again.",
@@ -2164,7 +2383,74 @@
       "account.claimCodeSent": "We sent a 6-digit code to the email on the record. Enter it to verify ownership.",
       "account.claimUnderReview": "Request recorded. The business will review the claim before linking the history.",
       "account.claimCodeVerifiedUnderReview": "Code verified. The business will review the claim before linking the history.",
-      "account.mergeConfirmationRegistered": "Confirmation recorded. The business can complete the merge when the other holder also confirms."
+      "account.mergeConfirmationRegistered": "Confirmation recorded. The business can complete the merge when the other holder also confirms.",
+      "calendar.ElRecursoNoTieneHorarioEfectivo": "The resource has no effective schedule for that interval.",
+      "calendar.SoloSePuedenModificarReservasPendientes": "Only pending or confirmed bookings can be modified.",
+      "calendar.ItemDeReservaNoEncontrado": "Booking item not found.",
+      "calendar.IndicaElItemDeLaReserva": "Specify the booking item to modify.",
+      "calendar.SoloSePuedenMoverReservasPendientes": "Only pending or confirmed bookings can be moved.",
+      "calendar.LaReservaNecesitaUnProfesionalPara": "The booking needs a staff member before it can be moved.",
+      "calendar.ElProfesionalSeleccionadoNoEstaDisponible": "The selected staff member is not available.",
+      "calendar.ElProfesionalSeleccionadoNoPuedeRealizar": "The selected staff member cannot perform this service.",
+      "calendar.LaDuracionDebeEstarEntre1": "Duration must be between 1 and 1440 minutes.",
+      "calendar.SoloSePuedeCambiarLaDuracion": "Duration can only be changed for bookings with a single active item.",
+      "calendar.LosPacksTienenDuracionFijaCambia": "Packs have a fixed duration; change the service or variant.",
+      "calendar.LaNuevaDuracionSeSolapaCon": "The new duration overlaps another occupancy.",
+      "calendar.ElRecursoSeleccionadoNoEsValido": "The selected resource is not valid for this service.",
+      "calendar.ElItemNoTieneUnaAsignacion": "The item has no active resource allocation to replace.",
+      "calendar.ElRecursoEstaBloqueadoEnEse": "The resource is blocked at that time.",
+      "calendar.ElRecursoExclusivoEstaOcupadoEn": "The exclusive resource is occupied at that time.",
+      "calendar.ElRecursoExclusivoEstaOcupadoPor": "The exclusive resource is occupied by a shared use.",
+      "calendar.ElRecursoCompartidoEstaOcupadoPor": "The shared resource is occupied by an exclusive use.",
+      "calendar.LaCapacidadCompartidaDelRecursoEsta": "The shared resource capacity is full.",
+      "calendar.ElRecursoAcabaDeOcuparseVuelve": "The resource has just been taken. Please try again.",
+      "calendar.ReservaNoEncontrada": "Booking not found.",
+      "calendar.ElProfesionalSeleccionadoNoEsValido": "The selected staff member is not valid.",
+      "calendar.ElEstadoSeleccionadoNoEsValido": "The selected status is not valid.",
+      "calendar.ElTipoDeEventoSeleccionadoNo": "The selected event type is not valid.",
+      "calendar.ElRecursoSeleccionadoNoEsValido2": "The selected resource is not valid.",
+      "calendar.ElServicioSeleccionadoNoEsValido": "The selected service is not valid.",
+      "calendar.LaCategoriaSeleccionadaNoEsValida": "The selected category is not valid.",
+      "calendar.LaVistaDeTimelineNoEs": "The timeline view is not valid.",
+      "calendar.NoAutenticado": "Not authenticated.",
+      "calendar.SinPermisoParaVerElCalendario": "You do not have permission to view the calendar.",
+      "calendar.ParametrosDelCalendarioNoValidos": "Invalid calendar parameters.",
+      "calendar.NoSePudieronCargarLosEventos": "Could not load calendar events.",
+      "calendar.FechaDelCalendarioNoValida": "Invalid calendar date.",
+      "calendar.NoSePudieronCargarLasReservas": "Could not load calendar bookings.",
+      "calendar.BaseDemoNoAutorizada": "Unauthorized demo database.",
+      "calendar.LaDemoPublicaLimitaLosCambios": "The public demo limits changes per IP. Try again in a few minutes.",
+      "calendar.NoSePudoCompletarLaAccion": "Could not complete the calendar action.",
+      "calendar.DatosDeMovimientoNoValidos": "Invalid move data.",
+      "calendar.IndicaElNuevoInicioIsoO": "Provide the new ISO start or date and time.",
+      "calendar.IndicaElInicioIsoOFecha": "Provide either the ISO start or date and time, not both.",
+      "calendar.DatosDeProfesionalNoValidos": "Invalid staff data.",
+      "calendar.DuracionDeReservaNoValida": "Invalid booking duration.",
+      "calendar.RecursoNoValido": "Invalid resource.",
+      "calendar.RevisaLosDatosDeLaReserva": "Check the booking data.",
+      "calendar.LaHoraNoEsValida": "The time is not valid.",
+      "calendar.SinPermisoParaCrearReservas": "You do not have permission to create bookings.",
+      "calendar.SinPermisoParaCrearClientes": "You do not have permission to create customers.",
+      "calendar.RevisaLosDatosDelCliente": "Check the customer data.",
+      "calendar.IndicaElNombre": "Enter the first name.",
+      "calendar.IndicaLosApellidos": "Enter the last name.",
+      "calendar.IndicaUnTelefonoValido": "Enter a valid phone number.",
+      "calendar.IntroduceUnTelefonoValidoConPrefijo": "Enter a valid phone number, with a country code if applicable.",
+      "calendar.NoSePudoCrearElCliente": "Could not create the customer. Please try again.",
+      "calendar.LaReservaYaEstabaEnEse": "The booking was already at that time.",
+      "calendar.ReservaReprogramada": "Booking rescheduled.",
+      "calendar.LaReservaYaTieneEseProfesional": "The booking already has that staff member.",
+      "calendar.ProfesionalDeLaReservaActualizado": "Booking staff member updated.",
+      "calendar.LaReservaYaTeniaEsaDuracion": "The booking already had that duration.",
+      "calendar.DuracionDeLaReservaActualizada": "Booking duration updated.",
+      "calendar.LaReservaYaUsaEseRecurso": "The booking already uses that resource.",
+      "calendar.RecursoDeLaReservaActualizado": "Booking resource updated.",
+      "calendar.SinPermisoParaModificarElCalendario": "You do not have permission to modify the calendar.",
+      "calendar.NoTienesPermisoParaModificarReservas": "You do not have permission to modify another staff member's bookings.",
+      "calendar.SinPermisoParaVerLaAgenda": "You do not have permission to view another staff member's schedule.",
+      "calendar.ElClienteNoPuedeRealizarNuevas": "The customer cannot make new online bookings. Contact the business.",
+      "calendar.ElProfesionalNoPuedeRealizarEste": "The staff member cannot perform this service.",
+      "calendar.customerCannotBookOnlineProfile": "New online bookings cannot be made with this profile. Contact the business."
     }
   },
   "auth": {
@@ -2337,7 +2623,7 @@
         "siteName": "Norte Barbería"
       },
       "footer": {
-        "photos": "Photography: Unsplash"
+        "photos": "Illustrations: BookingCore"
       },
       "hero": {
         "eyebrow": "Urban barbershop",
@@ -2521,6 +2807,87 @@
         "friday": "Friday",
         "saturday": "Saturday"
       }
+    }
+  },
+  "reports": {
+    "title": "Reports",
+    "tableRegion": "Table: {title}",
+    "description": "Aggregated business, staff, resources, sessions and ranking reports. No customer personal data.",
+    "forbidden": "You do not have permission to view reports.",
+    "empty": "No data for the selected filters in this period.",
+    "emptyTable": "No data to display.",
+    "definitions": {
+      "overview": {
+        "title": "Summary",
+        "description": "Business indicators, services, customers, occupancy, sessions and rankings."
+      },
+      "staff": {
+        "title": "Staff productivity",
+        "description": "Occupancy, performed services, cancellations and no-shows per staff member."
+      },
+      "resources": {
+        "title": "Resources and capacity",
+        "description": "Usage, peak concurrency and committed capacity for shared and exclusive resources."
+      },
+      "sessions": {
+        "title": "Group sessions",
+        "description": "Sessions, occupied and available seats, attendance and minimums."
+      },
+      "catalog": {
+        "title": "Top services, variants and packs",
+        "description": "Period ranking by booked and completed units."
+      },
+      "financial": {
+        "title": "Amounts and collections",
+        "description": "Forecast, realized and collected amounts (— in 1.0)."
+      }
+    },
+    "filters": {
+      "legend": "Report filters",
+      "report": "Report",
+      "from": "From",
+      "to": "To",
+      "staff": "Staff member",
+      "allStaff": "All staff members",
+      "service": "Service",
+      "allServices": "All services",
+      "resource": "Resource",
+      "allResources": "All resources",
+      "category": "Category",
+      "allCategories": "All categories",
+      "status": "Status",
+      "allStatuses": "All statuses",
+      "compare": "Compare with previous period",
+      "apply": "Apply filters",
+      "reset": "Clear filters"
+    },
+    "statuses": {
+      "pending": "Pending",
+      "confirmed": "Confirmed",
+      "in_progress": "In progress",
+      "completed": "Completed",
+      "cancelled": "Cancelled",
+      "no_show": "No-show",
+      "interrupted": "Interrupted",
+      "expired": "Expired"
+    },
+    "scope": {
+      "staffOnly": "Your report scope is limited to your own data."
+    },
+    "compare": {
+      "note": "Compared with the previous period: {period}."
+    },
+    "export": {
+      "csv": "Export CSV",
+      "pdf": "Export PDF",
+      "aria": "Export {format} for report {report}"
+    },
+    "financial": {
+      "note": "Forecast and realized amounts are separated; collected payments: — (no payment module in 1.0)."
+    },
+    "errors": {
+      "invalidFilters": "The filters are not valid. Check dates, status and identifiers.",
+      "generic": "The report could not be loaded."
     }
   }
 }

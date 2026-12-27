@@ -192,14 +192,17 @@ importers:
         specifier: 1.7.32
         version: 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-auth@1.7.32(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@22.20.8)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(typescript@5.9.3))(@types/react@19.3.4)(mysql2@3.27.0(@types/node@22.20.8))(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(prisma@7.10.1(@types/node@22.20.8)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(better-call@1.4.6(zod@4.6.7))(nanostores@1.5.5)
       '@dashild/admin':
-        specifier: 0.1.0-alpha.27
-        version: 0.1.0-alpha.27(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)(valibot@1.4.2(typescript@5.9.3))
+        specifier: 0.1.0-alpha.28
+        version: 0.1.0-alpha.28(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)(valibot@1.4.2(typescript@5.9.3))
       '@dashild/core':
-        specifier: 0.1.0-alpha.27
-        version: 0.1.0-alpha.27
+        specifier: 0.1.0-alpha.28
+        version: 0.1.0-alpha.28
       '@js-temporal/polyfill':
         specifier: 0.5.1
         version: 0.5.1
+      '@pdf-lib/fontkit':
+        specifier: 1.1.1
+        version: 1.1.1
       '@prisma/adapter-pg':
         specifier: 7.10.1
         version: 7.10.1
@@ -227,6 +230,9 @@ importers:
       nodemailer:
         specifier: ^11.2.0
         version: 11.2.0
+      pdf-lib:
+        specifier: 1.17.1
+        version: 1.17.1
       pg:
         specifier: ^8.16.3
         version: 8.23.1
@@ -253,11 +259,11 @@ importers:
         specifier: ^4.14.1
         version: 4.14.1(playwright-core@1.66.0)
       '@dashild/cli':
-        specifier: 0.1.0-alpha.27
-        version: 0.1.0-alpha.27
+        specifier: 0.1.0-alpha.28
+        version: 0.1.0-alpha.28
       '@dashild/prisma':
-        specifier: 0.1.0-alpha.27
-        version: 0.1.0-alpha.27
+        specifier: 0.1.0-alpha.28
+        version: 0.1.0-alpha.28
       '@playwright/test':
         specifier: 1.66.0
         version: 1.66.0
@@ -542,25 +548,25 @@ packages:
   '@better-fetch/fetch@1.3.3':
     resolution: {integrity: sha512-U6SlDt/GUWtK2JAxS/NhdoYTEim+EL1G5byz2TUj83KjLZBUpYzb5SmX0aXaCnbGkAjFKnV/o/0+cyXMbEcqqg==}
 
-  '@dashild/admin@0.1.0-alpha.27':
-    resolution: {integrity: sha512-6uAbBNvxaGVwyZPoPZfKmn/+JkE1kR97dwo6U5XPEcmpeqo2PVhdDsSHAPpPzUjt+59OTCMD117xdwAsirBD6A==}
+  '@dashild/admin@0.1.0-alpha.28':
+    resolution: {integrity: sha512-36AV9uZZuUqxlZkv4Y05GGQLq18f3lcGlt3GVs2sqtvmMq8MUuNuH7tOn+2uytGRXQGMTOnslYQowkKhVIeSzA==}
     engines: {node: '>=22'}
     peerDependencies:
       next: '>=15'
       react: '>=19'
       react-dom: '>=19'
 
-  '@dashild/cli@0.1.0-alpha.27':
-    resolution: {integrity: sha512-B2C++B66WGS5YCWw09GE6QYvndaNLdVRUk2hqlaCmLeMv2Yz47tDTzAuAcFPaWVkbks6/+c4DnRLgguL1vSolA==}
+  '@dashild/cli@0.1.0-alpha.28':
+    resolution: {integrity: sha512-TR3Fh7fMj+3NnU/CDxhYDgnYe6giJ0phLZA0yYy/jv53fPi7hqFdfEj5JPH913+pf98yfUIEN6O/YsFpIc/+Sw==}
     engines: {node: '>=22'}
     hasBin: true
 
-  '@dashild/core@0.1.0-alpha.27':
-    resolution: {integrity: sha512-IGUZ+63eBQM0WDZ/hI2JhsaSc/EE674FIpKBpDT867ur25BY/0OgR/awE6y0HmPuzGh2JrjQvDOeJu06R3I+nw==}
+  '@dashild/core@0.1.0-alpha.28':
+    resolution: {integrity: sha512-bLZjF1OFwI4TInB2L8vsQwpMc2DJtq9sSQ9eE4TAlAL/QY91xgH2/u40uzNWDT+zynk6GoPHar2yXaUpUu8fiw==}
     engines: {node: '>=22'}
 
-  '@dashild/prisma@0.1.0-alpha.27':
-    resolution: {integrity: sha512-m+mPZdNtb6y40MQT2acVsYSB7v4qfc1vvpZAqHkm/xAj5ZO9g/Fsfz3t7DjlfYJjCll+eMTILkgFzjFCciwUKA==}
+  '@dashild/prisma@0.1.0-alpha.28':
+    resolution: {integrity: sha512-7fXxaMBmApq7zCrQXkw5W7JT6Akr4JyA3lTluKIR+Ek0BODnpFakpgF2o2Q1h4sBxfSkdDRtQT69DOngMOjY5Q==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -1383,6 +1389,15 @@ packages:
   '@parcel/watcher@2.6.0':
     resolution: {integrity: sha512-7FNeNl8NCE7aINx7WXiKQrPYZWC/hvrTsmk6zmxbI7LTXE7hVek/n8AfVgpe2y82zl3w0HvCHN0bVKMBoJcC0w==}
     engines: {node: '>= 10.0.0'}
+
+  '@pdf-lib/fontkit@1.1.1':
+    resolution: {integrity: sha512-KjMd7grNapIWS/Dm0gvfHEilSyAmeLvrEGVcqLGi0VYebuqqzTbgF29efCx7tvx+IEbG3zQciRSWl3GkUSvjZg==}
+
+  '@pdf-lib/standard-fonts@1.0.0':
+    resolution: {integrity: sha512-hU30BK9IUN/su0Mn9VdlVKsWBS6GyhVfqjwl1FjZN4TxP6cCw0jP2w7V3Hf5uX7M0AZJ16vey9yE0ny7Sa59ZA==}
+
+  '@pdf-lib/upng@1.0.1':
+    resolution: {integrity: sha512-dQK2FUMQtowVP00mtIksrlZhdFXQZPC+taih1q4CvPZ5vqdxR/LKBaFg0oAfzd1GlHZXXSPdQfzQnt+ViGvEIQ==}
 
   '@peculiar/asn1-android@2.11.1':
     resolution: {integrity: sha512-AuUBRDNdWrgtnuJGXARa0Xdtq6OAD8GqezDQz6Qka7kyynMo9fzkcrtpBEHuX984uEB570BrhMZfJfkUDfpQfw==}
@@ -4484,6 +4499,9 @@ packages:
     resolution: {integrity: sha512-R4nPAVTAU0B9D35/Gk3uJf/7XYbQcyohSKdvAxIRSNghFl4e71hVoGnBNQz9cWaXxO2I10KTC+3jMdvvoKw6dQ==}
     engines: {node: '>=6'}
 
+  pako@1.0.11:
+    resolution: {integrity: sha512-4hLB8Py4zZce5s4yd9XzopqwVv/yGNhV1Bl8NTmCq1763HeK2+EwVTv+leGeL13Dnh2wfbqowVPXCIO0z4taYw==}
+
   parent-module@1.0.1:
     resolution: {integrity: sha512-GQ2EWRpQV8/o+Aw8YqtfZZPfNRWZYkbidE9k5rpl/hC3vtHHBfGm2Ifi6qWV+coDGkrUKZAxE3Lot5kcsRlh+g==}
     engines: {node: '>=6'}
@@ -4516,6 +4534,9 @@ packages:
 
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
+
+  pdf-lib@1.17.1:
+    resolution: {integrity: sha512-V/mpyJAoTsN4cnP31vc0wfNA1+p20evqqnap0KLoRUN0Yk/p3wN52DOEsL4oBFcLdb76hlpKPtzJIgo67j/XLw==}
 
   perfect-debounce@2.1.0:
     resolution: {integrity: sha512-LjgdTytVFXeUgtHZr9WYViYSM/g8MkcTPYDlPa3cDqMirHjKiSZPYd6DoL7pK8AJQr+uWkQvCjHNdiMqsrJs+g==}
@@ -5586,9 +5607,9 @@ snapshots:
 
   '@better-fetch/fetch@1.3.3': {}
 
-  '@dashild/admin@0.1.0-alpha.27(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)(valibot@1.4.2(typescript@5.9.3))':
+  '@dashild/admin@0.1.0-alpha.28(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)(valibot@1.4.2(typescript@5.9.3))':
     dependencies:
-      '@dashild/core': 0.1.0-alpha.27
+      '@dashild/core': 0.1.0-alpha.28
       '@hookform/resolvers': 7.0.21(@standard-schema/spec@1.1.0)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.93.0(@types/react@19.3.4)(react@19.3.1))(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7)
       '@tanstack/react-table': 8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority: 0.7.1
@@ -5630,21 +5651,21 @@ snapshots:
       - vest
       - yup
 
-  '@dashild/cli@0.1.0-alpha.27':
+  '@dashild/cli@0.1.0-alpha.28':
     dependencies:
       '@babel/parser': 8.1.8
       '@babel/types': 8.1.8
-      '@dashild/core': 0.1.0-alpha.27
+      '@dashild/core': 0.1.0-alpha.28
       commander: 15.1.0
 
-  '@dashild/core@0.1.0-alpha.27':
+  '@dashild/core@0.1.0-alpha.28':
     dependencies:
       libphonenumber-js: 1.13.19
       zod: 4.6.7
 
-  '@dashild/prisma@0.1.0-alpha.27':
+  '@dashild/prisma@0.1.0-alpha.28':
     dependencies:
-      '@dashild/core': 0.1.0-alpha.27
+      '@dashild/core': 0.1.0-alpha.28
       '@prisma/generator-helper': 7.10.1
 
   '@dnd-kit/accessibility@3.1.1(react@19.3.1)':
@@ -6220,6 +6241,18 @@ snapshots:
       '@parcel/watcher-linux-x64-musl': 2.6.0
       '@parcel/watcher-win32-arm64': 2.6.0
       '@parcel/watcher-win32-x64': 2.6.0
+
+  '@pdf-lib/fontkit@1.1.1':
+    dependencies:
+      pako: 1.0.11
+
+  '@pdf-lib/standard-fonts@1.0.0':
+    dependencies:
+      pako: 1.0.11
+
+  '@pdf-lib/upng@1.0.1':
+    dependencies:
+      pako: 1.0.11
 
   '@peculiar/asn1-android@2.11.1':
     dependencies:
@@ -9523,6 +9556,8 @@ snapshots:
 
   p-try@2.2.0: {}
 
+  pako@1.0.11: {}
+
   parent-module@1.0.1:
     dependencies:
       callsites: 3.1.0
@@ -9542,6 +9577,13 @@ snapshots:
   path-parse@1.0.7: {}
 
   pathe@2.0.3: {}
+
+  pdf-lib@1.17.1:
+    dependencies:
+      '@pdf-lib/standard-fonts': 1.0.0
+      '@pdf-lib/upng': 1.0.1
+      pako: 1.0.11
+      tslib: 1.14.1
 
   perfect-debounce@2.1.0: {}
 

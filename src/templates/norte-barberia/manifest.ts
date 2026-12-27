@@ -46,7 +46,7 @@ export const norteBarberiaTemplate: TemplateDefinition = {
     og: { src: "/images/barber/og.jpg", width: 1200, height: 630 },
     philosophy: [
       {
-        src: "/images/barber/beard-1000.webp",
+        src: "/images/barber/beard-tall-1000.webp",
         width: 1000,
         height: 1500,
         altKey: "beardAlt",
@@ -78,7 +78,7 @@ export const norteBarberiaTemplate: TemplateDefinition = {
         altKey: "toolsAlt",
       },
     ],
-    credit: { href: "https://unsplash.com", labelKey: "footer.photos" },
+    credit: { href: "/creditos", labelKey: "footer.photos" },
   },
   seoType: "HairSalon",
   seedKey: "norte-barberia",

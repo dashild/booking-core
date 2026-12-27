@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 667" width="1000" height="667">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b0b0c"/><stop offset="0.55" stop-color="#121214"/><stop offset="1" stop-color="#1b1408"/></linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset="1" stop-color="#c27405"/></linearGradient>
+    <linearGradient id="cream" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8f3ea"/><stop offset="1" stop-color="#d7cfc0"/></linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#f59e0b" stop-opacity="0.32"/><stop offset="1" stop-color="#f59e0b" stop-opacity="0"/></radialGradient>
+    
+  </defs>
+  <rect width="1000" height="667" fill="#0b0b0c"/>
+<rect x="34" y="34" width="932" height="599" rx="56" fill="#141416" stroke="#f4efe6" stroke-opacity="0.12" stroke-width="2"/>
+<circle cx="780.0" cy="173.42000000000002" r="193.42999999999998" fill="#f59e0b" opacity="0.10"/>
+<g opacity="0.08" stroke="#f4efe6" stroke-width="2">
+      <path d="M-100 100.05 L1100 366.85"/><path d="M-100 233.45 L1100 500.25"/>
+      <path d="M-100 366.85 L1100 633.65"/>
+    </g>
+
+<g transform="translate(430,70)">
+  <path d="M80 120 C120 40 360 40 400 120 C430 220 400 420 240 540 C80 420 50 220 80 120 Z" fill="#141416" stroke="#f59e0b" stroke-width="6"/>
+  <path d="M130 200 C200 180 280 180 350 200" fill="none" stroke="#f4efe6" stroke-width="8" stroke-linecap="round"/>
+  <path d="M140 300 C170 370 210 420 240 450 C270 420 310 370 340 300" fill="none" stroke="#fbbf24" stroke-width="7" stroke-linecap="round"/>
+  <path d="M200 360 C220 400 230 425 240 450 C250 425 260 400 280 360" fill="none" stroke="#f59e0b" stroke-width="5" opacity="0.7"/>
+</g>
+<g transform="translate(760,150) rotate(16)">
+  <rect x="0" y="0" width="34" height="330" rx="16" fill="#f4efe6"/>
+  <path d="M0 20 L-40 80 L0 110 Z" fill="#f59e0b"/>
+</g>
+<text x="70" y="613" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="700" letter-spacing="5" fill="#a8a094">BARBA</text>
+</svg>

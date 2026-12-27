@@ -135,8 +135,20 @@ export function buildPgRestoreArgs(input: {
   return [
     "--dbname",
     input.dbnameArg,
+    // --single-transaction garantiza rollback completo si falla cualquier
+    // objeto a mitad del restore. Es compatible con --clean --if-exists y con
+    // el dump custom sin -j (no usamos restauración paralela). No usamos
+    // --create-db de pg_restore: la base destino se crea antes con
+    // ensureTargetDatabase/--create-db, por lo que todo el contenido del dump
+    // (incluidas extensiones/objetos) queda dentro de la transacción.
+    // Matiz de versión: con --single-transaction cualquier error aborta la
+    // transacción completa; hay que usar pg_restore alineado con el servidor
+    // (p. ej. postgresql-client-16 para PostgreSQL 16). Un dump de pg_dump 18
+    // con `SET transaction_timeout` contra PostgreSQL 16 no se puede restaurar
+    // con --single-transaction aunque el error sea no fatal sin esta opción.
     "--clean",
     "--if-exists",
+    "--single-transaction",
     "--no-owner",
     "--no-privileges",
     input.file,

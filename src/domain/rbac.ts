@@ -81,6 +81,9 @@ export const PERMISSION_CATALOG = [
   { key: "rbac.manage", group: "Seguridad", label: "Gestionar roles y permisos" },
   { key: "audit.view", group: "Seguridad", label: "Ver auditoría" },
   { key: "audit.redact", group: "Seguridad", label: "Redactar datos en auditoría" },
+  { key: "report.view", group: "Informes", label: "Ver informes" },
+  { key: "report.export", group: "Informes", label: "Exportar informes" },
+  { key: "report.financial", group: "Informes", label: "Ver importes e indicadores financieros" },
 ] as const;
 
 export type PermissionKey = (typeof PERMISSION_CATALOG)[number]["key"];
@@ -148,6 +151,8 @@ const RECEPTIONIST_PERMISSIONS: readonly PermissionKey[] = [
   "calendar.manage",
   "availability.view",
   "availability.manage",
+  "report.view",
+  "report.export",
 ];
 
 const STAFF_PERMISSIONS: readonly PermissionKey[] = [
@@ -161,6 +166,7 @@ const STAFF_PERMISSIONS: readonly PermissionKey[] = [
   "booking.reschedule",
   "calendar.view",
   "availability.view",
+  "report.view",
 ];
 
 export const BUILT_IN_ROLE_PERMISSIONS: Record<

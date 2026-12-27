@@ -467,12 +467,20 @@ test("BC-OPS-01: backup lógico custom y restore en base aislada con privacy rea
     ok: boolean;
     dryRun: boolean;
     integrity: { checksum: string };
-    steps: { restore: { skipped: boolean; dryRun: boolean } };
+    steps: {
+      planned: string[];
+      restore: { skipped: boolean; dryRun: boolean };
+    };
   };
   assert.equal(dryRestoreReport.ok, true);
   assert.equal(dryRestoreReport.dryRun, true);
   assert.equal(dryRestoreReport.integrity.checksum, "verified");
   assert.equal(dryRestoreReport.steps.restore.skipped, true);
+  assert.ok(
+    dryRestoreReport.steps.planned.some((step) =>
+      step.includes("--single-transaction"),
+    ),
+  );
   const restoreDbAfterDryRun = await queryRows(
     sourceUrl!,
     "SELECT 1 FROM pg_database WHERE datname = $1",

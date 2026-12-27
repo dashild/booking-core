@@ -421,7 +421,12 @@ test("ops backup: helpers de pg_dump/pg_restore y redacción de contraseña", ()
   const restoreArgs = buildPgRestoreArgs({ dbnameArg: connection.arg, file: "a.dump" });
   assert.ok(restoreArgs.includes("--clean"));
   assert.ok(restoreArgs.includes("--if-exists"));
+  assert.ok(restoreArgs.includes("--single-transaction"));
   assert.equal(restoreArgs.at(-1), "a.dump");
+  assert.ok(
+    !restoreArgs.includes("-j") && !restoreArgs.some((arg) => arg.startsWith("--jobs")),
+    "--single-transaction es incompatible con restauración paralela",
+  );
 
   assert.equal(
     pgToolBinary("pg_dump", { PG_DUMP_BIN: "/usr/bin/pg_dump" }),
@@ -792,6 +797,11 @@ test("ops restore: dry-run no crea BD ni descifra a disco; verifica checksum y c
     assert.equal(drySteps.restore.dryRun, true);
     assert.ok(
       drySteps.planned.some((step) => step.includes("CREATE DATABASE")),
+    );
+    assert.ok(
+      drySteps.planned.some((step) =>
+        step.includes("--single-transaction"),
+      ),
     );
     assert.ok(
       (dry.report.dryRunNotes as string[]).some((note) =>
@@ -1355,4 +1365,42 @@ test("ops doctor/version/health/bootstrap: fallo sin entorno no filtra secretos"
       "ops_health_token_short",
     ),
   );
+});
+
+test("ops systemd: scheduler no expone el secreto en argv/entorno y usa APP_PORT por defecto", () => {
+  const systemdDir = join(process.cwd(), "deploy", "systemd");
+  const unit = readFileSync(
+    join(systemdDir, "booking-core-scheduler.service"),
+    "utf8",
+  );
+  const script = readFileSync(
+    join(systemdDir, "booking-core-scheduler.sh"),
+    "utf8",
+  );
+  const execLine = unit
+    .split(/\r?\n/)
+    .find((line) => line.startsWith("ExecStart="));
+  assert.ok(execLine, "debe existir ExecStart");
+  assert.ok(!execLine.includes("${SCHEDULER_SECRET}"));
+  assert.ok(!execLine.includes("SCHEDULER_SECRET"));
+  assert.ok(!execLine.includes("Bearer"));
+  assert.ok(!execLine.includes("DATABASE_URL"));
+  assert.ok(!execLine.includes("BETTER_AUTH_SECRET"));
+  assert.ok(execLine.includes("booking-core-scheduler.sh"));
+  assert.ok(unit.includes("LoadCredential=scheduler-secret:/etc/booking-core/scheduler-secret"));
+  assert.ok(unit.includes("Environment=APP_PORT=3000"));
+  assert.ok(unit.includes("DynamicUser=yes"));
+  assert.ok(unit.includes("NoNewPrivileges=true"));
+  assert.ok(!/^EnvironmentFile=/m.test(unit));
+
+  assert.ok(!script.includes("${SCHEDULER_SECRET}"));
+  assert.ok(!script.includes("SCHEDULER_SECRET"));
+  assert.ok(script.includes("env -i PATH=/usr/bin:/bin /usr/bin/curl"));
+  assert.ok(script.includes("--config -"));
+  assert.ok(script.includes("APP_PORT:-3000"));
+  assert.ok(script.includes("CREDENTIALS_DIRECTORY"));
+  assert.ok(script.includes('printf \'header = "Authorization: Bearer %s"\\n\' "$secret"'));
+  assert.ok(!script.includes("-H "));
+  assert.ok(!script.includes("DATABASE_URL"));
+  assert.ok(!script.includes("BETTER_AUTH_SECRET"));
 });

@@ -7,7 +7,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { translate } from "@dashild/core";
+import { translate, type WidgetPreferencesSaveResult } from "@dashild/core";
 import type {
   RelationActionInput,
   RuntimeActionInput,
@@ -23,6 +23,10 @@ import { assertDemoDatabaseIsolation, isDemoMode } from "../lib/demo";
 import { kickNotificationOutbox } from "../lib/outbox-kick";
 import { DEMO_PANEL_WRITE_BUDGET, isDemoRateLimited } from "../lib/rate-limit";
 import { safeRedirectPath } from "../lib/safe-redirect";
+import {
+  parseWidgetPreferencesFormData,
+  widgetIdsFor,
+} from "./widgets/preferences";
 
 /**
  * Server actions for the panel.
@@ -193,4 +197,50 @@ export async function runRelationAction(
     );
   }
   return result;
+}
+
+/**
+ * Persistencia del formulario nativo de personalización de widgets
+ * (orden/ancho/visibilidad) en `User.dashboardPreferences`. Falla cerrado:
+ * sin sesión, sin seguridad de sesión, con rate limit demo, o con cualquier
+ * campo no válido no se guarda nada.
+ */
+export async function saveWidgetPreferencesAction(
+  formData: FormData,
+): Promise<WidgetPreferencesSaveResult> {
+  const user = await panel.auth.getCurrentUser();
+  if (!user) return { ok: false };
+  const securityMessage = await panelSecurityMessage(user);
+  if (securityMessage) return { ok: false, message: securityMessage };
+  assertDemoRuntime();
+  if (await demoPanelWriteLimited()) {
+    return { ok: false, message: DEMO_WRITE_LIMIT_MESSAGE };
+  }
+
+  const allowedIds = widgetIdsFor(panel.widgets ?? []);
+  const parsed = parseWidgetPreferencesFormData(formData, allowedIds);
+  if (!parsed.ok) {
+    console.error("Preferencias de widgets rechazadas", {
+      userId: user.id,
+      error: parsed.error,
+    });
+    return { ok: false };
+  }
+  if (!panel.widgetPreferences) return { ok: false };
+
+  try {
+    await runtime.saveWidgetPreferences(
+      user,
+      panel.widgetPreferences,
+      parsed.value,
+    );
+  } catch (error) {
+    console.error("No se pudieron guardar las preferencias de widgets", {
+      userId: user.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { ok: false };
+  }
+  revalidatePath("/dashboard");
+  return { ok: true };
 }

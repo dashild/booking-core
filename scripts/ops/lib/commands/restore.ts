@@ -381,7 +381,7 @@ export async function runRestoreCommand(
         `CREATE DATABASE ${guard.targetDatabase ?? "<destino>"} si no existe (no ejecutado en dry-run)`,
       );
     }
-    planned.push("pg_restore --clean --if-exists");
+    planned.push("pg_restore --clean --if-exists --single-transaction");
     if (!args.skipMigrate) planned.push("prisma migrate deploy");
     if (!args.skipPrivacyReapply) planned.push("privacy-restore --apply");
     if (!args.skipVerify) planned.push("verifyMigrationData");

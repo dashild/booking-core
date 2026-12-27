@@ -172,3 +172,41 @@ export const calendarTranslations: CalendarTranslations = {
   durationDay: "1 día",
   durationDays: "{n} días",
 };
+
+/**
+ * Event types rendered in the admin calendar. Colors are deliberately distinct
+ * from the booking status palette so a conflict or a resource block cannot be
+ * mistaken for a normal appointment.
+ */
+export const CALENDAR_EVENT_TYPES = [
+  "booking",
+  "group_session",
+  "absence",
+  "block",
+  "closure",
+  "resource_block",
+  "schedule_exception",
+  "conflict",
+  "margin",
+] as const;
+
+export type CalendarEventType = (typeof CALENDAR_EVENT_TYPES)[number];
+
+export const CALENDAR_EVENT_TYPE_COLORS: Record<CalendarEventType, string> = {
+  booking: "#2563eb",
+  group_session: "#7c3aed",
+  absence: "#b45309",
+  block: "#64748b",
+  closure: "#475569",
+  resource_block: "#0369a1",
+  schedule_exception: "#a16207",
+  conflict: "#b91c1c",
+  margin: "#94a3b8",
+};
+
+export function isCalendarEventType(value: unknown): value is CalendarEventType {
+  return (
+    typeof value === "string" &&
+    (CALENDAR_EVENT_TYPES as readonly string[]).includes(value)
+  );
+}

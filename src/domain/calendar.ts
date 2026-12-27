@@ -2,11 +2,16 @@ import { Temporal } from "@js-temporal/polyfill";
 
 import { dateInTimeZone, localTimeToInstant } from "./availability";
 
-export type CalendarView = "day" | "week" | "month" | "agenda";
+export type CalendarView = "day" | "week" | "month" | "agenda" | "resource";
 
 export function parseCalendarView(value: string | string[] | undefined): CalendarView {
   const raw = Array.isArray(value) ? value[0] : value;
-  return raw === "week" || raw === "month" || raw === "agenda" ? raw : "day";
+  return raw === "week" ||
+    raw === "month" ||
+    raw === "agenda" ||
+    raw === "resource"
+    ? raw
+    : "day";
 }
 
 export function parseCalendarDate(value: string | string[] | undefined, timezone: string, now = new Date()): string {
@@ -45,6 +50,12 @@ export function getCalendarRange(view: CalendarView, date: string, timezone: str
     dayCount = 30;
     previous = current.subtract({ days: 30 });
     next = current.add({ days: 30 });
+  } else if (view === "resource") {
+    // Resource timeline: one focused day across resource rows.
+    first = current;
+    dayCount = 1;
+    previous = current.subtract({ days: 1 });
+    next = current.add({ days: 1 });
   } else {
     first = current;
     dayCount = 1;
@@ -66,6 +77,7 @@ export function getCalendarRange(view: CalendarView, date: string, timezone: str
 /**
  * Wide enough for a whole month grid (including leading/trailing days), a
  * week around the focused date and the 30-day agenda from CalendarKit Pro.
+ * Boundaries use local midnight so DST transitions keep the exact local days.
  */
 export function getCalendarFetchRange(date: string, timezone: string) {
   const current = Temporal.PlainDate.from(date);
@@ -78,6 +90,31 @@ export function getCalendarFetchRange(date: string, timezone: string) {
     start: localTimeToInstant(startDate.toString(), 0, timezone),
     end: localTimeToInstant(endDate.toString(), 0, timezone),
   };
+}
+
+/** Range used for a concrete view; resource timeline only fetches its focused day. */
+export function getCalendarViewRange(
+  view: CalendarView,
+  date: string,
+  timezone: string,
+) {
+  if (view === "resource" || view === "day") {
+    const range = getCalendarRange("day", date, timezone);
+    const start = localTimeToInstant(
+      Temporal.PlainDate.from(date).subtract({ days: 1 }).toString(),
+      0,
+      timezone,
+    );
+    const end = localTimeToInstant(
+      Temporal.PlainDate.from(date).add({ days: 2 }).toString(),
+      0,
+      timezone,
+    );
+    return { ...range, fetchStart: start, fetchEnd: end };
+  }
+  const range = getCalendarRange(view, date, timezone);
+  const fetch = getCalendarFetchRange(date, timezone);
+  return { ...range, fetchStart: fetch.start, fetchEnd: fetch.end };
 }
 
 export function dateKeyInTimeZone(instant: Date, timezone: string): string {

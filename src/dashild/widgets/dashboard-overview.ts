@@ -1,140 +1,269 @@
 import { defineWidget } from "@dashild/core";
-import type { PrismaClient } from "@prisma/client";
 
-import { dateInTimeZone, localTimeToInstant } from "../../domain/availability";
 import { currentUserCan } from "../../domain/rbac";
-import { Temporal } from "@js-temporal/polyfill";
+import { dashboardMessage, dashboardText } from "./dashboard-messages";
+import { loadDashboardMetrics } from "./metrics-context";
+
+function formatCurrency(
+  cents: number,
+  currency: string,
+  formatLocale: string,
+): string {
+  return new Intl.NumberFormat(formatLocale, {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 2,
+  }).format(cents / 100);
+}
+
+function formatPercent(rate: number | null, formatLocale: string): string {
+  if (rate === null) return "—";
+  return new Intl.NumberFormat(formatLocale, {
+    style: "percent",
+    maximumFractionDigits: 1,
+  }).format(rate);
+}
+
+function formatHours(minutes: number, formatLocale: string): string {
+  return new Intl.NumberFormat(formatLocale, {
+    maximumFractionDigits: 1,
+  }).format(minutes / 60);
+}
+
+function comparisonSuffix(input: {
+  locale: string;
+  formatLocale: string;
+  current: number | null;
+  previous: number | null;
+  format: "count" | "percent" | "currency";
+  currency: string;
+}): string | null {
+  if (input.current === null) return null;
+  const previous = input.previous;
+  if (previous === null || previous === undefined || previous === 0) {
+    return input.locale
+      ? dashboardMessage(input.locale, "comparison.noPrevious")
+      : null;
+  }
+  const delta = (input.current - previous) / previous;
+  const formatted =
+    input.format === "currency"
+      ? formatCurrency(Math.abs(input.current - previous), input.currency, input.formatLocale)
+      : input.format === "percent"
+        ? formatPercent(Math.abs(delta), input.formatLocale)
+        : new Intl.NumberFormat(input.formatLocale, {
+            signDisplay: "exceptZero",
+            maximumFractionDigits: 0,
+          }).format(input.current - previous);
+  const signed =
+    input.format === "count"
+      ? formatted
+      : `${delta >= 0 ? "+" : "−"}${formatted}`;
+  return dashboardMessage(input.locale, "comparison.delta", { delta: signed });
+}
+
+function appendComparison(
+  description: string,
+  comparison: string | null,
+): string {
+  return comparison ? `${description} · ${comparison}` : description;
+}
 
 export const dashboardOverviewWidget = defineWidget({
   type: "stats",
-  title: "Resumen del negocio",
-  description: "Reservas e ingresos estimados a partir de las citas registradas.",
+  id: "overview",
+  title: dashboardText("widgets.overview.title"),
+  description: dashboardText("widgets.overview.description"),
   width: "full",
   sort: 0,
   canView: ({ user }) => currentUserCan(user, "booking.view"),
 
-  async data({ db, now }) {
-    const client = db as PrismaClient;
-    const settings = await client.businessSettings.findUnique({
-      where: { id: 1 },
-      select: { timezone: true, currency: true },
+  async data(context) {
+    const bundle = await loadDashboardMetrics(context);
+    if (!bundle) return [];
+    const { snapshot } = bundle;
+    const { locale, formatLocale } = context;
+    const previous = snapshot.comparison;
+    const items = [];
+
+    const bookingsComparison = previous
+      ? comparisonSuffix({
+          locale,
+          formatLocale,
+          current: snapshot.bookings.total,
+          previous: previous.bookings.total,
+          format: "count",
+          currency: bundle.currency,
+        })
+      : null;
+    items.push({
+      label: dashboardText("widgets.overview.bookings"),
+      value: snapshot.bookings.total,
+      description: appendComparison(
+        dashboardMessage(locale, "widgets.overview.bookingsDescription", {
+          confirmed: snapshot.bookings.confirmed,
+          pending: snapshot.bookings.pending,
+        }),
+        bookingsComparison,
+      ),
+      descriptionIcon: "calendar",
+      href: "/dashboard/bookings",
     });
-    const timezone = settings?.timezone ?? "Europe/Madrid";
-    const currency = settings?.currency ?? "EUR";
-    const localDate = Temporal.PlainDate.from(dateInTimeZone(now, timezone));
-    const today = localDate.toString();
-    const tomorrow = localDate.add({ days: 1 }).toString();
-    const monthFirst = localDate.with({ day: 1 }).toString();
-    const monthNext = localDate.with({ day: 1 }).add({ months: 1 }).toString();
-    const dayBounds = [localTimeToInstant(today, 0, timezone), localTimeToInstant(tomorrow, 0, timezone)] as const;
-    const monthBounds = [localTimeToInstant(monthFirst, 0, timezone), localTimeToInstant(monthNext, 0, timezone)] as const;
 
-    const [todayCount, upcomingCount, pendingCount, completedCount, cancelledCount, staffCount] = await Promise.all([
-      client.booking.count({ where: { startsAt: { gte: dayBounds[0], lt: dayBounds[1] } } }),
-      client.booking.count({ where: { startsAt: { gte: now }, status: { in: ["pending", "confirmed", "in_progress"] } } }),
-      client.booking.count({ where: { status: "pending" } }),
-      client.booking.count({ where: { status: "completed" } }),
-      client.booking.count({ where: { status: "cancelled" } }),
-      client.staff.count({ where: { active: true } }),
-    ]);
+    const servicesComparison = previous
+      ? comparisonSuffix({
+          locale,
+          formatLocale,
+          current: snapshot.services.performed,
+          previous: previous.services.performed,
+          format: "count",
+          currency: bundle.currency,
+        })
+      : null;
+    items.push({
+      label: dashboardText("widgets.overview.services"),
+      value: snapshot.services.performed,
+      description: appendComparison(
+        dashboardMessage(locale, "widgets.overview.servicesDescription"),
+        servicesComparison,
+      ),
+      descriptionIcon: "file-text",
+      href: "/dashboard/bookings?status=completed",
+    });
 
-    const [dayBookings, monthBookings] = await Promise.all([
-      client.booking.findMany({
-        where: {
-          startsAt: { gte: dayBounds[0], lt: dayBounds[1] },
-          status: { in: ["confirmed", "in_progress", "completed"] },
-        },
-        select: { priceCents: true },
-      }),
-      client.booking.findMany({
-        where: {
-          startsAt: { gte: monthBounds[0], lt: monthBounds[1] },
-          status: { in: ["confirmed", "in_progress", "completed"] },
-        },
-        select: { priceCents: true },
-      }),
-    ]);
-    const money = new Intl.NumberFormat("es-ES", { style: "currency", currency });
-    const dayRevenue = money.format(dayBookings.reduce((sum, row) => sum + row.priceCents, 0) / 100);
-    const monthRevenue = money.format(monthBookings.reduce((sum, row) => sum + row.priceCents, 0) / 100);
+    const occupancyComparison = previous
+      ? comparisonSuffix({
+          locale,
+          formatLocale,
+          current: snapshot.occupancy.rate,
+          previous: previous.occupancy.rate,
+          format: "percent",
+          currency: bundle.currency,
+        })
+      : null;
+    const occupancyDescription =
+      snapshot.occupancy.availableMinutes > 0
+        ? dashboardMessage(locale, "widgets.overview.occupancyDescription", {
+            booked: formatHours(snapshot.occupancy.bookedMinutes, formatLocale),
+            available: formatHours(snapshot.occupancy.availableMinutes, formatLocale),
+          })
+        : dashboardMessage(locale, "widgets.overview.occupancyNoAvailability");
+    items.push({
+      label: dashboardText("widgets.overview.occupancy"),
+      value: formatPercent(snapshot.occupancy.rate, formatLocale),
+      description: appendComparison(occupancyDescription, occupancyComparison),
+      descriptionIcon: "calendar",
+      color: "info" as const,
+    });
 
-    return [
-      { label: "Reservas de hoy", value: todayCount, href: `/dashboard/calendar?view=day&date=${today}`, descriptionIcon: "calendar" },
-      { label: "Próximas reservas", value: upcomingCount, href: `/dashboard/calendar?view=agenda&date=${today}`, descriptionIcon: "calendar" },
-      { label: "Pendientes", value: pendingCount, href: "/dashboard/bookings?status=pending", descriptionIcon: "file-text" },
-      { label: "Completadas", value: completedCount, href: "/dashboard/bookings?status=completed", descriptionIcon: "file-text" },
-      { label: "Canceladas", value: cancelledCount, href: "/dashboard/bookings?status=cancelled", descriptionIcon: "file-text" },
-      { label: "Ingresos estimados del día", value: dayRevenue, description: "Reservas confirmadas o completadas" },
-      { label: "Ingresos estimados del mes", value: monthRevenue, description: "Reservas confirmadas o completadas" },
-      { label: "Personal activo", value: staffCount, href: "/dashboard/staff", descriptionIcon: "users" },
-    ];
+    const cancelledComparison = previous
+      ? comparisonSuffix({
+          locale,
+          formatLocale,
+          current: snapshot.cancellations.cancelled,
+          previous: previous.cancellations.cancelled,
+          format: "count",
+          currency: bundle.currency,
+        })
+      : null;
+    items.push({
+      label: dashboardText("widgets.overview.cancelled"),
+      value: snapshot.cancellations.cancelled,
+      description: appendComparison(
+        dashboardMessage(locale, "widgets.overview.cancelledDescription", {
+          rate: formatPercent(snapshot.cancellations.cancellationRate, formatLocale),
+        }),
+        cancelledComparison,
+      ),
+      descriptionIcon: "file-text",
+      href: "/dashboard/bookings?status=cancelled",
+      color: "warning" as const,
+    });
+
+    const noShowComparison = previous
+      ? comparisonSuffix({
+          locale,
+          formatLocale,
+          current: snapshot.cancellations.noShow,
+          previous: previous.cancellations.noShow,
+          format: "count",
+          currency: bundle.currency,
+        })
+      : null;
+    items.push({
+      label: dashboardText("widgets.overview.noShow"),
+      value: snapshot.cancellations.noShow,
+      description: appendComparison(
+        dashboardMessage(locale, "widgets.overview.noShowDescription", {
+          rate: formatPercent(snapshot.cancellations.noShowRate, formatLocale),
+        }),
+        noShowComparison,
+      ),
+      descriptionIcon: "file-text",
+      href: "/dashboard/bookings?status=no_show",
+      color: "danger" as const,
+    });
+
+    if (bundle.access.canViewFinancial) {
+      const forecast = snapshot.amounts.forecastCents;
+      const realized = snapshot.amounts.realizedCents;
+      const forecastComparison = previous
+        ? comparisonSuffix({
+            locale,
+            formatLocale,
+            current: forecast,
+            previous: previous.amounts.forecastCents,
+            format: "currency",
+            currency: bundle.currency,
+          })
+        : null;
+      if (forecast !== null) {
+        items.push({
+          label: dashboardText("widgets.overview.forecast"),
+          value: formatCurrency(forecast, bundle.currency, formatLocale),
+          description: appendComparison(
+            dashboardMessage(locale, "widgets.overview.forecastDescription"),
+            forecastComparison,
+          ),
+          descriptionIcon: "credit-card",
+          color: "info" as const,
+        });
+      }
+      const realizedComparison = previous
+        ? comparisonSuffix({
+            locale,
+            formatLocale,
+            current: realized,
+            previous: previous.amounts.realizedCents,
+            format: "currency",
+            currency: bundle.currency,
+          })
+        : null;
+      if (realized !== null) {
+        items.push({
+          label: dashboardText("widgets.overview.realized"),
+          value: formatCurrency(realized, bundle.currency, formatLocale),
+          description: appendComparison(
+            dashboardMessage(locale, "widgets.overview.realizedDescription"),
+            realizedComparison,
+          ),
+          descriptionIcon: "credit-card",
+          color: "success" as const,
+        });
+      }
+    }
+
+    // Cobros siempre no disponible en 1.0: nunca se presenta el previsto como cobrado.
+    items.push({
+      label: dashboardText("widgets.overview.collected"),
+      value: dashboardMessage(locale, "widgets.overview.collectedValue"),
+      description: dashboardMessage(locale, "widgets.overview.collectedDescription"),
+      descriptionIcon: "credit-card",
+      color: "default" as const,
+    });
+
+    return items;
   },
 });
 
-export const upcomingBookingsWidget = defineWidget({
-  type: "table",
-  title: "Próximas citas",
-  description: "Orden cronológico de las reservas pendientes o confirmadas.",
-  width: "full",
-  sort: 20,
-  canView: ({ user }) => currentUserCan(user, "booking.view"),
-  empty: "No hay próximas reservas.",
-  mobileCards: {
-    primary: "reference",
-    secondary: ["customer", "service", "staff", "startsAt", "status"],
-  },
-  columns: [
-    { field: "reference", label: "Referencia" },
-    { field: "customer", label: "Cliente", display: "firstName" },
-    { field: "service", label: "Servicio", display: "name" },
-    { field: "staff", label: "Personal", display: "firstName" },
-    { field: "startsAt", label: "Inicio", format: "datetime" },
-    {
-      field: "status",
-      label: "Estado",
-      format: "badge",
-      labels: {
-        pending: "Pendiente",
-        confirmed: "Confirmada",
-        in_progress: "En curso",
-        completed: "Completada",
-        cancelled: "Cancelada",
-        no_show: "No presentada",
-        interrupted: "Interrumpida",
-        expired: "Caducada",
-      },
-      tone: {
-        pending: "warning",
-        confirmed: "info",
-        in_progress: "info",
-        completed: "success",
-        cancelled: "neutral",
-        no_show: "danger",
-        interrupted: "warning",
-        expired: "neutral",
-      },
-    },
-  ],
-  async data({ db, now }) {
-    const client = db as PrismaClient;
-    const rows = await client.booking.findMany({
-      where: { startsAt: { gte: now }, status: { in: ["pending", "confirmed"] } },
-      orderBy: { startsAt: "asc" },
-      take: 8,
-      include: {
-        customer: { select: { id: true, firstName: true, lastName: true } },
-        service: { select: { id: true, name: true } },
-        staff: { select: { id: true, firstName: true, lastName: true } },
-      },
-    });
-    return rows.map((row) => ({
-      id: row.id,
-      reference: row.reference,
-      customer: row.customer ? { id: row.customer.id, display: `${row.customer.firstName} ${row.customer.lastName}` } : null,
-      service: row.service ? { id: row.service.id, display: row.service.name } : null,
-      staff: row.staff ? { id: row.staff.id, display: `${row.staff.firstName} ${row.staff.lastName}` } : null,
-      startsAt: row.startsAt,
-      status: row.status,
-    }));
-  },
-});
+export { upcomingBookingsWidget } from "./upcoming-bookings-widget";
