@@ -65,13 +65,13 @@ export default async function CustomerPrivacyPage() {
         className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-10 sm:px-6"
       >
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+          <p className="text-xs font-bold uppercase tracking-[0.28em] text-[color:var(--tpl-primary)]">
             {t("eyebrow")}
           </p>
-          <h1 className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
+          <h1 className="tpl-display mt-1 text-5xl leading-none text-[color:var(--tpl-text)] sm:text-6xl">
             {t("title")}
           </h1>
-          <p className="mt-3 text-sm text-[#e7e1d6]/65">
+          <p className="mt-3 text-sm text-[color:var(--tpl-muted)]">
             {t("subtitle")}
           </p>
         </div>

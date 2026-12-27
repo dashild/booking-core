@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 750" width="1000" height="750" role="img" aria-label="Ilustración de cuidado del cabello">
+  <title>Ilustración de cuidado del cabello</title>
+  <rect width="1000" height="750" fill="#fbf6f0"/>
+  <rect x="36" y="36" width="928" height="678" rx="64" fill="#ffffff" opacity="0.72"/>
+  <path d="M260 660c20-220 90-390 230-500 120-96 250-110 310-34-110 20-190 90-230 200-42 118-46 230-16 334Z" fill="#1d2b2a" opacity="0.9"/>
+  <path d="M420 660c30-170 100-300 220-390 80-60 160-70 220-24-100 34-170 100-210 190-36 82-50 160-48 224Z" fill="#0f766e"/>
+  <path d="M330 560c80-128 180-210 300-248" fill="none" stroke="#fbf6f0" stroke-width="8" stroke-linecap="round" opacity="0.8"/>
+  <path d="M600 150c100-60 220-50 320 30-100 30-210 20-320-30Z" fill="#f7dbe6"/>
+  <g fill="none" stroke="#be185d" stroke-width="5" opacity="0.7"><path d="M760 400c40-30 90-30 130 0"/><path d="M780 500c36-22 78-22 116 0"/></g>
+  <path d="M70 690h180" stroke="#0f766e" stroke-width="6" stroke-linecap="round" opacity="0.45"/>
+</svg>

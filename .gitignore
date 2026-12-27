@@ -52,3 +52,7 @@ next-env.d.ts
 
 # Planificación, auditoría y decisiones internas (nunca se publica)
 /internal/
+
+# Operación H6: dumps de backup locales y log del inventario de licencias
+/backups/
+/licenses-inventory.log

@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -13,7 +16,7 @@ jobs:
   quality:
     name: Calidad, build y E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16
@@ -53,15 +56,66 @@ jobs:
       - run: pnpm prisma migrate deploy
       - run: pnpm db:verify
       - run: pnpm owner:create
+      - name: Smoke CLI operativa (ops:version y ops:doctor)
+        run: |
+          pnpm ops:version --human
+          pnpm ops:doctor --human
+      - name: Asegurar pg_dump/pg_restore para tests de ops
+        run: |
+          if ! command -v pg_dump >/dev/null || ! command -v pg_restore >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+          pg_dump --version
+          pg_restore --version
       - run: pnpm dashild doctor
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test:unit
       - run: pnpm test:integration
       - run: pnpm audit --prod --audit-level high
-      - run: pnpm build
+      - name: Inventario de licencias (bloquea solo blocked/unknown)
+        run: |
+          set +e
+          pnpm exec tsx scripts/licenses-inventory.ts > licenses-inventory.log 2>&1
+          code=$?
+          cat licenses-inventory.log
+          if [ "$code" -eq 2 ]; then
+            echo "::error::Inventario de licencias: hay paquetes blocked/unknown (exit 2)."
+            exit 2
+          fi
+          if [ "$code" -eq 1 ]; then
+            if grep -q "^Código de salida: 1 " licenses-inventory.log; then
+              echo "::warning::Inventario de licencias: hay hallazgos en review (exit 1); no bloqueante, revisar artefacto."
+              exit 0
+            fi
+            echo "::error::Inventario de licencias: fallo inesperado del script (exit 1)."
+            exit 1
+          fi
+          if [ "$code" -ne 0 ]; then
+            echo "::error::Inventario de licencias: fallo inesperado del script (exit $code)."
+            exit "$code"
+          fi
+          exit 0
+      - name: Publicar inventario de licencias
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: licenses-inventory
+          path: |
+            docs/licenses-inventory.json
+            docs/licenses-inventory.md
+            THIRD_PARTY_NOTICES.md
+            licenses-inventory.log
+          if-no-files-found: warn
+      - name: Build (TEMPLATE_SLUG=norte-barberia, plantilla por defecto)
+        env:
+          TEMPLATE_SLUG: norte-barberia
+        run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - name: Arrancar servidor de producción
+        env:
+          TEMPLATE_SLUG: norte-barberia
         run: |
           pnpm start --hostname 127.0.0.1 --port 3118 > /tmp/booking-ci-server.log 2>&1 &
           echo $! > /tmp/booking-ci-server.pid
@@ -77,3 +131,43 @@ jobs:
         if: failure()
         run: |
           test -f /tmp/booking-ci-server.log && tail -200 /tmp/booking-ci-server.log || true
+
+  template-centro-build:
+    name: Build plantilla Centro de estética
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: booking_core_testing
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/booking_core_testing
+      DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:5432/booking_core_testing
+      BETTER_AUTH_SECRET: ci-secret-for-tests-only-please-change-1234567890
+      BETTER_AUTH_URL: http://127.0.0.1:3118
+      EMAIL_OUTBOX: .local-mail
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.29.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prisma migrate deploy
+      - name: Build con TEMPLATE_SLUG=centro-estetica
+        env:
+          TEMPLATE_SLUG: centro-estetica
+        run: pnpm build

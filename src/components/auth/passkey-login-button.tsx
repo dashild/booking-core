@@ -76,7 +76,7 @@ export function PasskeyLoginButton({
         role="status"
         className={
           customer
-            ? "mt-4 text-center text-xs text-[#e7e1d6]/65"
+            ? "mt-4 text-center text-xs text-[color:var(--tpl-muted)]"
             : "mt-4 text-center text-xs text-muted-foreground"
         }
       >
@@ -100,7 +100,7 @@ export function PasskeyLoginButton({
           role="alert"
           className={
             customer
-              ? "rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200"
+              ? "rounded-xl border border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] px-3 py-2 text-sm text-[color:var(--tpl-danger)]"
               : "text-sm text-destructive"
           }
         >

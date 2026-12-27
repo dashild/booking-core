@@ -39,7 +39,7 @@ export default async function VerifyGuestBookingPage({
   const logo = safeImageUrl(settings?.logoUrl);
 
   return (
-    <div className="barber-page flex min-h-svh flex-col bg-[#0b0b0c] text-[#f4efe6]">
+    <div className="tpl-page flex min-h-svh flex-col bg-[color:var(--tpl-background)] text-[color:var(--tpl-text)]">
       <PublicHeader
         name={businessName}
         logoUrl={logo}
@@ -48,19 +48,19 @@ export default async function VerifyGuestBookingPage({
         homePrefix="/"
       />
       <main id="contenido" className="mx-auto flex min-h-[70svh] max-w-xl flex-col justify-center gap-4 px-4 py-12">
-        <h1 className="barber-display text-5xl leading-none">{t("title")}</h1>
+        <h1 className="tpl-display text-5xl leading-none">{t("title")}</h1>
         {verified ? (
-          <p role="status" className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-3 text-sm text-emerald-200">
+          <p role="status" className="rounded-xl border border-[color:var(--tpl-success-border)] bg-[color:var(--tpl-success-bg)] p-3 text-sm text-[color:var(--tpl-success)]">
             {t("verified")}
           </p>
         ) : null}
         {error === "rate" ? (
-          <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+          <p role="alert" className="rounded-xl border border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] p-3 text-sm text-[color:var(--tpl-danger)]">
             {t("errors.rate")}
           </p>
         ) : null}
         {error === "invalid" ? (
-          <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+          <p role="alert" className="rounded-xl border border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] p-3 text-sm text-[color:var(--tpl-danger)]">
             {t("errors.invalid")}
           </p>
         ) : null}
@@ -68,10 +68,10 @@ export default async function VerifyGuestBookingPage({
         {!verified && token ? (
           <form action={verifyGuestEmailAction}>
             <input type="hidden" name="token" value={token} />
-            <p className="mb-3 text-sm text-[#e7e1d6]/70">
+            <p className="mb-3 text-sm text-[color:var(--tpl-muted)]">
               {t("tokenPrompt")}
             </p>
-            <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c]">
+            <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full bg-[color:var(--tpl-primary)] px-5 text-sm font-extrabold uppercase tracking-wider text-[color:var(--tpl-on-primary)]">
               {t("verifyEmail")}
             </button>
           </form>
@@ -80,10 +80,10 @@ export default async function VerifyGuestBookingPage({
         {!verified && !token && reference ? (
           <form action={verifyGuestEmailAction} className="flex flex-col gap-3">
             <input type="hidden" name="ref" value={reference} />
-            <p className="text-sm text-[#e7e1d6]/70">
+            <p className="text-sm text-[color:var(--tpl-muted)]">
               {t("codePrompt", { reference })}
             </p>
-            <label className="flex flex-col gap-1.5 text-sm font-medium text-[#e7e1d6]">
+            <label className="flex flex-col gap-1.5 text-sm font-medium text-[color:var(--tpl-muted)]">
               <span>{t("codeLabel")}</span>
               <input
                 name="code"
@@ -92,11 +92,11 @@ export default async function VerifyGuestBookingPage({
                 pattern="\d{6}"
                 required
                 maxLength={6}
-                className="min-h-11 w-full rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-base tracking-[0.3em] text-[#f4efe6] outline-none focus-visible:border-[#f59e0b]"
+                className="min-h-11 w-full rounded-xl border border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-field-bg)] px-3 py-2 text-base tracking-[0.3em] text-[color:var(--tpl-text)] focus-visible:border-[color:var(--tpl-primary)]"
               />
             </label>
             <div>
-              <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c]">
+              <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full bg-[color:var(--tpl-primary)] px-5 text-sm font-extrabold uppercase tracking-wider text-[color:var(--tpl-on-primary)]">
                 {t("verifyCode")}
               </button>
             </div>
@@ -104,12 +104,12 @@ export default async function VerifyGuestBookingPage({
         ) : null}
 
         {!verified && !token && !reference && error !== "rate" ? (
-          <p role="alert" className="text-sm text-[#e7e1d6]/70">
+          <p role="alert" className="text-sm text-[color:var(--tpl-muted)]">
             {t("errors.missing")}
           </p>
         ) : null}
 
-        <Link href="/" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b]">
+        <Link href="/" className="inline-flex min-h-11 items-center text-sm font-semibold text-[color:var(--tpl-primary)]">
           {common("backHomeArrow")}
         </Link>
       </main>

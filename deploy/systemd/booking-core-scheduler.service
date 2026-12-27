@@ -1,0 +1,12 @@
+[Unit]
+Description=Booking Core scheduler tick (POST /api/scheduler/notifications)
+After=booking-core.service
+Wants=booking-core.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/booking-core/booking-core.env
+# Solo aplica con SCHEDULER_MODE=external; si es otro modo, desactiva este timer.
+ExecStart=/usr/bin/curl -fsS -X POST -H "Authorization: Bearer ${SCHEDULER_SECRET}" http://127.0.0.1:${APP_PORT}/api/scheduler/notifications
+TimeoutStartSec=60
+NoNewPrivileges=true

@@ -119,6 +119,7 @@ const REQUIRED_CONSTRAINTS = [
   "WaitlistEntry_valid_values",
   "WaitlistOffer_valid_range",
   "BusinessSettings_h4_values",
+  "BusinessSettings_template_slug_valid",
   "twoFactor_valid_values",
   "RecoveryCode_valid_values",
   "CustomFieldDefinition_valid_values",

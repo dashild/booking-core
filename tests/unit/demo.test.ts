@@ -3,9 +3,11 @@ import test from "node:test";
 
 import {
   DEMO_RESET_HOURS,
+  DEMO_TEMPLATE_SLUGS,
   getDemoAdminCredentials,
   isDemoMode,
   requireDemoAdminCredentials,
+  resolveDemoTemplateSlug,
 } from "../../src/lib/demo";
 
 test("la configuración de demo exige DEMO_MODE y credenciales válidas", () => {
@@ -163,6 +165,149 @@ test("aislamiento de base demo y reglas de seguridad de administradores", async 
       ["DEMO_ADMIN_EMAIL", previous.email],
       ["DEMO_ADMIN_PASSWORD", previous.password],
       ["DEMO_ALLOWED_DB_HOSTS", previous.hosts],
+    ] as const) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("plantilla de demo: selección fail-closed y protecciones intactas", async () => {
+  const previous = {
+    mode: process.env.DEMO_MODE,
+    email: process.env.DEMO_ADMIN_EMAIL,
+    password: process.env.DEMO_ADMIN_PASSWORD,
+    hosts: process.env.DEMO_ALLOWED_DB_HOSTS,
+    template: process.env.DEMO_TEMPLATE_SLUG,
+  };
+  try {
+    delete process.env.DEMO_TEMPLATE_SLUG;
+    assert.deepEqual([...DEMO_TEMPLATE_SLUGS], ["norte-barberia", "centro-estetica"]);
+    assert.equal(resolveDemoTemplateSlug(), "norte-barberia");
+    assert.equal(resolveDemoTemplateSlug("  Centro-Estetica "), "centro-estetica");
+    assert.throws(() => resolveDemoTemplateSlug("otra-plantilla"), /Plantilla de demo no válida/);
+
+    process.env.DEMO_TEMPLATE_SLUG = "centro-estetica";
+    assert.equal(resolveDemoTemplateSlug(), "centro-estetica");
+
+    process.env.DEMO_MODE = "true";
+    process.env.DEMO_ADMIN_EMAIL = "demo@centroestetica.test";
+    process.env.DEMO_ADMIN_PASSWORD = "Demo-Panel-2026!";
+    delete process.env.DEMO_ALLOWED_DB_HOSTS;
+    const { assertDemoDatabaseIsolation, DEMO_BLOCKED_AUTH_PATHS, demoStaffChangeError } =
+      await import("../../src/lib/demo");
+    // La variable de plantilla no relaja el aislamiento ni los bloqueos demo.
+    assert.throws(
+      () => assertDemoDatabaseIsolation("postgresql://u:p@real-client-db/x"),
+      /DEMO_ALLOWED_DB_HOSTS/,
+    );
+    process.env.DEMO_ALLOWED_DB_HOSTS = "demo-branch.example";
+    assert.throws(
+      () => assertDemoDatabaseIsolation("postgresql://u:p@real-client-db/x"),
+      /base aislada de la demo/,
+    );
+    assert.ok(DEMO_BLOCKED_AUTH_PATHS.includes("/change-password"));
+    assert.ok(DEMO_BLOCKED_AUTH_PATHS.includes("/set-password"));
+    assert.ok(DEMO_BLOCKED_AUTH_PATHS.includes("/delete-user"));
+    assert.match(
+      demoStaffChangeError({
+        isDemoAdminTarget: false,
+        desiredRole: "owner",
+        staffEmail: "otro@centroestetica.test",
+      }) ?? "",
+      /no se pueden crear ni ascender administradores/,
+    );
+    assert.equal(
+      demoStaffChangeError({
+        isDemoAdminTarget: true,
+        desiredRole: "owner",
+        staffEmail: "demo@centroestetica.test",
+        active: false,
+        publiclyBookable: false,
+      }),
+      null,
+    );
+
+    const { readFileSync } = await import("node:fs");
+    for (const path of [
+      "scripts/seed-demo.ts",
+      "scripts/reset-demo.ts",
+      "netlify/functions/demo-reset.mts",
+    ]) {
+      const source = readFileSync(path, "utf8");
+      assert.ok(
+        source.includes("DEMO_TEMPLATE_SLUG") || source.includes("resolveDemoTemplateSlug"),
+        `${path} debe documentar/leer DEMO_TEMPLATE_SLUG`,
+      );
+    }
+  } finally {
+    for (const [key, value] of [
+      ["DEMO_MODE", previous.mode],
+      ["DEMO_ADMIN_EMAIL", previous.email],
+      ["DEMO_ADMIN_PASSWORD", previous.password],
+      ["DEMO_ALLOWED_DB_HOSTS", previous.hosts],
+      ["DEMO_TEMPLATE_SLUG", previous.template],
+    ] as const) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("demoStaffChangeError falla cerrado sin credenciales demo válidas", async () => {
+  const previous = {
+    mode: process.env.DEMO_MODE,
+    email: process.env.DEMO_ADMIN_EMAIL,
+    password: process.env.DEMO_ADMIN_PASSWORD,
+  };
+  try {
+    process.env.DEMO_MODE = "true";
+    delete process.env.DEMO_ADMIN_EMAIL;
+    delete process.env.DEMO_ADMIN_PASSWORD;
+    const { demoStaffChangeError } = await import("../../src/lib/demo");
+
+    assert.match(
+      demoStaffChangeError({
+        isDemoAdminTarget: false,
+        desiredRole: "owner",
+        staffEmail: "otro@example.test",
+      }) ?? "",
+      /credenciales de administrador válidas|bloqueados/,
+    );
+    assert.match(
+      demoStaffChangeError({
+        isDemoAdminTarget: false,
+        desiredRole: "staff",
+        staffEmail: "staff@example.test",
+      }) ?? "",
+      /credenciales de administrador válidas|bloqueados/,
+    );
+
+    process.env.DEMO_ADMIN_EMAIL = "demo@nortebarberia.test";
+    process.env.DEMO_ADMIN_PASSWORD = "corta";
+    assert.match(
+      demoStaffChangeError({
+        isDemoAdminTarget: false,
+        desiredRole: "owner",
+        staffEmail: "otro@example.test",
+      }) ?? "",
+      /credenciales de administrador válidas|bloqueados/,
+    );
+
+    process.env.DEMO_ADMIN_PASSWORD = "Demo-Panel-2026!";
+    assert.equal(
+      demoStaffChangeError({
+        isDemoAdminTarget: false,
+        desiredRole: "staff",
+        staffEmail: "staff@example.test",
+      }),
+      null,
+    );
+  } finally {
+    for (const [key, value] of [
+      ["DEMO_MODE", previous.mode],
+      ["DEMO_ADMIN_EMAIL", previous.email],
+      ["DEMO_ADMIN_PASSWORD", previous.password],
     ] as const) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;

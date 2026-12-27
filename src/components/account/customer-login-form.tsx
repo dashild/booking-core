@@ -63,7 +63,7 @@ export function CustomerLoginForm({ next }: { next?: string }) {
 
   if (twoFactorRequired) {
     return (
-      <div className="text-[#e7e1d6]">
+      <div className="text-[color:var(--tpl-muted)]">
         <TwoFactorChallengeForm
           variant="customer"
           onVerified={finishLogin}
@@ -103,7 +103,7 @@ export function CustomerLoginForm({ next }: { next?: string }) {
           autoComplete="current-password"
         />
         {error ? (
-          <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+          <p role="alert" className="rounded-xl border border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] px-3 py-2 text-sm text-[color:var(--tpl-danger)]">
             {error}
           </p>
         ) : null}
@@ -113,13 +113,13 @@ export function CustomerLoginForm({ next }: { next?: string }) {
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <Link
             href="/cuenta/recuperar"
-            className="inline-flex min-h-11 items-center text-[#e7e1d6]/75 underline underline-offset-4 hover:text-[#f59e0b]"
+            className="inline-flex min-h-11 items-center text-[color:var(--tpl-muted)] underline underline-offset-4 hover:text-[color:var(--tpl-primary)]"
           >
             {t("forgotPassword")}
           </Link>
           <Link
             href="/cuenta/registro"
-            className="inline-flex min-h-11 items-center font-semibold text-[#f59e0b] underline underline-offset-4 hover:text-[#fbbf24]"
+            className="inline-flex min-h-11 items-center font-semibold text-[color:var(--tpl-primary)] underline underline-offset-4 hover:text-[color:var(--tpl-accent)]"
           >
             {t("createAccount")}
           </Link>

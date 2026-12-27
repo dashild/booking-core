@@ -138,6 +138,7 @@
       "call": "Call",
       "callPhone": "Call {phone}",
       "openMenu": "Open menu",
+      "closeMenu": "Close menu",
       "menu": "Menu"
     },
     "footer": {
@@ -546,7 +547,13 @@
                 "calendarkit": "CalendarKit Pro — MIT.",
                 "services": "Better Auth — MIT. Resend, Netlify and Neon are external services with their own plans and terms."
               },
-              "closing": "The application logo and icons are original to this template."
+              "closing": "The application logo and icons are original to this template.",
+              "notices": "Details of third-party licences, notices and asset provenance are kept in the project documentation. This page shows the public summary of credits and licences."
+            },
+            "templateAssets": {
+              "heading": "Template assets",
+              "intro": "This template uses illustrations and graphic assets created for BookingCore and included with the project. They do not come from external stock libraries and require no third-party attribution.",
+              "outro": "The assets are served as local project files. Font and software licences are detailed in the sections below."
             }
           }
         }
@@ -616,6 +623,7 @@
   "account": {
     "nav": {
       "areaLabel": "Customer area",
+      "unreadBadge": "{count} unread",
       "home": "Home",
       "bookings": "My appointments",
       "notifications": "Notifications",
@@ -2317,6 +2325,202 @@
       "unsupported": "This browser or device does not support passkeys (WebAuthn).",
       "error": "Could not sign in with the passkey. Please try again.",
       "cancelled": "The operation was cancelled or the authenticator did not respond."
+    }
+  },
+  "templates": {
+    "norte-barberia": {
+      "meta": {
+        "defaultDescription": "Urban barbershop. Precision cuts, classic shaves and online booking.",
+        "titleWithCity": "{name} · Barbershop in {city}",
+        "ogAlt": "{name} — urban barbershop",
+        "rootDescription": "Professional appointment and booking management.",
+        "siteName": "Norte Barbería"
+      },
+      "footer": {
+        "photos": "Photography: Unsplash"
+      },
+      "hero": {
+        "eyebrow": "Urban barbershop",
+        "titleLine1": "Classic cut.",
+        "titleAccent": "Urban attitude.",
+        "book": "Book appointment",
+        "bookingPaused": "Online booking paused",
+        "viewServices": "View services",
+        "values": {
+          "tradition": "Tradition",
+          "precision": "Precision",
+          "attitude": "Attitude"
+        }
+      },
+      "description": {
+        "short": "Precision cuts, classic shaves and genuine care. No rush. With character.",
+        "long": "We are an urban barbershop for people who care about their style. We work on the details, respect your time and send you out with a look that speaks for you."
+      },
+      "services": {
+        "eyebrow": "The menu",
+        "title": "Services and prices",
+        "description": "Choose what you need. We bring the craft, the product and the time to do it well.",
+        "empty": "No services have been published yet.",
+        "duration": "{minutes} min",
+        "book": "Book",
+        "bookAria": "Book {service}"
+      },
+      "philosophy": {
+        "eyebrow": "How we work",
+        "title": "It's more than a haircut.",
+        "bullets": {
+          "style": "Style advice based on your hair and routine.",
+          "finish": "Clean finishes, quality products and no rush.",
+          "booking": "Quick online booking and a reminder before your appointment."
+        },
+        "images": {
+          "beardAlt": "Barber shaping a beard with a straight razor",
+          "shaveAlt": "Customer enjoying a classic shave"
+        }
+      },
+      "team": {
+        "eyebrow": "The hands behind the chair",
+        "title": "The team",
+        "fallbackRole": "Barber"
+      },
+      "gallery": {
+        "eyebrow": "The shop",
+        "title": "Gallery",
+        "description": "Leather, steel, warm light and the sound of the clippers. This is how we work.",
+        "images": {
+          "chair": "Classic leather barber chair",
+          "fade": "Precision cut with clippers",
+          "beard": "Beard shave and shaping with a straight razor",
+          "tools": "Barber tools on a wooden table",
+          "cut": "Urban haircut seen from behind",
+          "barber": "Barber at work in the barbershop"
+        }
+      },
+      "location": {
+        "eyebrow": "We'll see you there",
+        "titleLine1": "Your next cut",
+        "titleAccent": "starts here.",
+        "description": "Book in under a minute. If you have any questions, call us or message us on WhatsApp.",
+        "book": "Book appointment",
+        "call": "Call {phone}",
+        "whatsapp": "WhatsApp",
+        "hoursTitle": "Opening hours",
+        "closed": "Closed",
+        "whereTitle": "Where to find us",
+        "addressMissing": "Address not configured.",
+        "openMaps": "View on Google Maps →",
+        "images": {
+          "interiorAlt": "Barbershop interior with chairs and mirrors",
+          "chairAlt": "Leather barber chair",
+          "toolsAlt": "Barber tools"
+        }
+      },
+      "days": {
+        "sunday": "Sunday",
+        "monday": "Monday",
+        "tuesday": "Tuesday",
+        "wednesday": "Wednesday",
+        "thursday": "Thursday",
+        "friday": "Friday",
+        "saturday": "Saturday"
+      }
+    },
+    "centro-estetica": {
+      "meta": {
+        "defaultDescription": "Beauty studio. Facials, manicure, makeup and wellness with online booking.",
+        "titleWithCity": "{name} · Beauty studio in {city}",
+        "ogAlt": "{name} — beauty studio",
+        "rootDescription": "Facials, nails, makeup and wellness. Book your appointment online.",
+        "siteName": "Lumbre Estética"
+      },
+      "footer": {
+        "photos": "Illustrations: BookingCore"
+      },
+      "hero": {
+        "eyebrow": "Beauty studio",
+        "titleLine1": "Your skin,",
+        "titleAccent": "at ease.",
+        "book": "Book appointment",
+        "bookingPaused": "Online booking paused",
+        "viewServices": "View treatments",
+        "values": {
+          "tradition": "Care",
+          "precision": "Detail",
+          "attitude": "Wellbeing"
+        }
+      },
+      "description": {
+        "short": "Facials, manicure, makeup and massage in a calm space. No rush. With care.",
+        "long": "We are a neighbourhood beauty studio where every appointment is prepared calmly. We listen to your skin, choose the right products and walk with you so you leave with a real sense of wellbeing."
+      },
+      "services": {
+        "eyebrow": "The menu",
+        "title": "Services and prices",
+        "description": "Choose your ritual. We tailor every treatment to your skin, your time and what you need today.",
+        "empty": "No services have been published yet.",
+        "duration": "{minutes} min",
+        "book": "Book",
+        "bookAria": "Book {service}"
+      },
+      "philosophy": {
+        "eyebrow": "How we care",
+        "title": "More than a treatment.",
+        "bullets": {
+          "style": "Gentle assessment of your skin, nails and routine before we start.",
+          "finish": "Thoughtful products, clean hands and no rush.",
+          "booking": "Quick online booking and a reminder before your appointment."
+        },
+        "images": {
+          "ritualAlt": "Facial ritual with petals and soft light",
+          "calmAlt": "Calm corner with stones and water"
+        }
+      },
+      "team": {
+        "eyebrow": "The hands that care",
+        "title": "The team",
+        "fallbackRole": "Beautician"
+      },
+      "gallery": {
+        "eyebrow": "The space",
+        "title": "Gallery",
+        "description": "Natural light, soft tones and small rituals. This is how our studio feels.",
+        "images": {
+          "facial": "Illustration of a facial treatment",
+          "nails": "Illustration of manicure and cared-for nails",
+          "makeup": "Illustration of makeup and brushes",
+          "massage": "Illustration of massage with hot stones",
+          "hair": "Illustration of hair care",
+          "lounge": "Illustration of the beauty studio lounge"
+        }
+      },
+      "location": {
+        "eyebrow": "We'll see you there",
+        "titleLine1": "Your moment of calm",
+        "titleAccent": "starts here.",
+        "description": "Book in under a minute. If you have any questions, call us or message us on WhatsApp.",
+        "book": "Book appointment",
+        "call": "Call {phone}",
+        "whatsapp": "WhatsApp",
+        "hoursTitle": "Opening hours",
+        "closed": "Closed",
+        "whereTitle": "Where to find us",
+        "addressMissing": "Address not configured.",
+        "openMaps": "View on Google Maps →",
+        "images": {
+          "interiorAlt": "Illustration of the beauty studio interior",
+          "detailAlt": "Illustration of a treatment detail",
+          "productsAlt": "Illustration of beauty products"
+        }
+      },
+      "days": {
+        "sunday": "Sunday",
+        "monday": "Monday",
+        "tuesday": "Tuesday",
+        "wednesday": "Wednesday",
+        "thursday": "Thursday",
+        "friday": "Friday",
+        "saturday": "Saturday"
+      }
     }
   }
 }

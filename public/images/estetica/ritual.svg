@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1400" width="1000" height="1400" role="img" aria-label="Ilustración de ritual de cuidado">
+  <title>Ilustración de ritual de cuidado</title>
+  <rect width="1000" height="1400" fill="#fbf6f0"/>
+  <rect x="36" y="36" width="928" height="1328" rx="64" fill="#ffffff" opacity="0.72"/>
+  <path d="M500 160c230 0 360 180 360 420v440H140V580c0-240 130-420 360-420Z" fill="#d7efe9"/>
+  <path d="M500 260c160 0 260 140 260 340v320H240V600c0-200 100-340 260-340Z" fill="#ffffff" opacity="0.85"/>
+  <circle cx="500" cy="520" r="120" fill="#e8c39e" opacity="0.8"/>
+  <path d="M500 330c70 70 100 150 86 238-84 18-160-10-224-82 70-26 116-78 138-156Z" fill="#0f766e"/>
+  <path d="M620 900c90-90 200-110 300-60-60 100-150 150-270 150Z" fill="#be185d" opacity="0.7"/>
+  <rect x="330" y="1000" width="340" height="180" rx="40" fill="#f7dbe6"/>
+  <path d="M390 1140h220" stroke="#1d2b2a" stroke-width="5" stroke-linecap="round" opacity="0.4"/>
+  <path d="M180 1280h640" stroke="#0f766e" stroke-width="6" stroke-linecap="round" opacity="0.35"/>
+</svg>

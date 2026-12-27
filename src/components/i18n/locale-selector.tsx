@@ -23,9 +23,9 @@ export function LocaleSelector({ className = "" }: { className?: string }) {
   return (
     <form
       action={formAction}
-      className={`flex flex-wrap items-center gap-2 text-xs text-[#e7e1d6]/70 ${className}`.trim()}
+      className={`flex flex-wrap items-center gap-2 text-xs text-[color:var(--tpl-muted)] ${className}`.trim()}
     >
-      <label htmlFor={selectId} className="font-medium text-[#e7e1d6]/80">
+      <label htmlFor={selectId} className="font-medium text-[color:var(--tpl-muted)]">
         {t("label")}
       </label>
       <select
@@ -33,7 +33,7 @@ export function LocaleSelector({ className = "" }: { className?: string }) {
         name="locale"
         defaultValue={activeLocale}
         aria-label={t("selectLabel")}
-        className="min-h-11 rounded-full border border-white/15 bg-[#171717] px-3 text-sm text-[#f4efe6] outline-none transition-colors hover:border-[#f59e0b] focus-visible:border-[#f59e0b] focus-visible:ring-2 focus-visible:ring-[#f59e0b]/40"
+        className="min-h-11 rounded-full border border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-surface)] px-3 text-base text-[color:var(--tpl-text)] sm:text-sm transition-colors hover:border-[color:var(--tpl-primary)] focus-visible:border-[color:var(--tpl-primary)] focus-visible:ring-2 focus-visible:ring-[color:var(--tpl-primary)]/40"
       >
         {locales.map((locale) => (
           <option key={locale} value={locale}>
@@ -44,12 +44,12 @@ export function LocaleSelector({ className = "" }: { className?: string }) {
       <button
         type="submit"
         disabled={pending}
-        className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-3.5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f59e0b] disabled:cursor-not-allowed disabled:opacity-60"
+        className="inline-flex min-h-11 items-center rounded-full border border-[color:var(--tpl-control-border)] px-3.5 text-sm font-semibold text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[color:var(--tpl-primary)] disabled:cursor-not-allowed disabled:opacity-60"
       >
         {pending ? t("saving") : t("save")}
       </button>
       {state.status === "error" ? (
-        <span role="alert" className="w-full text-xs text-red-300 sm:w-auto">
+        <span role="alert" className="w-full text-xs text-[color:var(--tpl-danger)] sm:w-auto">
           {t("error")}
         </span>
       ) : state.status === "success" ? (

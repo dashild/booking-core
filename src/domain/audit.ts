@@ -120,6 +120,9 @@ export const AUDIT_EVENT_LABELS: Record<string, string> = {
   "customer.csv_previewed": "CSV de clientes previsualizado",
   "customer.csv_imported": "CSV de clientes importado",
   "customer.csv_exported": "CSV de clientes exportado",
+  "business.exported": "Datos del negocio exportados",
+  "business.imported": "Datos del negocio importados",
+  "template.changed": "Plantilla de la instalación cambiada",
 };
 
 export const AUDIT_ACTOR_LABELS: Record<string, string> = {
@@ -247,6 +250,9 @@ export const AUDIT_EVENT_TYPES = {
   customerCsvPreviewed: "customer.csv_previewed",
   customerCsvImported: "customer.csv_imported",
   customerCsvExported: "customer.csv_exported",
+  businessExported: "business.exported",
+  businessImported: "business.imported",
+  templateChanged: "template.changed",
 } as const;
 
 const COMMON_SAFE_FIELDS = [
@@ -339,6 +345,10 @@ const COMMON_SAFE_FIELDS = [
   "passkeyId",
   "passkeyName",
   "credentialIDHash",
+  "templateSlug",
+  "manifestVersion",
+  "entityCounts",
+  "mediaCount",
   "mfaVerified",
   "role",
   "previousRole",

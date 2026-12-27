@@ -24,7 +24,7 @@ export function RescheduleBookingForm({
 
   if (slots.length === 0) {
     return (
-      <p className="rounded-xl border border-dashed border-white/15 p-4 text-sm text-[#e7e1d6]/65">
+      <p className="rounded-xl border border-dashed border-[color:var(--tpl-control-border)] p-4 text-sm text-[color:var(--tpl-muted)]">
         {t("empty")}
       </p>
     );
@@ -35,14 +35,14 @@ export function RescheduleBookingForm({
       <input type="hidden" name="bookingId" value={bookingId} />
       <input type="hidden" name="date" value={date} />
       <fieldset className="flex flex-col gap-2">
-        <legend id="reschedule-submit-heading" className="mb-2 text-sm font-medium text-[#e7e1d6]">
+        <legend id="reschedule-submit-heading" className="mb-2 text-sm font-medium text-[color:var(--tpl-muted)]">
           {t("legend")}
         </legend>
         <div className="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-4">
           {slots.map((slot) => (
             <label
               key={slot.value}
-              className="flex min-h-12 cursor-pointer items-center justify-center rounded-xl border border-white/10 px-2 text-sm font-medium text-[#f4efe6] transition-colors hover:border-[#f59e0b]/60 has-[:checked]:border-[#f59e0b] has-[:checked]:bg-[#f59e0b]/10 has-[:checked]:text-[#f8f3ea] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#f59e0b]"
+              className="flex min-h-12 cursor-pointer items-center justify-center rounded-xl border border-[color:var(--tpl-control-border)] px-2 text-sm font-medium text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary-border)] has-[:checked]:border-[color:var(--tpl-primary)] has-[:checked]:bg-[color:var(--tpl-primary-soft)] has-[:checked]:text-[color:var(--tpl-text)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[color:var(--tpl-primary)]"
             >
               <input type="radio" name="slot" value={slot.value} required className="sr-only" />
               {slot.label}

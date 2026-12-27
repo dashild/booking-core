@@ -3,6 +3,8 @@ import { getTranslations } from "next-intl/server";
 
 import { PublicFooter } from "./public-footer";
 import { PublicHeader } from "./public-header";
+import { getTemplateTranslations } from "../../lib/template-copy";
+import { getActiveTemplate } from "../../templates/registry";
 
 export interface LegalBusinessSettings {
   name?: string | null;
@@ -58,29 +60,42 @@ export async function LegalPage({
   children: ReactNode;
 }) {
   const t = await getTranslations("public.legal");
+  const template = await getActiveTemplate();
+  const templateT = await getTemplateTranslations(template);
   const business = describeBusiness(settings, t("business.pending"));
+  const credit = template.assets.credit
+    ? {
+        href: template.assets.credit.href,
+        label: templateT(template.assets.credit.labelKey),
+      }
+    : null;
   return (
-    <div className="barber-page flex min-h-svh flex-col bg-[#0b0b0c] text-[#f4efe6]">
+    <div
+      data-template={template.slug}
+      data-layout={template.publicLayout}
+      className="tpl-page flex min-h-svh flex-col bg-[color:var(--tpl-background)] text-[color:var(--tpl-text)]"
+    >
       <PublicHeader
         name={business.name}
         logoUrl={business.logo}
+        templateLogoUrl={template.assets.logo.src}
         onlineBooking={settings?.onlineBooking ?? false}
         phone={settings?.phone}
         homePrefix="/"
       />
       <main id="contenido" className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 sm:py-16">
-        <p className="mb-3 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+        <p className="mb-3 text-xs font-bold uppercase tracking-[0.28em] text-[color:var(--tpl-primary)]">
           {t("eyebrow")}
         </p>
-        <h1 className="barber-display text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
+        <h1 className="tpl-display text-5xl leading-none text-[color:var(--tpl-text)] sm:text-6xl">
           {title}
         </h1>
-        <p className="mt-3 text-xs text-[#e7e1d6]/70">
+        <p className="mt-3 text-xs text-[color:var(--tpl-text-70)]">
           {t("updated", { date: updated })}
         </p>
         <div className="legal-prose mt-8">{children}</div>
         {/* [BC-I18N-01] Nota de revisión legal: contenido ES/EN pendiente de revisión jurídica profesional antes de publicar. */}
-        <p className="mt-10 rounded-2xl border border-white/10 bg-[#171717] p-4 text-xs leading-relaxed text-[#e7e1d6]/65">
+        <p className="mt-10 rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-card)] p-4 text-xs leading-relaxed text-[color:var(--tpl-text-65)]">
           {t("templateNotice")}
         </p>
       </main>
@@ -89,6 +104,7 @@ export async function LegalPage({
         city={settings?.city}
         email={settings?.email}
         phone={settings?.phone}
+        credit={credit}
       />
     </div>
   );

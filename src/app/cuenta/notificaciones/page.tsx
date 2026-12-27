@@ -71,13 +71,13 @@ export default async function CustomerNotificationsPage({
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+            <p className="text-xs font-bold uppercase tracking-[0.28em] text-[color:var(--tpl-primary)]">
               {t("eyebrow")}
             </p>
-            <h1 className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
+            <h1 className="tpl-display mt-1 text-5xl leading-none text-[color:var(--tpl-text)] sm:text-6xl">
               {t("title")}
             </h1>
-            <p className="mt-3 text-sm text-[#e7e1d6]/65">
+            <p className="mt-3 text-sm text-[color:var(--tpl-muted)]">
               {unreadCount === 0
                 ? t("summaryNone")
                 : unreadCount === 1
@@ -89,7 +89,7 @@ export default async function CustomerNotificationsPage({
             <form action={markAllNotificationsReadAction}>
               <button
                 type="submit"
-                className="inline-flex min-h-12 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f59e0b]"
+                className="inline-flex min-h-12 items-center justify-center rounded-full border border-[color:var(--tpl-control-border)] px-5 text-sm font-semibold text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[color:var(--tpl-primary)]"
               >
                 {t("markAll")}
               </button>
@@ -109,10 +109,10 @@ export default async function CustomerNotificationsPage({
                     : `/cuenta/notificaciones?filtro=${entry.value}`
                 }
                 aria-current={active ? "page" : undefined}
-                className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b] ${
+                className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--tpl-primary)] ${
                   active
-                    ? "border-[#f59e0b]/60 bg-[#f59e0b]/15 text-[#fbbf24]"
-                    : "border-white/15 text-[#e7e1d6]/75 hover:border-[#f59e0b] hover:text-[#f8f3ea]"
+                    ? "border-[color:var(--tpl-primary-border)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-accent)]"
+                    : "border-[color:var(--tpl-control-border)] text-[color:var(--tpl-muted)] hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-text)]"
                 }`}
               >
                 {t(entry.key)}
@@ -122,7 +122,7 @@ export default async function CustomerNotificationsPage({
         </nav>
 
         {notifications.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-white/15 bg-[#171717] p-6 text-sm text-[#e7e1d6]/65">
+          <p className="rounded-2xl border border-dashed border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-surface)] p-6 text-sm text-[color:var(--tpl-muted)]">
             {filter === "unread"
               ? t("emptyUnread")
               : filter === "read"
@@ -138,34 +138,34 @@ export default async function CustomerNotificationsPage({
                   key={notification.id}
                   className={`rounded-2xl border p-5 ${
                     unread
-                      ? "border-[#f59e0b]/35 bg-[#1b1814]"
-                      : "border-white/10 bg-[#171717]"
+                      ? "border-[color:var(--tpl-primary-border)] bg-[color:var(--tpl-card)]"
+                      : "border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)]"
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-lg font-semibold text-[#f8f3ea]">
+                        <h2 className="text-lg font-semibold text-[color:var(--tpl-text)]">
                           {notification.title}
                         </h2>
                         <span
                           className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium ${
                             unread
-                              ? "border-[#f59e0b]/50 bg-[#f59e0b]/10 text-[#fbbf24]"
-                              : "border-white/15 bg-white/[0.04] text-[#e7e1d6]/65"
+                              ? "border-[color:var(--tpl-primary-border)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-accent)]"
+                              : "border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-field-bg)] text-[color:var(--tpl-muted)]"
                           }`}
                         >
                           {unread ? statusT("unread") : statusT("read")}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-[#e7e1d6]/55">
+                      <p className="mt-1 text-xs text-[color:var(--tpl-muted)]">
                         {formatNotificationDateTime(
                           notification.createdAt,
                           timezone,
                           formatLocale,
                         )}
                       </p>
-                      <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-[#e7e1d6]/85">
+                      <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-[color:var(--tpl-muted)]">
                         {notification.body}
                       </p>
                     </div>
@@ -176,7 +176,7 @@ export default async function CustomerNotificationsPage({
                         <input type="hidden" name="id" value={notification.id} />
                         <button
                           type="submit"
-                          className="inline-flex min-h-10 items-center rounded-full border border-[#f59e0b]/50 px-4 text-sm font-semibold text-[#fbbf24] transition-colors hover:bg-[#f59e0b]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b]"
+                          className="inline-flex min-h-10 items-center rounded-full border border-[color:var(--tpl-primary-border)] px-4 text-sm font-semibold text-[color:var(--tpl-accent)] transition-colors hover:bg-[color:var(--tpl-primary-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--tpl-primary)]"
                         >
                           {t("markRead")}
                         </button>
@@ -186,7 +186,7 @@ export default async function CustomerNotificationsPage({
                       <input type="hidden" name="id" value={notification.id} />
                       <button
                         type="submit"
-                        className="inline-flex min-h-10 items-center rounded-full border border-white/15 px-4 text-sm font-semibold text-[#e7e1d6]/75 transition-colors hover:border-red-400/60 hover:text-red-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
+                        className="inline-flex min-h-10 items-center rounded-full border border-[color:var(--tpl-control-border)] px-4 text-sm font-semibold text-[color:var(--tpl-muted)] transition-colors hover:border-[color:var(--tpl-danger-border)] hover:text-[color:var(--tpl-danger)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--tpl-danger)]"
                       >
                         {t("dismiss")}
                       </button>
@@ -200,7 +200,7 @@ export default async function CustomerNotificationsPage({
 
         <Link
           href="/cuenta"
-          className="inline-flex min-h-11 w-fit items-center text-sm font-semibold text-[#f59e0b] underline underline-offset-4 hover:text-[#fbbf24]"
+          className="inline-flex min-h-11 w-fit items-center text-sm font-semibold text-[color:var(--tpl-primary)] underline underline-offset-4 hover:text-[color:var(--tpl-accent)]"
         >
           {t("back")}
         </Link>

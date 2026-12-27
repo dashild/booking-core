@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 667" width="1000" height="667" role="img" aria-label="Ilustración de calma y equilibrio">
+  <title>Ilustración de calma y equilibrio</title>
+  <rect width="1000" height="667" fill="#fbf6f0"/>
+  <rect x="36" y="36" width="928" height="595" rx="64" fill="#d7efe9" opacity="0.55"/>
+  <circle cx="700" cy="220" r="126" fill="#ffffff" opacity="0.8"/>
+  <circle cx="700" cy="220" r="70" fill="#e8c39e" opacity="0.85"/>
+  <path d="M0 520c160-80 330-80 500 0s340 80 500 0v147H0Z" fill="#0f766e" opacity="0.25"/>
+  <path d="M160 470c90-42 180-42 270 0M230 380c64-30 128-30 192 0" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.9"/>
+  <path d="M720 420c80-70 170-80 250-30-72 76-156 104-250 90Z" fill="#be185d" opacity="0.55"/>
+</svg>

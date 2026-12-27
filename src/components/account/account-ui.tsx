@@ -4,18 +4,18 @@ import { useLocale, useTranslations } from "next-intl";
 import { translateDomainMessage } from "../../i18n/translate-domain-error";
 
 export const accountInputClass =
-  "min-h-12 w-full min-w-0 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-base text-[#f4efe6] outline-none transition-colors placeholder:text-[#e7e1d6]/35 focus-visible:border-[#f59e0b] focus-visible:ring-2 focus-visible:ring-[#f59e0b]/40 aria-[invalid=true]:border-red-400";
+  "min-h-12 w-full min-w-0 rounded-xl border border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-field-bg)] px-3 py-2 text-base text-[color:var(--tpl-text)] transition-colors placeholder:text-[color:var(--tpl-muted)] focus-visible:border-[color:var(--tpl-primary)] focus-visible:ring-2 focus-visible:ring-[color:var(--tpl-primary)]/40 aria-[invalid=true]:border-[color:var(--tpl-danger-border)]";
 
-export const accountLabelClass = "flex flex-col gap-1.5 text-sm font-medium text-[#e7e1d6]";
+export const accountLabelClass = "flex flex-col gap-1.5 text-sm font-medium text-[color:var(--tpl-muted)]";
 
 export const accountButtonClass =
-  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] transition-colors hover:bg-[#fbbf24] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f59e0b] disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[color:var(--tpl-primary)] px-5 text-sm font-extrabold uppercase tracking-wider text-[color:var(--tpl-on-primary)] transition-colors hover:bg-[color:var(--tpl-accent)] hover:text-[color:var(--tpl-on-accent)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[color:var(--tpl-primary)] disabled:cursor-not-allowed disabled:opacity-60";
 
 export const accountSecondaryButtonClass =
-  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f59e0b] disabled:opacity-60";
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-[color:var(--tpl-control-border)] px-5 text-sm font-semibold text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[color:var(--tpl-primary)] disabled:opacity-60";
 
 export const accountCardClass =
-  "rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6";
+  "rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5 sm:p-6";
 
 export function AccountNotice({
   tone = "success",
@@ -29,10 +29,10 @@ export function AccountNotice({
     typeof children === "string" ? translateDomainMessage(locale, children) : children;
   const classes =
     tone === "error"
-      ? "border-red-500/30 bg-red-500/10 text-red-200"
+      ? "border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] text-[color:var(--tpl-danger)]"
       : tone === "success"
-        ? "border-[#f59e0b]/40 bg-[#f59e0b]/10 text-[#f8f3ea]"
-        : "border-white/10 bg-white/[0.04] text-[#e7e1d6]/80";
+        ? "border-[color:var(--tpl-primary-border)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-text)]"
+        : "border-[color:var(--tpl-border-strong)] bg-[color:var(--tpl-field-bg)] text-[color:var(--tpl-muted)]";
   return (
     <p
       role={tone === "error" ? "alert" : "status"}
@@ -44,14 +44,14 @@ export function AccountNotice({
 }
 
 const statusTones: Record<BookingStatus, string> = {
-  pending: "border-amber-400/40 bg-amber-400/10 text-amber-200",
-  confirmed: "border-[#f59e0b]/50 bg-[#f59e0b]/10 text-[#fbbf24]",
-  in_progress: "border-sky-400/40 bg-sky-400/10 text-sky-200",
-  completed: "border-emerald-400/40 bg-emerald-400/10 text-emerald-200",
-  cancelled: "border-red-500/40 bg-red-500/10 text-red-300",
-  no_show: "border-red-500/40 bg-red-500/10 text-red-300",
-  interrupted: "border-amber-400/40 bg-amber-400/10 text-amber-200",
-  expired: "border-slate-400/30 bg-slate-400/10 text-slate-300",
+  pending: "border-[color:var(--tpl-warning-border)] bg-[color:var(--tpl-warning-bg)] text-[color:var(--tpl-warning)]",
+  confirmed: "border-[color:var(--tpl-primary-border)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-accent)]",
+  in_progress: "border-[color:var(--tpl-info-border)] bg-[color:var(--tpl-info-bg)] text-[color:var(--tpl-info)]",
+  completed: "border-[color:var(--tpl-success-border)] bg-[color:var(--tpl-success-bg)] text-[color:var(--tpl-success)]",
+  cancelled: "border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] text-[color:var(--tpl-danger)]",
+  no_show: "border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] text-[color:var(--tpl-danger)]",
+  interrupted: "border-[color:var(--tpl-warning-border)] bg-[color:var(--tpl-warning-bg)] text-[color:var(--tpl-warning)]",
+  expired: "border-[color:var(--tpl-border-strong)] bg-[color:var(--tpl-card)] text-[color:var(--tpl-muted)]",
 };
 
 export function BookingStatusPill({ status }: { status: BookingStatus }) {

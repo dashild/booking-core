@@ -138,6 +138,7 @@
       "call": "Llamar",
       "callPhone": "Llamar {phone}",
       "openMenu": "Abrir menú",
+      "closeMenu": "Cerrar menú",
       "menu": "Menú"
     },
     "footer": {
@@ -546,7 +547,13 @@
                 "calendarkit": "CalendarKit Pro — MIT.",
                 "services": "Better Auth — MIT. Resend, Netlify y Neon son servicios externos con sus propios planes y condiciones."
               },
-              "closing": "El logotipo e iconos de la aplicación son originales de esta plantilla."
+              "closing": "El logotipo e iconos de la aplicación son originales de esta plantilla.",
+              "notices": "El detalle de licencias de terceros, avisos y procedencia de assets se mantiene en la documentación del proyecto. Esta página muestra el resumen público de créditos y licencias."
+            },
+            "templateAssets": {
+              "heading": "Recursos de la plantilla",
+              "intro": "Esta plantilla utiliza ilustraciones y recursos gráficos propios de BookingCore incluidos con el proyecto. No proceden de bancos de imágenes externos ni requieren atribución de terceros.",
+              "outro": "Los recursos se sirven como archivos locales del proyecto. Las licencias de fuentes y software se detallan en las secciones siguientes."
             }
           }
         }
@@ -616,6 +623,7 @@
   "account": {
     "nav": {
       "areaLabel": "Área de cliente",
+      "unreadBadge": "{count} sin leer",
       "home": "Inicio",
       "bookings": "Mis citas",
       "notifications": "Notificaciones",
@@ -2317,6 +2325,202 @@
       "unsupported": "Este navegador o dispositivo no admite claves de acceso (WebAuthn).",
       "error": "No se pudo iniciar sesión con la clave de acceso. Inténtalo de nuevo.",
       "cancelled": "La operación se canceló o el autenticador no respondió."
+    }
+  },
+  "templates": {
+    "norte-barberia": {
+      "meta": {
+        "defaultDescription": "Barbería urbana. Cortes de precisión, afeitado clásico y reserva online.",
+        "titleWithCity": "{name} · Barbería en {city}",
+        "ogAlt": "{name} — barbería urbana",
+        "rootDescription": "Gestión profesional de citas y reservas.",
+        "siteName": "Norte Barbería"
+      },
+      "footer": {
+        "photos": "Fotografías: Unsplash"
+      },
+      "hero": {
+        "eyebrow": "Barbería urbana",
+        "titleLine1": "Corte clásico.",
+        "titleAccent": "Actitud urbana.",
+        "book": "Reservar cita",
+        "bookingPaused": "Reservas online pausadas",
+        "viewServices": "Ver servicios",
+        "values": {
+          "tradition": "Tradición",
+          "precision": "Precisión",
+          "attitude": "Actitud"
+        }
+      },
+      "description": {
+        "short": "Cortes de precisión, afeitado clásico y cuidado real. Sin prisas. Con carácter.",
+        "long": "Somos una barbería urbana para gente que cuida su estilo. Trabajamos el detalle, respetamos tu tiempo y te enviamos a la calle con una imagen que habla por ti."
+      },
+      "services": {
+        "eyebrow": "La carta",
+        "title": "Servicios y precios",
+        "description": "Elige lo que necesitas. Nosotros ponemos el oficio, el producto y el tiempo para hacerlo bien.",
+        "empty": "Todavía no hay servicios publicados.",
+        "duration": "{minutes} min",
+        "book": "Reservar",
+        "bookAria": "Reservar {service}"
+      },
+      "philosophy": {
+        "eyebrow": "Nuestra forma de trabajar",
+        "title": "No es solo un corte.",
+        "bullets": {
+          "style": "Asesoría de estilo según tu pelo y tu rutina.",
+          "finish": "Acabados limpios, productos de calidad y cero prisas.",
+          "booking": "Reserva online rápida y recordatorio antes de tu cita."
+        },
+        "images": {
+          "beardAlt": "Barbero perfilando una barba con navaja",
+          "shaveAlt": "Cliente recibiendo un afeitado clásico"
+        }
+      },
+      "team": {
+        "eyebrow": "Las manos detrás de la silla",
+        "title": "El equipo",
+        "fallbackRole": "Barbero"
+      },
+      "gallery": {
+        "eyebrow": "El taller",
+        "title": "Galería",
+        "description": "Cuero, acero, luz cálida y el sonido de la máquina. Así se trabaja aquí.",
+        "images": {
+          "chair": "Sillón de barbero de cuero clásico",
+          "fade": "Degradado de precisión con máquina",
+          "beard": "Afeitado y perfilado de barba con navaja",
+          "tools": "Herramientas de barbería sobre mesa de madera",
+          "cut": "Corte urbano visto desde atrás",
+          "barber": "Barbero trabajando en la barbería"
+        }
+      },
+      "location": {
+        "eyebrow": "Te esperamos",
+        "titleLine1": "Tu próximo corte",
+        "titleAccent": "empieza aquí.",
+        "description": "Reserva en menos de un minuto. Si tienes cualquier duda, llámanos o escríbenos por WhatsApp.",
+        "book": "Reservar cita",
+        "call": "Llamar {phone}",
+        "whatsapp": "WhatsApp",
+        "hoursTitle": "Horario",
+        "closed": "Cerrado",
+        "whereTitle": "Dónde estamos",
+        "addressMissing": "Dirección no configurada.",
+        "openMaps": "Ver en Google Maps →",
+        "images": {
+          "interiorAlt": "Interior de la barbería con sillones y espejos",
+          "chairAlt": "Sillón de barbero de cuero",
+          "toolsAlt": "Herramientas de barbería"
+        }
+      },
+      "days": {
+        "sunday": "Domingo",
+        "monday": "Lunes",
+        "tuesday": "Martes",
+        "wednesday": "Miércoles",
+        "thursday": "Jueves",
+        "friday": "Viernes",
+        "saturday": "Sábado"
+      }
+    },
+    "centro-estetica": {
+      "meta": {
+        "defaultDescription": "Centro de estética. Cuidado facial, manicura, maquillaje y bienestar con reserva online.",
+        "titleWithCity": "{name} · Centro de estética en {city}",
+        "ogAlt": "{name} — centro de estética",
+        "rootDescription": "Cuidado facial, uñas, maquillaje y bienestar. Reserva tu cita online.",
+        "siteName": "Lumbre Estética"
+      },
+      "footer": {
+        "photos": "Ilustraciones: BookingCore"
+      },
+      "hero": {
+        "eyebrow": "Centro de estética",
+        "titleLine1": "Tu piel,",
+        "titleAccent": "en calma.",
+        "book": "Pedir cita",
+        "bookingPaused": "Reservas online pausadas",
+        "viewServices": "Ver tratamientos",
+        "values": {
+          "tradition": "Cuidado",
+          "precision": "Detalle",
+          "attitude": "Bienestar"
+        }
+      },
+      "description": {
+        "short": "Rituales faciales, manicura, maquillaje y masaje en un espacio tranquilo. Sin prisa. Con mimo.",
+        "long": "Somos un centro de estética de barrio donde cada cita se prepara con calma. Escuchamos tu piel, elegimos los productos adecuados y te acompañamos para que salgas con una sensación real de bienestar."
+      },
+      "services": {
+        "eyebrow": "La carta",
+        "title": "Servicios y precios",
+        "description": "Elige tu ritual. Adaptamos cada tratamiento a tu piel, tu tiempo y lo que necesitas hoy.",
+        "empty": "Todavía no hay servicios publicados.",
+        "duration": "{minutes} min",
+        "book": "Reservar",
+        "bookAria": "Reservar {service}"
+      },
+      "philosophy": {
+        "eyebrow": "Nuestra forma de cuidar",
+        "title": "Más que un tratamiento.",
+        "bullets": {
+          "style": "Diagnóstico amable de piel, uñas y rutina antes de empezar.",
+          "finish": "Productos cuidados, manos limpias y cero prisas.",
+          "booking": "Reserva online rápida y recordatorio antes de tu cita."
+        },
+        "images": {
+          "ritualAlt": "Ritual facial con pétalos y luz suave",
+          "calmAlt": "Rincón de calma con piedras y agua"
+        }
+      },
+      "team": {
+        "eyebrow": "Las manos que cuidan",
+        "title": "El equipo",
+        "fallbackRole": "Esteticista"
+      },
+      "gallery": {
+        "eyebrow": "El espacio",
+        "title": "Galería",
+        "description": "Luz natural, tonos suaves y pequeños rituales. Así se siente nuestro centro.",
+        "images": {
+          "facial": "Ilustración de un tratamiento facial",
+          "nails": "Ilustración de manicura y uñas cuidadas",
+          "makeup": "Ilustración de maquillaje y brochas",
+          "massage": "Ilustración de masaje con piedras calientes",
+          "hair": "Ilustración de cuidado del cabello",
+          "lounge": "Ilustración del salón de estética"
+        }
+      },
+      "location": {
+        "eyebrow": "Te esperamos",
+        "titleLine1": "Tu momento de calma",
+        "titleAccent": "empieza aquí.",
+        "description": "Reserva en menos de un minuto. Si tienes cualquier duda, llámanos o escríbenos por WhatsApp.",
+        "book": "Pedir cita",
+        "call": "Llamar {phone}",
+        "whatsapp": "WhatsApp",
+        "hoursTitle": "Horario",
+        "closed": "Cerrado",
+        "whereTitle": "Dónde estamos",
+        "addressMissing": "Dirección no configurada.",
+        "openMaps": "Ver en Google Maps →",
+        "images": {
+          "interiorAlt": "Ilustración del interior del centro de estética",
+          "detailAlt": "Ilustración de detalle de un tratamiento",
+          "productsAlt": "Ilustración de productos de estética"
+        }
+      },
+      "days": {
+        "sunday": "Domingo",
+        "monday": "Lunes",
+        "tuesday": "Martes",
+        "wednesday": "Miércoles",
+        "thursday": "Jueves",
+        "friday": "Viernes",
+        "saturday": "Sábado"
+      }
     }
   }
 }

@@ -17,19 +17,19 @@ export default function ErrorPage({
   }, [error]);
 
   return (
-    <div className="barber-page flex min-h-svh items-center justify-center bg-[#0b0b0c] p-6 text-[#f4efe6]">
-      <main className="flex w-full max-w-lg flex-col gap-4 rounded-2xl border border-white/10 bg-[#171717] p-6">
-        <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+    <div className="tpl-page flex min-h-svh items-center justify-center bg-[color:var(--tpl-background)] p-6 text-[color:var(--tpl-text)]">
+      <main className="flex w-full max-w-lg flex-col gap-4 rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-6">
+        <p className="text-xs font-bold uppercase tracking-[0.28em] text-[color:var(--tpl-primary)]">
           {t("errorEyebrow")}
         </p>
-        <h1 className="barber-display text-5xl leading-none text-[#f8f3ea]">
+        <h1 className="tpl-display text-5xl leading-none text-[color:var(--tpl-text)]">
           {t("errorTitle")}
         </h1>
-        <p className="text-sm leading-relaxed text-[#e7e1d6]/70">
+        <p className="text-sm leading-relaxed text-[color:var(--tpl-muted)]">
           {t("errorBody")}
         </p>
         {error.digest ? (
-          <p className="text-xs text-[#e7e1d6]/45">
+          <p className="text-xs text-[color:var(--tpl-muted)]">
             {t("reference", { digest: error.digest })}
           </p>
         ) : null}
@@ -37,13 +37,13 @@ export default function ErrorPage({
           <button
             type="button"
             onClick={reset}
-            className="inline-flex min-h-12 items-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c]"
+            className="inline-flex min-h-12 items-center rounded-full bg-[color:var(--tpl-primary)] px-5 text-sm font-extrabold uppercase tracking-wider text-[color:var(--tpl-on-primary)]"
           >
             {t("retry")}
           </button>
           <Link
             href="/"
-            className="inline-flex min-h-12 items-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6]"
+            className="inline-flex min-h-12 items-center rounded-full border border-[color:var(--tpl-control-border)] px-5 text-sm font-semibold text-[color:var(--tpl-text)]"
           >
             {t("backHome")}
           </Link>

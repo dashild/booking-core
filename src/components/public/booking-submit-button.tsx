@@ -16,7 +16,7 @@ export function BookingSubmitButton() {
       type="submit"
       disabled={pending}
       aria-disabled={pending}
-      className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] transition-colors hover:bg-[#fbbf24] disabled:cursor-wait disabled:opacity-75 sm:w-auto"
+      className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[color:var(--tpl-primary)] px-5 text-sm font-extrabold uppercase tracking-wider text-[color:var(--tpl-on-primary)] transition-colors hover:bg-[color:var(--tpl-accent)] hover:text-[color:var(--tpl-on-accent)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[color:var(--tpl-primary)] disabled:cursor-wait disabled:opacity-75 sm:w-auto"
     >
       {pending ? (
         <>

@@ -125,6 +125,11 @@ test("catálogos i18n: namespaces base y claves críticas existen", () => {
     "common.language.error",
     "public.hero.titleLine1",
     "public.services.title",
+    "templates.norte-barberia.hero.titleLine1",
+    "templates.norte-barberia.gallery.images.chair",
+    "templates.centro-estetica.hero.titleLine1",
+    "templates.centro-estetica.meta.titleWithCity",
+    "templates.centro-estetica.gallery.images.facial",
     "public.footer.legal.privacy",
     "public.location.openMaps",
     "account.nav.bookings",
@@ -240,6 +245,10 @@ test("catálogos i18n: textos ES existentes se preservan para pruebas", () => {
   assert.equal(es.account.bookingDetail.back, "← Volver a mis citas");
   assert.equal(es.public.hero.titleLine1, "Corte clásico.");
   assert.equal(es.public.services.title, "Servicios y precios");
+  assert.equal(es.templates["norte-barberia"].hero.titleLine1, "Corte clásico.");
+  assert.equal(es.templates["norte-barberia"].services.title, "Servicios y precios");
+  assert.equal(es.templates["centro-estetica"].hero.eyebrow, "Centro de estética");
+  assert.equal(es.templates["centro-estetica"].hero.titleLine1, "Tu piel,");
   assert.equal(es.common.bookingStatus.pending, "Pendiente");
   assert.equal(es.common.bookingStatus.confirmed, "Confirmada");
   assert.equal(es.common.bookingStatus.in_progress, "En curso");

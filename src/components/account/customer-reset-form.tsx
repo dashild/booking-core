@@ -23,7 +23,7 @@ export function CustomerResetForm({ token }: { token: string }) {
         </AccountNotice>
         <Link
           href="/cuenta/recuperar"
-          className="inline-flex min-h-12 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
+          className="inline-flex min-h-12 items-center justify-center rounded-full border border-[color:var(--tpl-control-border)] px-5 text-sm font-semibold text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)]"
         >
           {t("resetRequestNew")}
         </Link>

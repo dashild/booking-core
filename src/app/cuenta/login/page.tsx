@@ -26,13 +26,13 @@ export default async function CustomerLoginPage({
   return (
     <main id="contenido" className="mx-auto flex w-full max-w-md flex-1 flex-col gap-6 px-4 py-12 sm:px-6">
       <div>
-        <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+        <p className="text-xs font-bold uppercase tracking-[0.28em] text-[color:var(--tpl-primary)]">
           {t("areaEyebrow")}
         </p>
-        <h1 id="login-heading" className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea]">
+        <h1 id="login-heading" className="tpl-display mt-1 text-5xl leading-none text-[color:var(--tpl-text)]">
           {t("loginTitle")}
         </h1>
-        <p className="mt-3 text-sm text-[#e7e1d6]/65">
+        <p className="mt-3 text-sm text-[color:var(--tpl-muted)]">
           {t("loginSubtitle")}
         </p>
       </div>
@@ -51,12 +51,12 @@ export default async function CustomerLoginPage({
           {t("activatedNotice")}
         </AccountNotice>
       ) : null}
-      <section className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
+      <section className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5 sm:p-6">
         <CustomerLoginForm next={next} />
       </section>
-      <p className="text-center text-xs text-[#e7e1d6]/70">
+      <p className="text-center text-xs text-[color:var(--tpl-muted)]">
         {t("staffPrompt")}{" "}
-        <Link href="/login" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-[#f59e0b]">
+        <Link href="/login" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-[color:var(--tpl-primary)]">
           {t("panelAccess")}
         </Link>
       </p>

@@ -43,7 +43,7 @@ export function ClaimLegacyForm() {
             placeholder={t("identifierPlaceholder")}
             className={accountInputClass}
           />
-          <span className="text-xs font-normal text-[#e7e1d6]/65">
+          <span className="text-xs font-normal text-[color:var(--tpl-muted)]">
             {t("identifierHelp")}
           </span>
         </label>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 750" width="1000" height="750" role="img" aria-label="Ilustración de maquillaje">
+  <title>Ilustración de maquillaje</title>
+  <rect width="1000" height="750" fill="#fbf6f0"/>
+  <rect x="36" y="36" width="928" height="678" rx="64" fill="#ffffff" opacity="0.72"/>
+  <circle cx="380" cy="350" r="170" fill="#f7dbe6"/>
+  <circle cx="380" cy="350" r="120" fill="#ffffff" stroke="#1d2b2a" stroke-width="5"/>
+  <circle cx="380" cy="350" r="74" fill="#e8c39e" opacity="0.8"/>
+  <path d="M560 560L780 180" stroke="#1d2b2a" stroke-width="26" stroke-linecap="round"/>
+  <path d="M770 200c26-44 64-76 112-96-8 54-34 98-78 132Z" fill="#0f766e"/>
+  <path d="M760 230l50 28" stroke="#be185d" stroke-width="12" stroke-linecap="round"/>
+  <path d="M190 600c50-70 130-90 210-40 60 38 70 90 30 130-70 36-160 12-240-90Z" fill="#d7efe9"/>
+  <g fill="none" stroke="#1d2b2a" stroke-width="4" opacity="0.65"><path d="M470 260c26-18 54-18 80 0"/><path d="M700 610c50-20 100-16 140 12"/></g>
+  <path d="M70 690h180" stroke="#0f766e" stroke-width="6" stroke-linecap="round" opacity="0.45"/>
+</svg>

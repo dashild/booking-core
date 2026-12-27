@@ -27,17 +27,17 @@ export default async function AcceptCustomerInvitationPage({
   return (
     <main id="contenido" className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-12 sm:px-6">
       <div>
-        <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+        <p className="text-xs font-bold uppercase tracking-[0.28em] text-[color:var(--tpl-primary)]">
           {isTeam ? t("acceptTeamEyebrow") : t("acceptCustomerEyebrow")}
         </p>
-        <h1 id="accept-heading" className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
+        <h1 id="accept-heading" className="tpl-display mt-1 text-5xl leading-none text-[color:var(--tpl-text)] sm:text-6xl">
           {isTeam ? t("acceptTeamTitle") : t("acceptCustomerTitle")}
         </h1>
-        <p className="mt-3 text-sm text-[#e7e1d6]/65">
+        <p className="mt-3 text-sm text-[color:var(--tpl-muted)]">
           {isTeam ? t("acceptTeamSubtitle") : t("acceptCustomerSubtitle")}
         </p>
       </div>
-      <section className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
+      <section className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5 sm:p-6">
         {!invitation ? (
           <div className="flex flex-col gap-4">
             <AccountNotice tone="error">
@@ -45,7 +45,7 @@ export default async function AcceptCustomerInvitationPage({
             </AccountNotice>
             <Link
               href={loginHref}
-              className="inline-flex min-h-12 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
+              className="inline-flex min-h-12 items-center justify-center rounded-full border border-[color:var(--tpl-control-border)] px-5 text-sm font-semibold text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)]"
             >
               {t("acceptGoLogin")}
             </Link>
@@ -55,7 +55,7 @@ export default async function AcceptCustomerInvitationPage({
             <AccountNotice>{t("acceptAlreadyActive")}</AccountNotice>
             <Link
               href={activeLoginHref}
-              className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] hover:bg-[#fbbf24]"
+              className="inline-flex min-h-12 items-center justify-center rounded-full bg-[color:var(--tpl-primary)] px-5 text-sm font-extrabold uppercase tracking-wider text-[color:var(--tpl-on-primary)] hover:bg-[color:var(--tpl-accent)] hover:text-[color:var(--tpl-on-accent)]"
             >
               {t("acceptLogin")}
             </Link>
@@ -68,15 +68,15 @@ export default async function AcceptCustomerInvitationPage({
           />
         )}
       </section>
-      <p className="text-xs leading-relaxed text-[#e7e1d6]/65">
+      <p className="text-xs leading-relaxed text-[color:var(--tpl-muted)]">
         {t.rich("acceptPrivacy", {
           privacy: (chunks) => (
-            <Link href="/privacidad" className="text-[#f59e0b] underline underline-offset-4">
+            <Link href="/privacidad" className="text-[color:var(--tpl-primary)] underline underline-offset-4">
               {chunks}
             </Link>
           ),
           terms: (chunks) => (
-            <Link href="/terminos" className="text-[#f59e0b] underline underline-offset-4">
+            <Link href="/terminos" className="text-[color:var(--tpl-primary)] underline underline-offset-4">
               {chunks}
             </Link>
           ),

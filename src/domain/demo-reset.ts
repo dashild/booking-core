@@ -5,6 +5,8 @@ import { hashPassword } from "better-auth/crypto";
 import {
   assertDemoDatabaseIsolation,
   requireDemoAdminCredentials,
+  resolveDemoTemplateSlug,
+  type DemoTemplateSlug,
 } from "../lib/demo";
 import { prisma } from "../lib/prisma";
 import { seedDemoData } from "./demo-seed";
@@ -44,7 +46,35 @@ const DEMO_TABLES = [
   '"BookingAccessToken"',
   '"BookingEvent"',
   '"NotificationMessage"',
+  '"WaitlistOffer"',
+  '"WaitlistEntry"',
+  '"Series"',
+  '"GroupSessionSeat"',
+  '"GroupSessionEnrollment"',
+  '"GroupSession"',
+  '"BookingGap"',
+  '"BookingEnvelope"',
+  '"StaffAllocation"',
+  '"BookingItem"',
   '"Booking"',
+  '"Hold"',
+  '"IdempotencyRecord"',
+  '"ResourceSharedUsage"',
+  '"ResourceExclusiveAllocation"',
+  '"ResourceBlock"',
+  '"ScheduleException"',
+  '"ScheduleSeason"',
+  '"ScheduleRule"',
+  '"ServiceResourceRequirement"',
+  '"ResourceGroupMember"',
+  '"ResourceGroup"',
+  '"Resource"',
+  '"PackItem"',
+  '"Pack"',
+  '"StaffServiceVariant"',
+  '"StaffService"',
+  '"ServiceVariant"',
+  '"ServiceCategory"',
   '"StaffAbsence"',
   '"StaffHour"',
   '"ManualBlock"',
@@ -58,6 +88,7 @@ const DEMO_TABLES = [
   '"Customer"',
   '"Staff"',
   '"Service"',
+  '"UserPermission"',
   '"User"',
   '"BusinessSettings"',
 ].join(", ");
@@ -67,21 +98,32 @@ const TRUNCATE_DEMO_SQL = `TRUNCATE TABLE ${DEMO_TABLES} RESTART IDENTITY CASCAD
 export interface DemoResetResult {
   ok: true;
   demoEmail: string;
+  templateSlug: DemoTemplateSlug;
   durationMs: number;
+}
+
+export interface DemoResetOptions {
+  templateSlug?: string;
 }
 
 /**
  * Restores the public demo to a clean baseline atomically:
  * - wipes all business and auth data (including uploaded media rows);
  * - recreates the shared demo admin (owner) with its Staff profile;
- * - reseeds Norte Barbería with future bookings relative to now.
+ * - reseeds the selected template (DEMO_TEMPLATE_SLUG or options.templateSlug,
+ *   defaulting to Norte Barbería) with future bookings relative to now.
  *
  * Requires DEMO_MODE=true and demo credentials. Callers must not run this in a
  * real client database.
  */
-export async function resetDemoData(): Promise<DemoResetResult> {
+export async function resetDemoData(
+  options: DemoResetOptions = {},
+): Promise<DemoResetResult> {
   const credentials = requireDemoAdminCredentials();
   assertDemoDatabaseIsolation();
+  const templateSlug = resolveDemoTemplateSlug(
+    options.templateSlug ?? process.env.DEMO_TEMPLATE_SLUG,
+  );
   const startedAt = Date.now();
   const passwordHash = await hashPassword(credentials.password);
 
@@ -122,7 +164,7 @@ export async function resetDemoData(): Promise<DemoResetResult> {
         },
       });
 
-      await seedDemoData(tx);
+      await seedDemoData(tx, templateSlug);
     },
     {
       timeout: 60_000,
@@ -133,6 +175,7 @@ export async function resetDemoData(): Promise<DemoResetResult> {
   return {
     ok: true,
     demoEmail: credentials.email,
+    templateSlug,
     durationMs: Date.now() - startedAt,
   };
 }

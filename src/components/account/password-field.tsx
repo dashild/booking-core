@@ -38,7 +38,7 @@ export function PasswordField({
 
   return (
     <div className={accountLabelClass}>
-      <label htmlFor={id} className="text-sm font-medium text-[#e7e1d6]">
+      <label htmlFor={id} className="text-sm font-medium text-[color:var(--tpl-muted)]">
         {label}
       </label>
       <div className="relative">
@@ -58,18 +58,18 @@ export function PasswordField({
           type="button"
           aria-pressed={visible}
           onClick={() => setVisible((value) => !value)}
-          className="absolute inset-y-0 right-1 my-auto inline-flex h-10 min-w-16 items-center justify-center rounded-lg px-2 text-xs font-semibold text-[#e7e1d6]/75 transition-colors hover:text-[#f59e0b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b]"
+          className="absolute inset-y-0 right-1 my-auto inline-flex h-10 min-w-16 items-center justify-center rounded-lg px-2 text-xs font-semibold text-[color:var(--tpl-muted)] transition-colors hover:text-[color:var(--tpl-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--tpl-primary)]"
         >
           {visible ? t("hide") : t("show")}
         </button>
       </div>
       {description ? (
-        <p id={descriptionId} className="text-xs font-normal text-[#e7e1d6]/65">
+        <p id={descriptionId} className="text-xs font-normal text-[color:var(--tpl-muted)]">
           {description}
         </p>
       ) : null}
       {error ? (
-        <p id={errorId} className="text-xs font-normal text-red-300">
+        <p id={errorId} className="text-xs font-normal text-[color:var(--tpl-danger)]">
           {error}
         </p>
       ) : null}

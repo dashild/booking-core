@@ -141,16 +141,16 @@ export default async function CustomerBookingDetailPage({
         <div className="flex flex-col gap-3">
           <Link
             href="/cuenta/citas"
-            className="inline-flex min-h-11 w-fit items-center text-sm font-semibold text-[#e7e1d6]/70 underline underline-offset-4 hover:text-[#f59e0b]"
+            className="inline-flex min-h-11 w-fit items-center text-sm font-semibold text-[color:var(--tpl-muted)] underline underline-offset-4 hover:text-[color:var(--tpl-primary)]"
           >
             {t("back")}
           </Link>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+              <p className="text-xs font-bold uppercase tracking-[0.28em] text-[color:var(--tpl-primary)]">
                 {booking.reference}
               </p>
-              <h1 className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
+              <h1 className="tpl-display mt-1 text-5xl leading-none text-[color:var(--tpl-text)] sm:text-6xl">
                 {booking.service.name}
               </h1>
             </div>
@@ -168,8 +168,8 @@ export default async function CustomerBookingDetailPage({
           <AccountNotice>{t("rescheduledNotice")}</AccountNotice>
         ) : null}
 
-        <section aria-labelledby="detail-heading" className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
-          <h2 id="detail-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
+        <section aria-labelledby="detail-heading" className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5 sm:p-6">
+          <h2 id="detail-heading" className="tpl-display text-4xl leading-none text-[color:var(--tpl-text)]">
             {t("detailsTitle")}
           </h2>
           <dl className="mt-4 grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
@@ -198,52 +198,52 @@ export default async function CustomerBookingDetailPage({
               [labelsT("reference"), booking.reference],
             ].map(([label, value]) => (
               <div key={String(label)} className="flex flex-col gap-0.5">
-                <dt className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
+                <dt className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
                   {label}
                 </dt>
-                <dd className="font-medium text-[#f4efe6]">{value}</dd>
+                <dd className="font-medium text-[color:var(--tpl-text)]">{value}</dd>
               </div>
             ))}
           </dl>
           {booking.customerNotes ? (
-            <div className="mt-5 border-t border-white/10 pt-4 text-sm">
-              <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
+            <div className="mt-5 border-t border-[color:var(--tpl-border)] pt-4 text-sm">
+              <p className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
                 {t("customerNotes")}
               </p>
-              <p className="mt-1 whitespace-pre-wrap text-[#e7e1d6]/80">
+              <p className="mt-1 whitespace-pre-wrap text-[color:var(--tpl-muted)]">
                 {booking.customerNotes}
               </p>
             </div>
           ) : null}
           {booking.status === "cancelled" && booking.cancellationReason ? (
-            <div className="mt-5 border-t border-white/10 pt-4 text-sm">
-              <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
+            <div className="mt-5 border-t border-[color:var(--tpl-border)] pt-4 text-sm">
+              <p className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
                 {t("cancellationReason")}
               </p>
-              <p className="mt-1 text-[#e7e1d6]/80">{booking.cancellationReason}</p>
+              <p className="mt-1 text-[color:var(--tpl-muted)]">{booking.cancellationReason}</p>
             </div>
           ) : null}
           {booking.status === "interrupted" && booking.interruptionReason ? (
-            <div className="mt-5 border-t border-white/10 pt-4 text-sm">
-              <p className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
+            <div className="mt-5 border-t border-[color:var(--tpl-border)] pt-4 text-sm">
+              <p className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
                 {t("interruptionReason")}
               </p>
-              <p className="mt-1 text-[#e7e1d6]/80">{booking.interruptionReason}</p>
+              <p className="mt-1 text-[color:var(--tpl-muted)]">{booking.interruptionReason}</p>
             </div>
           ) : null}
         </section>
 
         {activeStatus ? (
           <section aria-labelledby="manage-heading" className="flex flex-col gap-4">
-            <h2 id="manage-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
+            <h2 id="manage-heading" className="tpl-display text-4xl leading-none text-[color:var(--tpl-text)]">
               {t("manageTitle")}
             </h2>
             <div className="grid gap-4 md:grid-cols-2">
-              <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#171717] p-5">
-                <h3 className="text-lg font-semibold text-[#f8f3ea]">{t("cancelTitle")}</h3>
+              <div className="flex flex-col gap-3 rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5">
+                <h3 className="text-lg font-semibold text-[color:var(--tpl-text)]">{t("cancelTitle")}</h3>
                 {actions.canCancel ? (
                   <>
-                    <p className="text-sm leading-relaxed text-[#e7e1d6]/70">
+                    <p className="text-sm leading-relaxed text-[color:var(--tpl-muted)]">
                       {t("cancelDescription")}
                     </p>
                     <div>
@@ -251,16 +251,16 @@ export default async function CustomerBookingDetailPage({
                     </div>
                   </>
                 ) : (
-                  <p className="text-sm leading-relaxed text-[#e7e1d6]/70">
+                  <p className="text-sm leading-relaxed text-[color:var(--tpl-muted)]">
                     {translateDomainMessage(uiLocale, actions.cancelBlockedReason ?? "")}
                   </p>
                 )}
               </div>
-              <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#171717] p-5">
-                <h3 className="text-lg font-semibold text-[#f8f3ea]">{t("rescheduleTitle")}</h3>
+              <div className="flex flex-col gap-3 rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5">
+                <h3 className="text-lg font-semibold text-[color:var(--tpl-text)]">{t("rescheduleTitle")}</h3>
                 {actions.canReschedule ? (
                   <>
-                    <p className="text-sm leading-relaxed text-[#e7e1d6]/70">
+                    <p className="text-sm leading-relaxed text-[color:var(--tpl-muted)]">
                       {t("rescheduleDescription")}
                     </p>
                     <form
@@ -269,7 +269,7 @@ export default async function CustomerBookingDetailPage({
                       aria-label={t("rescheduleFormLabel")}
                       className="flex flex-wrap items-end gap-2"
                     >
-                      <label className="flex min-w-40 flex-1 flex-col gap-1 text-sm font-medium text-[#e7e1d6]">
+                      <label className="flex min-w-40 flex-1 flex-col gap-1 text-sm font-medium text-[color:var(--tpl-muted)]">
                         <span>{labelsT("date")}</span>
                         <input
                           type="date"
@@ -278,17 +278,17 @@ export default async function CustomerBookingDetailPage({
                           min={today}
                           max={maxDate}
                           required
-                          className="min-h-11 w-full rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-base text-[#f4efe6] outline-none focus-visible:border-[#f59e0b] focus-visible:ring-2 focus-visible:ring-[#f59e0b]/40"
+                          className="min-h-11 w-full rounded-xl border border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-field-bg)] px-3 py-2 text-base text-[color:var(--tpl-text)] focus-visible:border-[color:var(--tpl-primary)] focus-visible:ring-2 focus-visible:ring-[color:var(--tpl-primary)]/40"
                         />
                       </label>
                       <button
                         type="submit"
-                        className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-3 text-sm text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
+                        className="inline-flex min-h-11 items-center rounded-full border border-[color:var(--tpl-control-border)] px-3 text-sm text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)]"
                       >
                         {t("viewTimes")}
                       </button>
                     </form>
-                    <p className="text-xs text-[#e7e1d6]/65">
+                    <p className="text-xs text-[color:var(--tpl-muted)]">
                       {formatCalendarDate(chosenDate, locale, { weekday: "long" })}
                     </p>
                     <RescheduleBookingForm
@@ -298,7 +298,7 @@ export default async function CustomerBookingDetailPage({
                     />
                   </>
                 ) : (
-                  <p className="text-sm leading-relaxed text-[#e7e1d6]/70">
+                  <p className="text-sm leading-relaxed text-[color:var(--tpl-muted)]">
                     {translateDomainMessage(uiLocale, actions.rescheduleBlockedReason ?? "")}
                   </p>
                 )}
@@ -306,7 +306,7 @@ export default async function CustomerBookingDetailPage({
             </div>
           </section>
         ) : (
-          <p className="rounded-2xl border border-dashed border-white/15 bg-[#171717] p-5 text-sm text-[#e7e1d6]/65">
+          <p className="rounded-2xl border border-dashed border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-surface)] p-5 text-sm text-[color:var(--tpl-muted)]">
             {t("noLongerModifiable")}
           </p>
         )}
@@ -314,14 +314,14 @@ export default async function CustomerBookingDetailPage({
         <div className="flex flex-wrap items-center gap-3">
           <a
             href={`/api/ics/booking/${booking.id}`}
-            className="inline-flex min-h-11 items-center rounded-full border border-[#f59e0b]/50 px-4 text-sm font-semibold text-[#fbbf24] transition-colors hover:bg-[#f59e0b]/10"
+            className="inline-flex min-h-11 items-center rounded-full border border-[color:var(--tpl-primary-border)] px-4 text-sm font-semibold text-[color:var(--tpl-accent)] transition-colors hover:bg-[color:var(--tpl-primary-soft)]"
           >
             {t("addToCalendar")}
           </a>
           {booking.seriesId ? (
             <a
               href={`/api/ics/series/${booking.seriesId}`}
-              className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
+              className="inline-flex min-h-11 items-center rounded-full border border-[color:var(--tpl-control-border)] px-4 text-sm font-semibold text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)]"
             >
               {t("downloadSeries")}
             </a>
@@ -329,34 +329,34 @@ export default async function CustomerBookingDetailPage({
         </div>
 
         <section aria-labelledby="history-heading" className="flex flex-col gap-4">
-          <h2 id="history-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
+          <h2 id="history-heading" className="tpl-display text-4xl leading-none text-[color:var(--tpl-text)]">
             {t("historyTitle")}
           </h2>
           {booking.events.length === 0 ? (
-            <p className="text-sm text-[#e7e1d6]/70">{t("historyEmpty")}</p>
+            <p className="text-sm text-[color:var(--tpl-muted)]">{t("historyEmpty")}</p>
           ) : (
             <ol className="flex flex-col gap-3">
               {booking.events.map((event) => (
-                <li key={event.id} className="rounded-2xl border border-white/10 bg-[#171717] p-4 text-sm">
+                <li key={event.id} className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-4 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-base font-semibold text-[#f8f3ea]">
+                    <h3 className="text-base font-semibold text-[color:var(--tpl-text)]">
                       {eventLabels[event.type] ?? event.type}
                     </h3>
-                    <p className="text-xs text-[#e7e1d6]/65">
+                    <p className="text-xs text-[color:var(--tpl-muted)]">
                       {dateTimeFormatter.format(event.createdAt)}
                     </p>
                   </div>
-                  <p className="mt-1 text-xs text-[#e7e1d6]/65">
+                  <p className="mt-1 text-xs text-[color:var(--tpl-muted)]">
                     {actorLabels[event.actor] ?? event.actor}
                   </p>
                   {event.type === "modified" && event.fromStartsAt && event.toStartsAt ? (
-                    <p className="mt-2 text-[#e7e1d6]/75">
+                    <p className="mt-2 text-[color:var(--tpl-muted)]">
                       {dateTimeFormatter.format(event.fromStartsAt)} →{" "}
                       {dateTimeFormatter.format(event.toStartsAt)}
                     </p>
                   ) : null}
                   {event.reason ? (
-                    <p className="mt-2 text-[#e7e1d6]/65">{t("reasonLabel", { reason: event.reason })}</p>
+                    <p className="mt-2 text-[color:var(--tpl-muted)]">{t("reasonLabel", { reason: event.reason })}</p>
                   ) : null}
                 </li>
               ))}
@@ -366,7 +366,7 @@ export default async function CustomerBookingDetailPage({
 
         {auditEvents.length > 0 ? (
           <section aria-labelledby="audit-heading" className="flex flex-col gap-4">
-            <h2 id="audit-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
+            <h2 id="audit-heading" className="tpl-display text-4xl leading-none text-[color:var(--tpl-text)]">
               {t("auditTitle")}
             </h2>
             <ol className="flex flex-col gap-3">
@@ -384,29 +384,29 @@ export default async function CustomerBookingDetailPage({
                 const newStart =
                   typeof newValues?.startsAt === "string" ? newValues.startsAt : null;
                 return (
-                  <li key={event.id} className="rounded-2xl border border-white/10 bg-[#171717] p-4 text-sm">
+                  <li key={event.id} className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-4 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-base font-semibold text-[#f8f3ea]">
+                      <h3 className="text-base font-semibold text-[color:var(--tpl-text)]">
                         {AUDIT_EVENT_LABELS[event.eventType] ?? event.eventType}
                       </h3>
-                      <p className="text-xs text-[#e7e1d6]/65">
+                      <p className="text-xs text-[color:var(--tpl-muted)]">
                         {dateTimeFormatter.format(event.createdAt)}
                       </p>
                     </div>
-                    <p className="mt-1 text-xs text-[#e7e1d6]/65">
+                    <p className="mt-1 text-xs text-[color:var(--tpl-muted)]">
                       {AUDIT_ACTOR_LABELS[event.actorType] ?? event.actorType}
                     </p>
                     {oldStart && newStart && oldStart !== newStart ? (
-                      <p className="mt-2 text-[#e7e1d6]/75">
+                      <p className="mt-2 text-[color:var(--tpl-muted)]">
                         {dateTimeFormatter.format(new Date(oldStart))} →{" "}
                         {dateTimeFormatter.format(new Date(newStart))}
                       </p>
                     ) : null}
                     {event.reason ? (
-                      <p className="mt-2 text-[#e7e1d6]/65">{t("reasonLabel", { reason: event.reason })}</p>
+                      <p className="mt-2 text-[color:var(--tpl-muted)]">{t("reasonLabel", { reason: event.reason })}</p>
                     ) : null}
                     {event.redactionCount > 0 ? (
-                      <p className="mt-1 text-xs text-[#e7e1d6]/55">
+                      <p className="mt-1 text-xs text-[color:var(--tpl-muted)]">
                         {t("auditRedacted")}
                       </p>
                     ) : null}

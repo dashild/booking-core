@@ -45,7 +45,7 @@ export function TwoFactorChallengeForm({
   const inputClass = customer ? accountInputClass : panelInputClass;
   const primaryClass = customer ? accountButtonClass : panelButtonClass;
   const secondaryClass = customer
-    ? "inline-flex min-h-11 w-full items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b] disabled:opacity-60"
+    ? "inline-flex min-h-11 w-full items-center justify-center rounded-full border border-[color:var(--tpl-control-border)] px-5 text-sm font-semibold text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)] disabled:opacity-60"
     : panelSecondaryButtonClass;
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -81,7 +81,7 @@ export function TwoFactorChallengeForm({
     <div className="flex flex-col gap-4">
       <div>
         <h2 className="text-base font-semibold">{t("title")}</h2>
-        <p className="mt-1 text-sm opacity-75">
+        <p className="mt-1 text-sm">
           {mode === "totp" ? t("totpPrompt") : t("backupPrompt")}
         </p>
       </div>
@@ -105,7 +105,14 @@ export function TwoFactorChallengeForm({
           />
         </label>
         {error ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p
+            role="alert"
+            className={
+              customer
+                ? "text-sm text-[color:var(--tpl-danger)]"
+                : "text-sm text-destructive"
+            }
+          >
             {error}
           </p>
         ) : null}

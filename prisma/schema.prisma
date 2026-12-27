@@ -584,6 +584,7 @@ model BusinessSettings {
   timezone             String   @default("Europe/Madrid")
   locale               String   @default("es-ES")
   currency             String   @default("EUR")
+  templateSlug         String   @default("norte-barberia")
   labels               Json     @default("{}")
   appearance           Json     @default("{}")
   social               Json     @default("{}")

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 750" width="1000" height="750" role="img" aria-label="Ilustración del salón de estética">
+  <title>Ilustración del salón de estética</title>
+  <rect width="1000" height="750" fill="#fbf6f0"/>
+  <rect x="36" y="36" width="928" height="678" rx="64" fill="#ffffff" opacity="0.72"/>
+  <path d="M180 650V260c0-110 90-200 200-200s200 90 200 200v390Z" fill="#d7efe9"/>
+  <path d="M240 650V280c0-80 62-142 140-142s140 62 140 142v370Z" fill="#ffffff" opacity="0.8"/>
+  <rect x="300" y="470" width="320" height="160" rx="34" fill="#be185d" opacity="0.75"/>
+  <rect x="270" y="420" width="380" height="70" rx="35" fill="#0f766e"/>
+  <path d="M700 650V330c0-50 36-90 86-90s86 40 86 90v320Z" fill="#e8c39e" opacity="0.85"/>
+  <path d="M660 650c0-120 70-210 190-240 20 120-40 220-190 240Z" fill="#0f766e" opacity="0.8"/>
+  <circle cx="520" cy="250" r="48" fill="#e8c39e"/>
+  <path d="M120 650h780" stroke="#1d2b2a" stroke-width="6" stroke-linecap="round" opacity="0.35"/>
+  <path d="M70 690h180" stroke="#0f766e" stroke-width="6" stroke-linecap="round" opacity="0.45"/>
+</svg>

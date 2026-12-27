@@ -26,8 +26,8 @@ import { PublicFooter } from "../../components/public/public-footer";
 import { BookingSubmitButton } from "../../components/public/booking-submit-button";
 
 const inputClass =
-  "min-h-11 w-full min-w-0 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-base text-[#f4efe6] outline-none focus-visible:border-[#f59e0b] focus-visible:ring-2 focus-visible:ring-[#f59e0b]/40";
-const labelClass = "flex flex-col gap-1.5 text-sm font-medium text-[#e7e1d6]";
+  "min-h-11 w-full min-w-0 rounded-xl border border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-field-bg)] px-3 py-2 text-base text-[color:var(--tpl-text)] focus-visible:border-[color:var(--tpl-primary)] focus-visible:ring-2 focus-visible:ring-[color:var(--tpl-primary)]/40";
+const labelClass = "flex flex-col gap-1.5 text-sm font-medium text-[color:var(--tpl-muted)]";
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -206,7 +206,7 @@ export default async function PublicBookingPage({
   const strong = (chunks: React.ReactNode) => <strong>{chunks}</strong>;
 
   return (
-    <div className="barber-page flex min-h-svh flex-col bg-[#0b0b0c] text-[#f4efe6]">
+    <div className="tpl-page flex min-h-svh flex-col bg-[color:var(--tpl-background)] text-[color:var(--tpl-text)]">
       <PublicHeader
         name={settings?.name ?? "Booking Core"}
         logoUrl={logo}
@@ -217,47 +217,47 @@ export default async function PublicBookingPage({
       <main id="contenido" className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8 sm:py-12">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="mb-2 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+            <p className="mb-2 text-xs font-bold uppercase tracking-[0.28em] text-[color:var(--tpl-primary)]">
               {t("eyebrow")}
             </p>
-            <h1 className="barber-display text-5xl leading-none sm:text-6xl">{t("title")}</h1>
+            <h1 className="tpl-display text-5xl leading-none sm:text-6xl">{t("title")}</h1>
           </div>
           {user ? (
-            <Link href="/cuenta" className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]">
+            <Link href="/cuenta" className="inline-flex min-h-11 items-center rounded-full border border-[color:var(--tpl-control-border)] px-4 text-sm text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)]">
               {nav("myAccount")}
             </Link>
           ) : (
-            <Link href={`/cuenta/login?next=${encodeURIComponent(currentUrl)}`} className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]">
+            <Link href={`/cuenta/login?next=${encodeURIComponent(currentUrl)}`} className="inline-flex min-h-11 items-center rounded-full border border-[color:var(--tpl-control-border)] px-4 text-sm text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)]">
               {nav("login")}
             </Link>
           )}
         </div>
 
       {!onlineBooking ? (
-        <section className="rounded-2xl border border-dashed border-white/15 bg-[#171717] p-5">
+        <section className="rounded-2xl border border-dashed border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-surface)] p-5">
           <p className="text-sm">{t("onlineDisabled")}</p>
         </section>
       ) : (
         <>
           {errorMessage ? (
-            <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+            <p role="alert" className="rounded-xl border border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] px-3 py-2 text-sm text-[color:var(--tpl-danger)]">
               {errorMessage}
             </p>
           ) : null}
 
-          <ol className="flex flex-wrap gap-2 text-xs text-[#e7e1d6]/65" aria-label={t("stepsLabel")}>
+          <ol className="flex flex-wrap gap-2 text-xs text-[color:var(--tpl-muted)]" aria-label={t("stepsLabel")}>
             {[t("steps.service"), t("steps.staff"), t("steps.datetime"), t("steps.confirm")].map((label, index) => (
               <li key={label} className="flex items-center gap-1">
-                <span className="flex size-6 items-center justify-center rounded-full border border-white/20 text-[#f59e0b]">{index + 1}</span>
+                <span className="flex size-6 items-center justify-center rounded-full border border-[color:var(--tpl-control-border)] text-[color:var(--tpl-primary)]">{index + 1}</span>
                 {label}
               </li>
             ))}
           </ol>
 
           <section aria-labelledby="service-heading" className="flex flex-col gap-3">
-            <h2 id="service-heading" className="barber-display text-3xl text-[#f8f3ea]">{t("serviceHeading")}</h2>
+            <h2 id="service-heading" className="tpl-display text-3xl text-[color:var(--tpl-text)]">{t("serviceHeading")}</h2>
             {services.length === 0 ? (
-              <p className="text-sm text-[#e7e1d6]/65">{t("servicesEmpty")}</p>
+              <p className="text-sm text-[color:var(--tpl-muted)]">{t("servicesEmpty")}</p>
             ) : (
               <div className="grid gap-2 sm:grid-cols-2">
                 {services.map((service) => (
@@ -265,14 +265,14 @@ export default async function PublicBookingPage({
                     key={service.id}
                     href={`/reservar?service=${service.id}`}
                     aria-current={service.id === selectedServiceId ? "step" : undefined}
-                    className={`flex min-h-11 flex-col gap-1 rounded-xl border border-white/10 p-3 text-sm ${service.id === selectedServiceId ? "border-[#f59e0b] bg-[#f59e0b]/10 text-[#f8f3ea]" : "hover:bg-white/[0.06]"}`}
+                    className={`flex min-h-11 flex-col gap-1 rounded-xl border border-[color:var(--tpl-control-border)] p-3 text-sm ${service.id === selectedServiceId ? "border-[color:var(--tpl-primary)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-text)]" : "hover:bg-[color:var(--tpl-card-strong)]"}`}
                   >
                     <span className="flex flex-wrap justify-between gap-2 font-medium">
                       {service.name}
                       <span>{money.format(service.priceCents / 100)}</span>
                     </span>
-                    <span className="text-[#e7e1d6]/65">{t("serviceDuration", { minutes: service.durationMinutes })}</span>
-                    {service.description ? <span className="text-[#e7e1d6]/65">{service.description}</span> : null}
+                    <span className="text-[color:var(--tpl-muted)]">{t("serviceDuration", { minutes: service.durationMinutes })}</span>
+                    {service.description ? <span className="text-[color:var(--tpl-muted)]">{service.description}</span> : null}
                   </Link>
                 ))}
               </div>
@@ -281,18 +281,18 @@ export default async function PublicBookingPage({
 
           {selectedService && (
             <section aria-labelledby="staff-heading" className="flex flex-col gap-3">
-              <h2 id="staff-heading" className="barber-display text-3xl text-[#f8f3ea]">{t("staffHeading")}</h2>
+              <h2 id="staff-heading" className="tpl-display text-3xl text-[color:var(--tpl-text)]">{t("staffHeading")}</h2>
               {!allowSelection && allowAssignment ? (
-                <p className="text-sm text-[#e7e1d6]/65">{t("autoStaff")}</p>
+                <p className="text-sm text-[color:var(--tpl-muted)]">{t("autoStaff")}</p>
               ) : eligibleStaff.length === 0 ? (
-                <p className="text-sm text-[#e7e1d6]/65">{t("staffEmpty")}</p>
+                <p className="text-sm text-[color:var(--tpl-muted)]">{t("staffEmpty")}</p>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2">
                   {allowAssignment ? (
                     <Link
                       href={`/reservar?service=${selectedService.id}&staff=any`}
                       aria-current={staffChoice === "any" ? "step" : undefined}
-                      className={`inline-flex min-h-11 items-center rounded-xl border border-white/10 px-3 text-sm ${staffChoice === "any" ? "border-[#f59e0b] bg-[#f59e0b]/10 text-[#f8f3ea]" : "hover:bg-white/[0.06]"}`}
+                      className={`inline-flex min-h-11 items-center rounded-xl border border-[color:var(--tpl-control-border)] px-3 text-sm ${staffChoice === "any" ? "border-[color:var(--tpl-primary)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-text)]" : "hover:bg-[color:var(--tpl-card-strong)]"}`}
                     >
                       {t("anyStaff")}
                     </Link>
@@ -302,7 +302,7 @@ export default async function PublicBookingPage({
                       key={member.id}
                       href={`/reservar?service=${selectedService.id}&staff=${member.id}`}
                       aria-current={staffChoice === member.id ? "step" : undefined}
-                      className={`inline-flex min-h-11 items-center rounded-xl border border-white/10 px-3 text-sm ${staffChoice === member.id ? "border-[#f59e0b] bg-[#f59e0b]/10 text-[#f8f3ea]" : "hover:bg-white/[0.06]"}`}
+                      className={`inline-flex min-h-11 items-center rounded-xl border border-[color:var(--tpl-control-border)] px-3 text-sm ${staffChoice === member.id ? "border-[color:var(--tpl-primary)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-text)]" : "hover:bg-[color:var(--tpl-card-strong)]"}`}
                     >
                       {member.firstName} {member.lastName}
                     </Link>
@@ -310,14 +310,14 @@ export default async function PublicBookingPage({
                 </div>
               )}
               {!allowSelection && !allowAssignment ? (
-                <p className="text-sm text-red-300">{t("staffSelectionError")}</p>
+                <p className="text-sm text-[color:var(--tpl-danger)]">{t("staffSelectionError")}</p>
               ) : null}
             </section>
           )}
 
           {selectedService && staffChoice && (
             <section aria-labelledby="date-heading" className="flex flex-col gap-3">
-              <h2 id="date-heading" className="barber-display text-3xl text-[#f8f3ea]">{t("dateHeading")}</h2>
+              <h2 id="date-heading" className="tpl-display text-3xl text-[color:var(--tpl-text)]">{t("dateHeading")}</h2>
               <form method="get" action="/reservar" className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="service" value={selectedService.id} />
                 <input type="hidden" name="staff" value={staffChoice} />
@@ -333,15 +333,15 @@ export default async function PublicBookingPage({
                     className={`${inputClass} sm:w-48`}
                   />
                 </label>
-                <button type="submit" className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-3 text-sm text-[#f4efe6] hover:border-[#f59e0b] hover:text-[#f59e0b]">
+                <button type="submit" className="inline-flex min-h-11 items-center rounded-full border border-[color:var(--tpl-control-border)] px-3 text-sm text-[color:var(--tpl-text)] hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)]">
                   {t("viewTimes")}
                 </button>
               </form>
-              <p className="text-xs text-[#e7e1d6]/65">
+              <p className="text-xs text-[color:var(--tpl-muted)]">
                 {dayName(date, locale, "long")} {formatCalendarDate(date, locale)}
               </p>
               {slots.length === 0 ? (
-                <p className="rounded-xl border border-white/10 border-dashed p-4 text-sm text-[#e7e1d6]/65">
+                <p className="rounded-xl border border-[color:var(--tpl-border)] border-dashed p-4 text-sm text-[color:var(--tpl-muted)]">
                   {t("slotsEmpty")}
                 </p>
               ) : (
@@ -353,11 +353,11 @@ export default async function PublicBookingPage({
                         key={`${slot.staffId}-${slot.startsAt.toISOString()}`}
                         href={queryFor({ time: label, slotStaff: slot.staffId })}
                         aria-current={selectedSlot?.staffId === slot.staffId && slotTime === label ? "step" : undefined}
-                        className={`inline-flex min-h-11 flex-col items-center justify-center rounded-xl border border-white/10 px-2 py-1 text-sm ${selectedSlot?.staffId === slot.staffId && slotTime === label ? "border-[#f59e0b] bg-[#f59e0b]/10 text-[#f8f3ea]" : "hover:bg-white/[0.06]"}`}
+                        className={`inline-flex min-h-11 flex-col items-center justify-center rounded-xl border border-[color:var(--tpl-control-border)] px-2 py-1 text-sm ${selectedSlot?.staffId === slot.staffId && slotTime === label ? "border-[color:var(--tpl-primary)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-text)]" : "hover:bg-[color:var(--tpl-card-strong)]"}`}
                       >
                         <span className="font-medium">{label}</span>
                         {staffChoice === "any" ? (
-                          <span className="max-w-full truncate text-xs text-[#e7e1d6]/65">
+                          <span className="max-w-full truncate text-xs text-[color:var(--tpl-muted)]">
                             {staffNames.get(slot.staffId) ?? t("professionalFallback")}
                           </span>
                         ) : null}
@@ -367,7 +367,7 @@ export default async function PublicBookingPage({
                 </div>
               )}
               {invalidSlot ? (
-                <p role="alert" className="text-sm text-red-300">
+                <p role="alert" className="text-sm text-[color:var(--tpl-danger)]">
                   {t("slotUnavailable")}
                 </p>
               ) : null}
@@ -375,9 +375,9 @@ export default async function PublicBookingPage({
           )}
 
           {selectedService && staffChoice && selectedSlot && slotTime && (
-            <section aria-labelledby="confirm-heading" className="flex flex-col gap-3 rounded-xl border border-white/10 p-4">
-              <h2 id="confirm-heading" className="barber-display text-3xl text-[#f8f3ea]">{t("confirmHeading")}</h2>
-              <div className="rounded-md bg-white/[0.06] p-3 text-sm">
+            <section aria-labelledby="confirm-heading" className="flex flex-col gap-3 rounded-xl border border-[color:var(--tpl-border)] p-4">
+              <h2 id="confirm-heading" className="tpl-display text-3xl text-[color:var(--tpl-text)]">{t("confirmHeading")}</h2>
+              <div className="rounded-md bg-[color:var(--tpl-card)] p-3 text-sm">
                 <p className="font-medium">{selectedService.name}</p>
                 <p>
                   {dayName(date, locale, "long")} {formatCalendarDate(date, locale)} · {slotTime}
@@ -400,28 +400,28 @@ export default async function PublicBookingPage({
                       })}
                 </p>
               ) : user ? (
-                <p className="text-sm text-[#e7e1d6]/65">
+                <p className="text-sm text-[color:var(--tpl-muted)]">
                   {t("signedInAs", { name: user.name })}
                 </p>
               ) : null}
 
               {(!user && !allowGuests) || (user && !allowRegistered) ? (
-                <p className="rounded-xl border border-dashed border-white/15 p-3 text-sm text-[#e7e1d6]/65">
+                <p className="rounded-xl border border-dashed border-[color:var(--tpl-control-border)] p-3 text-sm text-[color:var(--tpl-muted)]">
                   {!user
                     ? t("loginRequired")
                     : t("registeredRestricted")}
                 </p>
               ) : onlineBlocked ? (
-                <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+                <p role="alert" className="rounded-xl border border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] p-3 text-sm text-[color:var(--tpl-danger)]">
                   {t("blocked")}
                 </p>
               ) : (
                 <>
                 {!user ? (
-                  <p className="text-sm text-[#e7e1d6]/65">
+                  <p className="text-sm text-[color:var(--tpl-muted)]">
                     {t.rich("accountPrompt", {
                       login: (chunks) => (
-                        <Link href={`/cuenta/login?next=${encodeURIComponent(currentUrl)}`} className="font-semibold text-[#f59e0b] underline underline-offset-4">
+                        <Link href={`/cuenta/login?next=${encodeURIComponent(currentUrl)}`} className="font-semibold text-[color:var(--tpl-primary)] underline underline-offset-4">
                           {chunks}
                         </Link>
                       ),
@@ -462,16 +462,16 @@ export default async function PublicBookingPage({
                     <textarea name="customerNotes" rows={2} maxLength={2000} className={inputClass} />
                   </label>
                   <label className={`flex min-h-11 items-start gap-3 text-sm sm:col-span-2`}>
-                    <input type="checkbox" name="privacyAccepted" required className="mt-0.5 size-5 shrink-0 accent-[#f59e0b]" />
+                    <input type="checkbox" name="privacyAccepted" required className="mt-0.5 size-5 shrink-0 accent-[color:var(--tpl-primary)]" />
                     <span>
                       {t.rich("privacyAccepted", {
                         privacy: (chunks) => (
-                          <Link href="/privacidad" className="text-[#f59e0b] underline underline-offset-4">
+                          <Link href="/privacidad" className="text-[color:var(--tpl-primary)] underline underline-offset-4">
                             {chunks}
                           </Link>
                         ),
                         terms: (chunks) => (
-                          <Link href="/terminos" className="text-[#f59e0b] underline underline-offset-4">
+                          <Link href="/terminos" className="text-[color:var(--tpl-primary)] underline underline-offset-4">
                             {chunks}
                           </Link>
                         ),
@@ -485,7 +485,7 @@ export default async function PublicBookingPage({
                 </>
               )}
               {onlineBlocked ? null : (
-                <p className="text-xs text-[#e7e1d6]/65">
+                <p className="text-xs text-[color:var(--tpl-muted)]">
                   {t("availabilityNotice")}
                 </p>
               )}

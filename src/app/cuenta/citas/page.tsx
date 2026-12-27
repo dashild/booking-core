@@ -48,10 +48,10 @@ export default async function CustomerBookingsPage() {
       <main id="contenido" className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-4 py-10 sm:px-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+            <p className="text-xs font-bold uppercase tracking-[0.28em] text-[color:var(--tpl-primary)]">
               {t("eyebrow")}
             </p>
-            <h1 className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
+            <h1 className="tpl-display mt-1 text-5xl leading-none text-[color:var(--tpl-text)] sm:text-6xl">
               {t("title")}
             </h1>
           </div>
@@ -60,7 +60,7 @@ export default async function CustomerBookingsPage() {
             {settings?.onlineBooking ? (
               <Link
                 href="/reservar"
-                className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] transition-colors hover:bg-[#fbbf24]"
+                className="inline-flex min-h-12 items-center justify-center rounded-full bg-[color:var(--tpl-primary)] px-5 text-sm font-extrabold uppercase tracking-wider text-[color:var(--tpl-on-primary)] transition-colors hover:bg-[color:var(--tpl-accent)] hover:text-[color:var(--tpl-on-accent)]"
               >
                 {t("bookNew")}
               </Link>
@@ -69,11 +69,11 @@ export default async function CustomerBookingsPage() {
         </div>
 
         <section aria-labelledby="upcoming-heading" className="flex flex-col gap-4">
-          <h2 id="upcoming-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
+          <h2 id="upcoming-heading" className="tpl-display text-4xl leading-none text-[color:var(--tpl-text)]">
             {t("upcoming")}
           </h2>
           {upcoming.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-white/15 bg-[#171717] p-5 text-sm text-[#e7e1d6]/65">
+            <p className="rounded-2xl border border-dashed border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-surface)] p-5 text-sm text-[color:var(--tpl-muted)]">
               {t("upcomingEmpty")}
             </p>
           ) : (
@@ -92,11 +92,11 @@ export default async function CustomerBookingsPage() {
         </section>
 
         <section aria-labelledby="history-heading" className="flex flex-col gap-4">
-          <h2 id="history-heading" className="barber-display text-4xl leading-none text-[#f8f3ea]">
+          <h2 id="history-heading" className="tpl-display text-4xl leading-none text-[color:var(--tpl-text)]">
             {t("history")}
           </h2>
           {history.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-white/15 bg-[#171717] p-5 text-sm text-[#e7e1d6]/65">
+            <p className="rounded-2xl border border-dashed border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-surface)] p-5 text-sm text-[color:var(--tpl-muted)]">
               {t("historyEmpty")}
             </p>
           ) : (

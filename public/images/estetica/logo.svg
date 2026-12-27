@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Lumbre Estética">
+  <title>Lumbre Estética</title>
+  <rect width="96" height="96" rx="48" fill="#0f766e"/>
+  <circle cx="48" cy="48" r="40" fill="none" stroke="#fbf6f0" stroke-width="3" opacity="0.55"/>
+  <path d="M48 66c-14-7-20-18-20-29 8 0 16 4 20 13 4-9 12-13 20-13 0 11-6 22-20 29Z" fill="#fbf6f0"/>
+  <path d="M48 32c7 6 10 13 10 20-7-2-11-7-12-13-2 6-6 11-12 13 0-7 3-14 14-20Z" fill="#f7dbe6"/>
+</svg>

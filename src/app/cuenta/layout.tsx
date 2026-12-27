@@ -25,7 +25,7 @@ export default async function CustomerAreaLayout({
   const logo = safeImageUrl(settings?.logoUrl);
   const name = settings?.name ?? "Booking Core";
   return (
-    <div className="barber-page flex min-h-svh flex-col bg-[#0b0b0c] text-[#f4efe6]">
+    <div className="tpl-page flex min-h-svh flex-col bg-[color:var(--tpl-background)] text-[color:var(--tpl-text)]">
       <PublicHeader
         name={name}
         logoUrl={logo}

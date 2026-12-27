@@ -38,7 +38,7 @@ export default async function ConfirmationPage({
 
   if (!booking) {
     return (
-      <div className="barber-page min-h-svh bg-[#0b0b0c] text-[#f4efe6]">
+      <div className="tpl-page min-h-svh bg-[color:var(--tpl-background)] text-[color:var(--tpl-text)]">
         <PublicHeader
           name={businessName}
           logoUrl={logo}
@@ -47,11 +47,11 @@ export default async function ConfirmationPage({
           homePrefix="/"
         />
         <main id="contenido" className="mx-auto flex min-h-[70svh] max-w-xl flex-col justify-center gap-4 px-4 py-12">
-          <h1 className="barber-display text-5xl leading-none">{t("invalidTitle")}</h1>
-          <p role="alert" className="text-sm text-[#e7e1d6]/70">
+          <h1 className="tpl-display text-5xl leading-none">{t("invalidTitle")}</h1>
+          <p role="alert" className="text-sm text-[color:var(--tpl-muted)]">
             {t("invalidDescription")}
           </p>
-          <Link href="/" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b]">
+          <Link href="/" className="inline-flex min-h-11 items-center text-sm font-semibold text-[color:var(--tpl-primary)]">
             {common("backHomeArrow")}
           </Link>
         </main>
@@ -80,7 +80,7 @@ export default async function ConfirmationPage({
   };
 
   return (
-    <div className="barber-page flex min-h-svh flex-col bg-[#0b0b0c] text-[#f4efe6]">
+    <div className="tpl-page flex min-h-svh flex-col bg-[color:var(--tpl-background)] text-[color:var(--tpl-text)]">
       <ScrollToTop />
       <PublicHeader
         name={businessName}
@@ -91,34 +91,34 @@ export default async function ConfirmationPage({
       />
       <main id="contenido" className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 sm:py-14">
         <div>
-          <p className="mb-2 text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+          <p className="mb-2 text-xs font-bold uppercase tracking-[0.28em] text-[color:var(--tpl-primary)]">
             {businessName}
           </p>
-          <h1 className="barber-display text-5xl leading-none sm:text-6xl">
+          <h1 className="tpl-display text-5xl leading-none sm:text-6xl">
             {t("registeredTitle")}
           </h1>
-          <p className="mt-3 text-sm leading-relaxed text-[#e7e1d6]/70">
+          <p className="mt-3 text-sm leading-relaxed text-[color:var(--tpl-muted)]">
             {confirmed ? t("confirmedIntro") : t("pendingIntro")}
           </p>
         </div>
 
-        <section className="rounded-2xl border border-white/10 bg-[#171717] p-5 text-sm sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+        <section className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5 text-sm sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[color:var(--tpl-border)] pb-4">
             <div>
-              <p className="text-xs uppercase tracking-[0.2em] text-[#e7e1d6]/65">
+              <p className="text-xs uppercase tracking-[0.2em] text-[color:var(--tpl-muted)]">
                 {t("reference")}
               </p>
-              <p className="barber-display mt-1 text-3xl leading-none text-[#f59e0b]">
+              <p className="tpl-display mt-1 text-3xl leading-none text-[color:var(--tpl-primary)]">
                 {booking.reference}
               </p>
             </div>
             <span
               className={`rounded-full border px-3 py-1 text-xs font-semibold ${
                 booking.status === "cancelled"
-                  ? "border-red-500/40 bg-red-500/10 text-red-300"
+                  ? "border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] text-[color:var(--tpl-danger)]"
                   : confirmed
-                    ? "border-[#f59e0b]/50 bg-[#f59e0b]/10 text-[#fbbf24]"
-                    : "border-amber-400/40 bg-amber-400/10 text-amber-200"
+                    ? "border-[color:var(--tpl-primary-border)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-accent)]"
+                    : "border-[color:var(--tpl-warning-border)] bg-[color:var(--tpl-warning-bg)] text-[color:var(--tpl-warning)]"
               }`}
             >
               {statusLabels[booking.status] ?? booking.status}
@@ -143,22 +143,22 @@ export default async function ConfirmationPage({
               [t("estimatedPrice"), money.format(booking.priceCents / 100)],
             ].map(([label, value]) => (
               <div key={label} className="flex flex-col gap-0.5">
-                <dt className="text-xs uppercase tracking-wider text-[#e7e1d6]/65">
+                <dt className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
                   {label}
                 </dt>
-                <dd className="font-medium text-[#f4efe6]">{value}</dd>
+                <dd className="font-medium text-[color:var(--tpl-text)]">{value}</dd>
               </div>
             ))}
           </dl>
         </section>
 
         {settings?.confirmationMessage ? (
-          <p className="rounded-2xl border border-[#f59e0b]/30 bg-[#f59e0b]/10 p-4 text-sm text-[#f8f3ea]">
+          <p className="rounded-2xl border border-[color:var(--tpl-primary-border)] bg-[color:var(--tpl-primary-soft)] p-4 text-sm text-[color:var(--tpl-text)]">
             {settings.confirmationMessage}
           </p>
         ) : null}
 
-        <p className="text-sm text-[#e7e1d6]/65">
+        <p className="text-sm text-[color:var(--tpl-muted)]">
           {booking.status === "pending" &&
           booking.guestVerificationRequired &&
           !booking.guestEmailVerifiedAt
@@ -171,19 +171,19 @@ export default async function ConfirmationPage({
         <div className="flex flex-wrap gap-3">
           <Link
             href="/"
-            className="inline-flex min-h-12 items-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
+            className="inline-flex min-h-12 items-center rounded-full border border-[color:var(--tpl-control-border)] px-5 text-sm font-semibold text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)]"
           >
             {t("backHomePlain")}
           </Link>
           <Link
             href="/reservar"
-            className="inline-flex min-h-12 items-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] transition-colors hover:bg-[#fbbf24]"
+            className="inline-flex min-h-12 items-center rounded-full bg-[color:var(--tpl-primary)] px-5 text-sm font-extrabold uppercase tracking-wider text-[color:var(--tpl-on-primary)] transition-colors hover:bg-[color:var(--tpl-accent)] hover:text-[color:var(--tpl-on-accent)]"
           >
             {t("bookAnother")}
           </Link>
           <Link
             href="/cuenta"
-            className="inline-flex min-h-12 items-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
+            className="inline-flex min-h-12 items-center rounded-full border border-[color:var(--tpl-control-border)] px-5 text-sm font-semibold text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)]"
           >
             {t("accessAccount")}
           </Link>

@@ -26,7 +26,7 @@ export function CustomerRegisterForm() {
         <AccountNotice>{state.message}</AccountNotice>
         <Link
           href="/cuenta/login"
-          className="inline-flex min-h-12 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
+          className="inline-flex min-h-12 items-center justify-center rounded-full border border-[color:var(--tpl-control-border)] px-5 text-sm font-semibold text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)]"
         >
           {t("backToLogin")}
         </Link>
@@ -109,22 +109,22 @@ export function CustomerRegisterForm() {
         autoComplete="new-password"
         minLength={12}
       />
-      <label className="flex min-h-11 items-start gap-3 text-sm leading-relaxed text-[#e7e1d6]/85">
+      <label className="flex min-h-11 items-start gap-3 text-sm leading-relaxed text-[color:var(--tpl-muted)]">
         <input
           type="checkbox"
           name="privacyAccepted"
           required
-          className="mt-0.5 size-5 shrink-0 accent-[#f59e0b]"
+          className="mt-0.5 size-5 shrink-0 accent-[color:var(--tpl-primary)]"
         />
         <span>
           {t.rich("privacyAccepted", {
             privacy: (chunks) => (
-              <Link href="/privacidad" className="text-[#f59e0b] underline underline-offset-4">
+              <Link href="/privacidad" className="text-[color:var(--tpl-primary)] underline underline-offset-4">
                 {chunks}
               </Link>
             ),
             terms: (chunks) => (
-              <Link href="/terminos" className="text-[#f59e0b] underline underline-offset-4">
+              <Link href="/terminos" className="text-[color:var(--tpl-primary)] underline underline-offset-4">
                 {chunks}
               </Link>
             ),
@@ -135,9 +135,9 @@ export function CustomerRegisterForm() {
         <AccountNotice tone="error">{state.message}</AccountNotice>
       ) : null}
       <SubmitButton pendingText={t("registerPending")}>{t("registerSubmit")}</SubmitButton>
-      <p className="text-center text-sm text-[#e7e1d6]/65">
+      <p className="text-center text-sm text-[color:var(--tpl-muted)]">
         {t("alreadyHaveAccount")}{" "}
-        <Link href="/cuenta/login" className="font-semibold text-[#f59e0b] underline underline-offset-4">
+        <Link href="/cuenta/login" className="font-semibold text-[color:var(--tpl-primary)] underline underline-offset-4">
           {t("loginLink")}
         </Link>
       </p>

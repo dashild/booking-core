@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 750" width="1000" height="750" role="img" aria-label="Ilustración de tratamiento facial">
+  <title>Ilustración de tratamiento facial</title>
+  <rect width="1000" height="750" fill="#fbf6f0"/>
+  <rect x="36" y="36" width="928" height="678" rx="64" fill="#ffffff" opacity="0.72"/>
+  <circle cx="500" cy="365" r="240" fill="#d7efe9"/>
+  <path d="M540 190c110 26 170 120 148 238-18 96-88 164-178 200-28-92-24-184 14-268 18-42 12-96 16-170Z" fill="#fbf6f0" stroke="#1d2b2a" stroke-width="5"/>
+  <path d="M612 310c-38 8-62 32-72 64M654 430c-30 10-50 30-58 58M636 560c-42 4-74 24-96 54" fill="none" stroke="#0f766e" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="670" cy="384" r="10" fill="#be185d"/>
+  <path d="M520 210c-40-60-20-120 40-150 0 60-10 110-40 150Z" fill="#0f766e"/>
+  <path d="M720 620c60-80 160-110 240-80-50 80-130 120-240 130Z" fill="#f7dbe6"/>
+  <g fill="none" stroke="#be185d" stroke-width="4" opacity="0.7"><circle cx="790" cy="220" r="44"/><circle cx="850" cy="300" r="20"/></g>
+  <path d="M70 690h180" stroke="#0f766e" stroke-width="6" stroke-linecap="round" opacity="0.45"/>
+</svg>

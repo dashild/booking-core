@@ -44,10 +44,10 @@ export function DemoBanner() {
       role="region"
       aria-label={t("ariaLabel")}
       data-slot="demo-banner"
-      className="fixed inset-x-0 bottom-0 z-[100] flex min-h-11 items-center justify-center border-t border-amber-400/40 bg-[#111111]/95 px-3 py-2 text-center text-[11px] leading-snug text-[#f8f3ea] shadow-[0_-4px_18px_rgba(0,0,0,0.4)] backdrop-blur sm:text-xs"
+      className="tpl-demo-banner fixed inset-x-0 bottom-0 z-[100] flex min-h-11 items-center justify-center border-t px-3 py-2 text-center text-[11px] leading-snug shadow-[0_-4px_18px_rgba(0,0,0,0.25)] backdrop-blur sm:text-xs"
     >
       <p className="max-w-5xl">
-        <strong className="font-semibold text-amber-300">{t("title")}</strong>{" "}
+        <strong className="font-semibold text-[color:var(--tpl-primary)]">{t("title")}</strong>{" "}
         {t("facts", { hours: DEMO_RESET_HOURS })}
         {nextReset ? (
           <>
@@ -63,7 +63,7 @@ export function DemoBanner() {
         ·{" "}
         <Link
           href="/login"
-          className="font-semibold text-amber-300 underline underline-offset-2 hover:text-amber-200"
+          className="font-semibold text-[color:var(--tpl-primary)] underline underline-offset-2 hover:text-[color:var(--tpl-accent)]"
         >
           {t("enter")}
         </Link>

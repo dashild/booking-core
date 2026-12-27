@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Ilustración editorial de cuidado facial y bienestar">
+  <title>Ilustración editorial de cuidado facial y bienestar</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d7efe9"/>
+      <stop offset="0.55" stop-color="#fbf6f0"/>
+      <stop offset="1" stop-color="#f7dbe6"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f766e"/>
+      <stop offset="1" stop-color="#0b5d56"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#bg)"/>
+  <circle cx="1260" cy="230" r="170" fill="#ffffff" opacity="0.72"/>
+  <circle cx="1260" cy="230" r="110" fill="none" stroke="#be185d" stroke-width="4" opacity="0.5"/>
+  <path d="M0 820c260-150 500-130 760 10s560 120 840-30v200H0Z" fill="#0f766e" opacity="0.12"/>
+  <path d="M220 760c80-170 250-260 430-250 140 8 250 74 310 176-138 58-268 84-398 84-124 0-238-30-342-10Z" fill="#ffffff" opacity="0.78"/>
+  <path d="M390 720c90-80 210-110 330-84 80 18 150 58 210 118" fill="none" stroke="#0f766e" stroke-width="6" stroke-linecap="round" opacity="0.4"/>
+  <g fill="none" stroke="#1d2b2a" stroke-width="5" stroke-linecap="round" opacity="0.8">
+    <path d="M700 250c100 20 160 92 164 184 4 96-42 150-42 228 0 56 30 92 74 120"/>
+    <path d="M864 434c-36 4-58 28-70 58"/>
+    <path d="M776 662c44 4 78 24 100 56"/>
+  </g>
+  <circle cx="892" cy="470" r="12" fill="#be185d"/>
+  <path d="M780 250c-30-70 6-150 80-180-4 72-30 128-80 180Z" fill="url(#leaf)"/>
+  <path d="M1040 640c40-100 130-160 240-160-20 104-90 180-200 200-10 70-56 130-130 160 10-90 40-166 90-200Z" fill="#0f766e" opacity="0.8"/>
+  <path d="M1120 760c80-10 160 20 220 100-96 0-176-30-220-100Z" fill="#be185d" opacity="0.7"/>
+  <g fill="#e8c39e">
+    <circle cx="330" cy="280" r="16"/>
+    <circle cx="420" cy="360" r="9"/>
+    <circle cx="290" cy="410" r="7"/>
+  </g>
+  <rect x="120" y="120" width="180" height="180" rx="90" fill="none" stroke="#ffffff" stroke-width="3" opacity="0.7"/>
+  <path d="M1200 860h260M1260 900h160" stroke="#0f766e" stroke-width="4" stroke-linecap="round" opacity="0.35"/>
+</svg>

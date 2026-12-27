@@ -1,0 +1,90 @@
+# Booking Core — Docker Compose (VPS/pruebas).
+# Usa: docker compose --env-file /etc/booking-core/booking-core.env up -d --build
+# Variables obligatorias: POSTGRES_PASSWORD, BETTER_AUTH_SECRET, BETTER_AUTH_URL.
+# No guardes secretos en este archivo ni en el repositorio.
+
+services:
+  db:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-booking}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-booking_core}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-booking} -d ${POSTGRES_DB:-booking_core}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - booking
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: ${DATABASE_URL:?Define DATABASE_URL}
+      DIRECT_URL: ${DIRECT_URL:?Define DIRECT_URL}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Define BETTER_AUTH_SECRET}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?Define BETTER_AUTH_URL}
+      BETTER_AUTH_TRUSTED_ORIGINS: ${BETTER_AUTH_TRUSTED_ORIGINS:-}
+      PASSKEY_RP_ID: ${PASSKEY_RP_ID:-}
+      PASSKEY_ORIGIN: ${PASSKEY_ORIGIN:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SCHEDULER_MODE: ${SCHEDULER_MODE:-external}
+      SCHEDULER_SECRET: ${SCHEDULER_SECRET:-}
+      RETENTION_SCHEDULER_MODE: ${RETENTION_SCHEDULER_MODE:-dry_run}
+      TRUST_PROXY: ${TRUST_PROXY:-proxy}
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1}
+      OPS_HEALTH_TOKEN: ${OPS_HEALTH_TOKEN:-}
+      BACKUP_DIR: /backups
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+      TEMPLATE_SLUG: ${TEMPLATE_SLUG:-}
+      TZ: ${TZ:-Europe/Madrid}
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    volumes:
+      - backups:/backups
+    read_only: false
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - booking
+
+volumes:
+  postgres-data:
+  backups:
+
+networks:
+  booking:

@@ -1,0 +1,19 @@
+[Unit]
+Description=Booking Core (Docker Compose)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/booking-core
+EnvironmentFile=/etc/booking-core/booking-core.env
+ExecStart=/usr/bin/docker compose --env-file /etc/booking-core/booking-core.env up -d --build --remove-orphans
+ExecReload=/usr/bin/docker compose --env-file /etc/booking-core/booking-core.env up -d --build --remove-orphans
+ExecStop=/usr/bin/docker compose --env-file /etc/booking-core/booking-core.env down
+TimeoutStartSec=0
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

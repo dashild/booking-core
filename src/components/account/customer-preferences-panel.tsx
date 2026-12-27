@@ -78,11 +78,11 @@ function ConsentCard({
   const accepted =
     current?.granted === true && current.withdrawnAt === null;
   return (
-    <article className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+    <article className="rounded-xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-card)] p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold text-[#f8f3ea]">{definition.title}</h3>
-          <p className="mt-0.5 text-xs text-[#e7e1d6]/60">
+          <h3 className="text-sm font-semibold text-[color:var(--tpl-text)]">{definition.title}</h3>
+          <p className="mt-0.5 text-xs text-[color:var(--tpl-muted)]">
             {t("version", { version: definition.version })}
             {definition.required ? t("requiredSuffix") : t("optionalSuffix")}
           </p>
@@ -90,8 +90,8 @@ function ConsentCard({
         <span
           className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${
             accepted
-              ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200"
-              : "border-amber-400/40 bg-amber-400/10 text-amber-200"
+              ? "border-[color:var(--tpl-success-border)] bg-[color:var(--tpl-success-bg)] text-[color:var(--tpl-success)]"
+              : "border-[color:var(--tpl-warning-border)] bg-[color:var(--tpl-warning-bg)] text-[color:var(--tpl-warning)]"
           }`}
         >
           {accepted
@@ -101,7 +101,7 @@ function ConsentCard({
               : t("notAccepted")}
         </span>
       </div>
-      <p className="mt-3 text-sm leading-relaxed text-[#e7e1d6]/80">{definition.body}</p>
+      <p className="mt-3 text-sm leading-relaxed text-[color:var(--tpl-muted)]">{definition.body}</p>
       <form action={action} className="mt-4 flex flex-wrap gap-2">
         <input type="hidden" name="slug" value={definition.slug} />
         <input type="hidden" name="version" value={definition.version} />
@@ -149,11 +149,11 @@ export function CustomerPreferencesPanel({
   );
   return (
     <div className="flex flex-col gap-8">
-      <section aria-labelledby="preferences-heading" className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
-        <h2 id="preferences-heading" className="text-lg font-semibold text-[#f8f3ea]">
+      <section aria-labelledby="preferences-heading" className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5 sm:p-6">
+        <h2 id="preferences-heading" className="text-lg font-semibold text-[color:var(--tpl-text)]">
           {t("title")}
         </h2>
-        <p className="mt-1 text-sm text-[#e7e1d6]/65">
+        <p className="mt-1 text-sm text-[color:var(--tpl-muted)]">
           {t("description")}
         </p>
         <form action={preferencesAction} className="mt-5 flex flex-col gap-4">
@@ -178,12 +178,12 @@ export function CustomerPreferencesPanel({
               { name: "remindersEnabled", label: t("reminders"), checked: preferences.remindersEnabled },
               { name: "securityAlerts", label: t("securityAlerts"), checked: preferences.securityAlerts },
             ].map((option) => (
-              <label key={option.name} className="flex min-h-11 items-center gap-3 text-sm text-[#e7e1d6]">
+              <label key={option.name} className="flex min-h-11 items-center gap-3 text-sm text-[color:var(--tpl-muted)]">
                 <input
                   type="checkbox"
                   name={option.name}
                   defaultChecked={option.checked}
-                  className="size-5 shrink-0 accent-[#f59e0b]"
+                  className="size-5 shrink-0 accent-[color:var(--tpl-primary)]"
                 />
                 <span>{option.label}</span>
               </label>
@@ -196,16 +196,16 @@ export function CustomerPreferencesPanel({
         </form>
       </section>
 
-      <section aria-labelledby="consents-heading" className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
-        <h2 id="consents-heading" className="text-lg font-semibold text-[#f8f3ea]">
+      <section aria-labelledby="consents-heading" className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5 sm:p-6">
+        <h2 id="consents-heading" className="text-lg font-semibold text-[color:var(--tpl-text)]">
           {t("consentsTitle")}
         </h2>
-        <p className="mt-1 text-sm text-[#e7e1d6]/65">
+        <p className="mt-1 text-sm text-[color:var(--tpl-muted)]">
           {t("consentsDescription")}
         </p>
         <div className="mt-5 flex flex-col gap-3">
           {consentDefinitions.length === 0 ? (
-            <p className="text-sm text-[#e7e1d6]/65">{t("consentsEmpty")}</p>
+            <p className="text-sm text-[color:var(--tpl-muted)]">{t("consentsEmpty")}</p>
           ) : (
             consentDefinitions.map((definition) => {
               const current =
@@ -227,13 +227,13 @@ export function CustomerPreferencesPanel({
       </section>
 
       {consents.length > 0 ? (
-        <section aria-labelledby="consent-history-heading" className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
-          <h2 id="consent-history-heading" className="text-lg font-semibold text-[#f8f3ea]">
+        <section aria-labelledby="consent-history-heading" className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5 sm:p-6">
+          <h2 id="consent-history-heading" className="text-lg font-semibold text-[color:var(--tpl-text)]">
             {t("historyTitle")}
           </h2>
-          <ul className="mt-4 flex flex-col gap-2 text-sm text-[#e7e1d6]/80">
+          <ul className="mt-4 flex flex-col gap-2 text-sm text-[color:var(--tpl-muted)]">
             {consents.map((record) => (
-              <li key={record.id} className="flex flex-wrap justify-between gap-2 border-b border-white/10 pb-2 last:border-b-0">
+              <li key={record.id} className="flex flex-wrap justify-between gap-2 border-b border-[color:var(--tpl-border)] pb-2 last:border-b-0">
                 <span>
                   {t("historyEntry", {
                     slug: record.slug,
@@ -241,7 +241,7 @@ export function CustomerPreferencesPanel({
                     status: record.granted ? t("accepted") : t("withdrawn"),
                   })}
                 </span>
-                <span className="text-xs text-[#e7e1d6]/55">
+                <span className="text-xs text-[color:var(--tpl-muted)]">
                   {(record.withdrawnAt ?? record.acceptedAt ?? "").slice(0, 10)}
                 </span>
               </li>
@@ -250,25 +250,25 @@ export function CustomerPreferencesPanel({
         </section>
       ) : null}
 
-      <section aria-labelledby="visible-fields-heading" className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
-        <h2 id="visible-fields-heading" className="text-lg font-semibold text-[#f8f3ea]">
+      <section aria-labelledby="visible-fields-heading" className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5 sm:p-6">
+        <h2 id="visible-fields-heading" className="text-lg font-semibold text-[color:var(--tpl-text)]">
           {t("visibleTitle")}
         </h2>
-        <p className="mt-1 text-sm text-[#e7e1d6]/65">
+        <p className="mt-1 text-sm text-[color:var(--tpl-muted)]">
           {t("visibleDescription")}
         </p>
         {visibleFields.length === 0 ? (
-          <p className="mt-4 text-sm text-[#e7e1d6]/65">
+          <p className="mt-4 text-sm text-[color:var(--tpl-muted)]">
             {t("visibleEmpty")}
           </p>
         ) : (
           <dl className="mt-4 grid gap-3 sm:grid-cols-2">
             {visibleFields.map((field) => (
-              <div key={field.key} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                <dt className="text-xs uppercase tracking-wide text-[#e7e1d6]/55">
+              <div key={field.key} className="rounded-xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-card)] p-3">
+                <dt className="text-xs uppercase tracking-wide text-[color:var(--tpl-muted)]">
                   {field.label}
                 </dt>
-                <dd className="mt-1 text-sm text-[#f8f3ea]">{field.value}</dd>
+                <dd className="mt-1 text-sm text-[color:var(--tpl-text)]">{field.value}</dd>
               </div>
             ))}
           </dl>

@@ -93,7 +93,7 @@ function CancelOwnRequestForm({ requestId }: { requestId: string }) {
     <form action={formAction} className="mt-3 flex flex-col gap-2">
       <input type="hidden" name="requestId" value={requestId} />
       <label className={accountLabelClass}>
-        <span className="text-xs font-normal text-[#e7e1d6]/65">
+        <span className="text-xs font-normal text-[color:var(--tpl-muted)]">
           {t("cancelReasonLabel")}
         </span>
         <input
@@ -108,7 +108,7 @@ function CancelOwnRequestForm({ requestId }: { requestId: string }) {
           {t("cancelRequest")}
         </button>
         {state.status === "error" && state.message ? (
-          <span role="alert" className="text-xs text-red-300">
+          <span role="alert" className="text-xs text-[color:var(--tpl-danger)]">
             {state.message}
           </span>
         ) : null}
@@ -185,11 +185,11 @@ export function PrivacyCenter({
       <section aria-labelledby="privacy-export-heading" className={accountCardClass}>
         <h2
           id="privacy-export-heading"
-          className="barber-display text-3xl leading-none text-[#f8f3ea]"
+          className="tpl-display text-3xl leading-none text-[color:var(--tpl-text)]"
         >
           {privacyT("export.title")}
         </h2>
-        <p className="mt-2 text-sm text-[#e7e1d6]/65">
+        <p className="mt-2 text-sm text-[color:var(--tpl-muted)]">
           {t("exportDescription")}
         </p>
         <form action={exportAction} className="mt-4 flex flex-col gap-3">
@@ -200,15 +200,15 @@ export function PrivacyCenter({
           </div>
           <StateMessage state={exportState} />
           {exportState.status === "success" && exportState.downloadUrl ? (
-            <div className="flex flex-col gap-1 rounded-xl border border-[#f59e0b]/40 bg-[#f59e0b]/10 p-4 text-sm">
+            <div className="flex flex-col gap-1 rounded-xl border border-[color:var(--tpl-primary-border)] bg-[color:var(--tpl-primary-soft)] p-4 text-sm">
               <a
                 href={exportState.downloadUrl}
-                className="font-semibold text-[#fbbf24] underline underline-offset-4 hover:text-[#f59e0b]"
+                className="font-semibold text-[color:var(--tpl-accent)] underline underline-offset-4 hover:text-[color:var(--tpl-primary)]"
               >
                 {t("downloadJson")}
               </a>
               {exportState.expiresAt ? (
-                <span className="text-xs text-[#e7e1d6]/65">
+                <span className="text-xs text-[color:var(--tpl-muted)]">
                   {t("expiresAt", { date: formatDate(exportState.expiresAt, dateLocale) })}
                 </span>
               ) : null}
@@ -220,11 +220,11 @@ export function PrivacyCenter({
       <section aria-labelledby="privacy-new-request-heading" className={accountCardClass}>
         <h2
           id="privacy-new-request-heading"
-          className="barber-display text-3xl leading-none text-[#f8f3ea]"
+          className="tpl-display text-3xl leading-none text-[color:var(--tpl-text)]"
         >
           {requestsT("create")}
         </h2>
-        <p className="mt-2 text-sm text-[#e7e1d6]/65">
+        <p className="mt-2 text-sm text-[color:var(--tpl-muted)]">
           {t("newRequestDescription")}
         </p>
         {hasCustomer ? (
@@ -238,7 +238,7 @@ export function PrivacyCenter({
                 className={accountInputClass}
               >
                 {REQUEST_TYPES.map((type) => (
-                  <option key={type} value={type} className="bg-[#171717]">
+                  <option key={type} value={type} className="bg-[color:var(--tpl-surface)]">
                     {PRIVACY_REQUEST_TYPE_LABELS[type]}
                   </option>
                 ))}
@@ -271,12 +271,12 @@ export function PrivacyCenter({
       <section aria-labelledby="privacy-requests-heading" className={accountCardClass}>
         <h2
           id="privacy-requests-heading"
-          className="barber-display text-3xl leading-none text-[#f8f3ea]"
+          className="tpl-display text-3xl leading-none text-[color:var(--tpl-text)]"
         >
           {t("myRequestsTitle")}
         </h2>
         {requests.length === 0 ? (
-          <p className="mt-3 rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-4 text-sm text-[#e7e1d6]/65">
+          <p className="mt-3 rounded-xl border border-dashed border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-card)] p-4 text-sm text-[color:var(--tpl-muted)]">
             {requestsT("empty")}
           </p>
         ) : (
@@ -284,31 +284,31 @@ export function PrivacyCenter({
             {requests.map((request) => (
               <li
                 key={request.id}
-                className="rounded-xl border border-white/10 bg-white/[0.03] p-4"
+                className="rounded-xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-card)] p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-full border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-2.5 py-1 text-xs font-semibold text-[#fbbf24]">
+                    <span className="rounded-full border border-[color:var(--tpl-primary-border)] bg-[color:var(--tpl-primary-soft)] px-2.5 py-1 text-xs font-semibold text-[color:var(--tpl-accent)]">
                       {typeLabel(request.type)}
                     </span>
-                    <span className="rounded-full border border-white/15 px-2.5 py-1 text-xs font-medium text-[#e7e1d6]/80">
+                    <span className="rounded-full border border-[color:var(--tpl-control-border)] px-2.5 py-1 text-xs font-medium text-[color:var(--tpl-muted)]">
                       {statusLabel(request.status)}
                     </span>
                   </div>
-                  <span className="text-xs text-[#e7e1d6]/55">
+                  <span className="text-xs text-[color:var(--tpl-muted)]">
                     {t("createdAt", { date: formatDate(request.createdAt, dateLocale) })}
                   </span>
                 </div>
-                <p className="mt-2 whitespace-pre-wrap text-sm text-[#f4efe6]">
+                <p className="mt-2 whitespace-pre-wrap text-sm text-[color:var(--tpl-text)]">
                   {request.reason}
                 </p>
                 {request.resolution ? (
-                  <p className="mt-2 text-sm text-[#e7e1d6]/75">
+                  <p className="mt-2 text-sm text-[color:var(--tpl-muted)]">
                     {t("resolution", { resolution: request.resolution })}
                   </p>
                 ) : null}
                 {request.executedAt ? (
-                  <p className="mt-1 text-xs text-[#e7e1d6]/55">
+                  <p className="mt-1 text-xs text-[color:var(--tpl-muted)]">
                     {t("executedAt", { date: formatDate(request.executedAt, dateLocale) })}
                   </p>
                 ) : null}
@@ -324,12 +324,12 @@ export function PrivacyCenter({
       <section aria-labelledby="privacy-consents-heading" className={accountCardClass}>
         <h2
           id="privacy-consents-heading"
-          className="barber-display text-3xl leading-none text-[#f8f3ea]"
+          className="tpl-display text-3xl leading-none text-[color:var(--tpl-text)]"
         >
           {t("consentsTitle")}
         </h2>
         {consents.length === 0 ? (
-          <p className="mt-3 text-sm text-[#e7e1d6]/65">
+          <p className="mt-3 text-sm text-[color:var(--tpl-muted)]">
             {t("consentsEmpty")}
           </p>
         ) : (
@@ -337,22 +337,22 @@ export function PrivacyCenter({
             {consents.map((consent) => (
               <li
                 key={consent.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-card)] p-3 text-sm"
               >
                 <div>
-                  <p className="font-medium text-[#f4efe6]">
+                  <p className="font-medium text-[color:var(--tpl-text)]">
                     {consent.slug}
                     {consent.version ? ` · v${consent.version}` : ""}
                   </p>
-                  <p className="text-xs text-[#e7e1d6]/60">
+                  <p className="text-xs text-[color:var(--tpl-muted)]">
                     {t("purpose", { purpose: purposeLabel(consent.purpose) })}
                   </p>
                 </div>
                 <span
                   className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
                     consent.granted
-                      ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200"
-                      : "border-white/15 bg-white/[0.04] text-[#e7e1d6]/70"
+                      ? "border-[color:var(--tpl-success-border)] bg-[color:var(--tpl-success-bg)] text-[color:var(--tpl-success)]"
+                      : "border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-field-bg)] text-[color:var(--tpl-muted)]"
                   }`}
                 >
                   {consent.granted ? consentsT("granted") : consentsT("withdrawn")}
@@ -361,12 +361,12 @@ export function PrivacyCenter({
             ))}
           </ul>
         )}
-        <p className="mt-4 text-xs text-[#e7e1d6]/60">
+        <p className="mt-4 text-xs text-[color:var(--tpl-muted)]">
           {t.rich("legalLinks", {
             privacy: (chunks) => (
               <Link
                 href="/privacidad"
-                className="font-medium text-[#f59e0b] underline underline-offset-4 hover:text-[#fbbf24]"
+                className="font-medium text-[color:var(--tpl-primary)] underline underline-offset-4 hover:text-[color:var(--tpl-accent)]"
               >
                 {chunks}
               </Link>
@@ -374,7 +374,7 @@ export function PrivacyCenter({
             terms: (chunks) => (
               <Link
                 href="/terminos"
-                className="font-medium text-[#f59e0b] underline underline-offset-4 hover:text-[#fbbf24]"
+                className="font-medium text-[color:var(--tpl-primary)] underline underline-offset-4 hover:text-[color:var(--tpl-accent)]"
               >
                 {chunks}
               </Link>
@@ -382,7 +382,7 @@ export function PrivacyCenter({
             cookies: (chunks) => (
               <Link
                 href="/cookies"
-                className="font-medium text-[#f59e0b] underline underline-offset-4 hover:text-[#fbbf24]"
+                className="font-medium text-[color:var(--tpl-primary)] underline underline-offset-4 hover:text-[color:var(--tpl-accent)]"
               >
                 {chunks}
               </Link>

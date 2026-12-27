@@ -85,7 +85,7 @@ export function ProfileForm({
           aria-describedby="profile-email-help"
           className={`${accountInputClass} cursor-not-allowed opacity-70`}
         />
-        <span id="profile-email-help" className="text-xs font-normal text-[#e7e1d6]/65">
+        <span id="profile-email-help" className="text-xs font-normal text-[color:var(--tpl-muted)]">
           {t("emailHelp")}
         </span>
       </label>

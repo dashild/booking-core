@@ -27,17 +27,17 @@ export default async function CustomerMergeConfirmPage({
       <AccountNav />
       <main id="contenido" className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 sm:px-6">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+          <p className="text-xs font-bold uppercase tracking-[0.28em] text-[color:var(--tpl-primary)]">
             {t("eyebrow")}
           </p>
-          <h1 className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea] sm:text-6xl">
+          <h1 className="tpl-display mt-1 text-5xl leading-none text-[color:var(--tpl-text)] sm:text-6xl">
             {t("title")}
           </h1>
-          <p className="mt-3 text-sm text-[#e7e1d6]/65">
+          <p className="mt-3 text-sm text-[color:var(--tpl-muted)]">
             {t("description")}
           </p>
         </div>
-        <section className="rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
+        <section className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5 sm:p-6">
           {verificationId ? (
             <MergeConfirmForm verificationId={verificationId} />
           ) : (
@@ -48,7 +48,7 @@ export default async function CustomerMergeConfirmPage({
         </section>
         <Link
           href="/cuenta"
-          className="inline-flex min-h-11 items-center text-sm font-semibold text-[#f59e0b] underline underline-offset-4 hover:text-[#fbbf24]"
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-[color:var(--tpl-primary)] underline underline-offset-4 hover:text-[color:var(--tpl-accent)]"
         >
           {t("back")}
         </Link>

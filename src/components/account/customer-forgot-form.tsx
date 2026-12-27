@@ -48,7 +48,7 @@ export function CustomerForgotForm() {
         </AccountNotice>
         <Link
           href="/cuenta/login"
-          className="inline-flex min-h-12 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-[#f4efe6] transition-colors hover:border-[#f59e0b] hover:text-[#f59e0b]"
+          className="inline-flex min-h-12 items-center justify-center rounded-full border border-[color:var(--tpl-control-border)] px-5 text-sm font-semibold text-[color:var(--tpl-text)] transition-colors hover:border-[color:var(--tpl-primary)] hover:text-[color:var(--tpl-primary)]"
         >
           {t("forgotBackToLogin")}
         </Link>
@@ -80,8 +80,8 @@ export function CustomerForgotForm() {
       <button type="submit" disabled={pending} aria-busy={pending} className={accountButtonClass}>
         {pending ? t("forgotSending") : t("forgotSubmit")}
       </button>
-      <p className="text-center text-sm text-[#e7e1d6]/65">
-        <Link href="/cuenta/login" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-[#f59e0b]">
+      <p className="text-center text-sm text-[color:var(--tpl-muted)]">
+        <Link href="/cuenta/login" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-[color:var(--tpl-primary)]">
           {t("forgotBackToLogin")}
         </Link>
       </p>

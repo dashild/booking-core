@@ -10,6 +10,28 @@ export interface DemoAdminCredentials {
   password: string;
 }
 
+export const DEMO_TEMPLATE_SLUGS = ["norte-barberia", "centro-estetica"] as const;
+export type DemoTemplateSlug = (typeof DEMO_TEMPLATE_SLUGS)[number];
+export const DEFAULT_DEMO_TEMPLATE_SLUG: DemoTemplateSlug = "norte-barberia";
+
+/**
+ * Plantilla de demo explícita y fail-closed: vacío usa Norte Barbería;
+ * cualquier valor desconocido se rechaza para no sembrar datos incoherentes.
+ * Esta variable nunca relaja las protecciones de DEMO_MODE.
+ */
+export function resolveDemoTemplateSlug(
+  value: string | null | undefined = process.env.DEMO_TEMPLATE_SLUG,
+): DemoTemplateSlug {
+  const normalized = (value ?? "").trim().toLowerCase();
+  if (!normalized) return DEFAULT_DEMO_TEMPLATE_SLUG;
+  if ((DEMO_TEMPLATE_SLUGS as readonly string[]).includes(normalized)) {
+    return normalized as DemoTemplateSlug;
+  }
+  throw new Error(
+    `Plantilla de demo no válida: «${value}». Valores permitidos: ${DEMO_TEMPLATE_SLUGS.join(", ")}.`,
+  );
+}
+
 export const DEMO_BLOCKED_AUTH_PATHS = [
   "/change-password",
   "/set-password",
@@ -104,6 +126,8 @@ export function isDemoAdminEmail(email: string | null | undefined): boolean {
 /**
  * Demo-only guard for Staff saves. Visitors may not create/promote owners or
  * alter the shared admin's credentials, active status or bookable flags.
+ * Fail-closed: with DEMO_MODE=true but missing/invalid demo credentials every
+ * staff change is rejected instead of allowing owner escalation.
  */
 export function demoStaffChangeError(input: {
   isDemoAdminTarget: boolean;
@@ -114,7 +138,9 @@ export function demoStaffChangeError(input: {
 }): string | null {
   if (!isDemoMode()) return null;
   const demo = getDemoAdminCredentials();
-  if (!demo) return null;
+  if (!demo) {
+    return "La demo pública no tiene credenciales de administrador válidas; los cambios de personal están bloqueados.";
+  }
 
   if (!input.isDemoAdminTarget && input.desiredRole === "owner") {
     return "En la demo pública no se pueden crear ni ascender administradores.";

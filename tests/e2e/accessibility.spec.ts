@@ -1,6 +1,49 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
+import en from "../../src/messages/en.json";
+import es from "../../src/messages/es.json";
+import { centroEsteticaTemplate } from "../../src/templates/centro-estetica/manifest";
+import { norteBarberiaTemplate } from "../../src/templates/norte-barberia/manifest";
+import type { TemplateDefinition } from "../../src/templates/types";
+
+// wcag22aa está soportado por axe-core 4.14.1 (incluido en @axe-core/playwright 4.14.1).
+const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+
+type TemplateSlug = "norte-barberia" | "centro-estetica";
+
+const TEMPLATES = {
+  "norte-barberia": norteBarberiaTemplate,
+  "centro-estetica": centroEsteticaTemplate,
+} as const satisfies Record<TemplateSlug, TemplateDefinition>;
+
+const SEO_TYPE_TO_SLUG: Record<string, TemplateSlug> = {
+  HairSalon: "norte-barberia",
+  BeautySalon: "centro-estetica",
+};
+
+function detectTemplateFromHtml(html: string): TemplateDefinition {
+  const attribute = /<html[^>]*\bdata-template="([^"]+)"/i.exec(html)?.[1];
+  let slug: TemplateSlug | null =
+    attribute === "norte-barberia" || attribute === "centro-estetica"
+      ? attribute
+      : null;
+  if (!slug) {
+    const seoType = /"@type"\s*:\s*"(HairSalon|BeautySalon)"/.exec(html)?.[1];
+    slug = seoType ? SEO_TYPE_TO_SLUG[seoType] ?? null : null;
+  }
+  if (!slug) {
+    throw new Error(
+      `No se pudo detectar la plantilla activa en el HTML (data-template=${String(attribute)}).`,
+    );
+  }
+  return TEMPLATES[slug];
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 async function signInOwner(page: Page) {
   const email = process.env.E2E_OWNER_EMAIL;
   const password = process.env.E2E_OWNER_PASSWORD;
@@ -29,7 +72,7 @@ test("páginas públicas, legales y de acceso sin violaciones axe", async ({ pag
     await page.goto(path, { waitUntil: "domcontentloaded" });
     await page.waitForLoadState("networkidle").catch(() => {});
     const results = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .withTags([...AXE_TAGS])
       .analyze();
     expect(
       results.violations.map((violation) => ({
@@ -46,7 +89,7 @@ test("login y panel administrativo sin violaciones graves de axe", async ({ page
   test.setTimeout(180_000);
   await page.goto("/login", { waitUntil: "networkidle" });
   const loginResults = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .withTags([...AXE_TAGS])
     .analyze();
   expect(loginResults.violations).toEqual([]);
 
@@ -61,7 +104,7 @@ test("login y panel administrativo sin violaciones graves de axe", async ({ page
     await page.goto(path, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(500);
     const results = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .withTags([...AXE_TAGS])
       .analyze();
     const serious = results.violations.filter(
       (violation) => violation.impact === "serious" || violation.impact === "critical",
@@ -78,9 +121,12 @@ test("login y panel administrativo sin violaciones graves de axe", async ({ page
 
 test("enlace de salto al contenido con teclado", async ({ page }) => {
   await page.goto("/", { waitUntil: "networkidle" });
+  const lang = await page.locator("html").getAttribute("lang");
+  const skipText =
+    lang === "en" ? en.public.header.skipToContent : es.public.header.skipToContent;
   await page.keyboard.press("Tab");
   const focusedText = await page.evaluate(() => document.activeElement?.textContent?.trim());
-  expect(focusedText).toBe("Saltar al contenido");
+  expect(focusedText).toBe(skipText);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#contenido$/);
 });
@@ -97,8 +143,18 @@ test("cabeceras de seguridad y archivos SEO/PWA", async ({ request }) => {
   expect(headers["strict-transport-security"]).toContain("max-age=");
 
   const html = await home.text();
-  expect(html).toContain('application/ld+json');
-  expect(html).toContain('"@type":"HairSalon"');
+  const template = detectTemplateFromHtml(html);
+  expect(html).toContain("application/ld+json");
+  expect(html).toContain(`data-template="${template.slug}"`);
+  expect(html).toMatch(
+    new RegExp(`"@type"\\s*:\\s*"${escapeRegExp(template.seoType)}"`),
+  );
+  for (const manifest of Object.values(TEMPLATES)) {
+    if (manifest.seoType === template.seoType) continue;
+    expect(html).not.toMatch(
+      new RegExp(`"@type"\\s*:\\s*"${escapeRegExp(manifest.seoType)}"`),
+    );
+  }
   expect(html).toContain('property="og:title"');
   expect(html).toContain('name="twitter:card"');
 
@@ -120,13 +176,20 @@ test("cabeceras de seguridad y archivos SEO/PWA", async ({ request }) => {
   expect(manifestJson.start_url).toBe("/");
   expect(manifestJson.icons.length).toBeGreaterThanOrEqual(2);
 
-  for (const asset of [
+  const requiredAssets = [
     "/icon.svg",
     "/icon-192.png",
     "/icon-512.png",
     "/favicon.ico",
-    "/images/barber/og.jpg",
-  ]) {
+    template.assets.og.src,
+  ];
+  if (template.slug === "centro-estetica") {
+    expect(
+      requiredAssets.some((asset) => asset.includes("/images/barber/")),
+      "Centro de estética no debe exigir assets de /images/barber/",
+    ).toBe(false);
+  }
+  for (const asset of requiredAssets) {
     const response = await request.get(asset);
     expect(response.status(), asset).toBe(200);
   }

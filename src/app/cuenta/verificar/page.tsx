@@ -37,14 +37,14 @@ export default async function CustomerVerifyPage({
   return (
     <main id="contenido" className="mx-auto flex w-full max-w-md flex-1 flex-col gap-6 px-4 py-12 sm:px-6">
       <div>
-        <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#f59e0b]">
+        <p className="text-xs font-bold uppercase tracking-[0.28em] text-[color:var(--tpl-primary)]">
           {t("areaEyebrow")}
         </p>
-        <h1 className="barber-display mt-1 text-5xl leading-none text-[#f8f3ea]">
+        <h1 className="tpl-display mt-1 text-5xl leading-none text-[color:var(--tpl-text)]">
           {t("verifyTitle")}
         </h1>
       </div>
-      <section className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-[#171717] p-5 sm:p-6">
+      <section className="flex flex-col gap-4 rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5 sm:p-6">
         {error ? (
           <>
             <AccountNotice tone="error">
@@ -56,7 +56,7 @@ export default async function CustomerVerifyPage({
             </AccountNotice>
             <Link
               href="/cuenta/login"
-              className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] hover:bg-[#fbbf24]"
+              className="inline-flex min-h-12 items-center justify-center rounded-full bg-[color:var(--tpl-primary)] px-5 text-sm font-extrabold uppercase tracking-wider text-[color:var(--tpl-on-primary)] hover:bg-[color:var(--tpl-accent)] hover:text-[color:var(--tpl-on-accent)]"
             >
               {t("verifyGoLogin")}
             </Link>
@@ -68,7 +68,7 @@ export default async function CustomerVerifyPage({
             </AccountNotice>
             <Link
               href="/cuenta"
-              className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] hover:bg-[#fbbf24]"
+              className="inline-flex min-h-12 items-center justify-center rounded-full bg-[color:var(--tpl-primary)] px-5 text-sm font-extrabold uppercase tracking-wider text-[color:var(--tpl-on-primary)] hover:bg-[color:var(--tpl-accent)] hover:text-[color:var(--tpl-on-accent)]"
             >
               {t("verifyEnterAccount")}
             </Link>
@@ -80,7 +80,7 @@ export default async function CustomerVerifyPage({
             </AccountNotice>
             <Link
               href="/cuenta/login"
-              className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#f59e0b] px-5 text-sm font-extrabold uppercase tracking-wider text-[#0b0b0c] hover:bg-[#fbbf24]"
+              className="inline-flex min-h-12 items-center justify-center rounded-full bg-[color:var(--tpl-primary)] px-5 text-sm font-extrabold uppercase tracking-wider text-[color:var(--tpl-on-primary)] hover:bg-[color:var(--tpl-accent)] hover:text-[color:var(--tpl-on-accent)]"
             >
               {t("verifyGoLogin")}
             </Link>

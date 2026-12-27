@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 667" width="1000" height="667" role="img" aria-label="Ilustración de detalle de tratamiento">
+  <title>Ilustración de detalle de tratamiento</title>
+  <rect width="1000" height="667" fill="#fbf6f0"/>
+  <rect x="200" y="180" width="180" height="360" rx="36" fill="#0f766e"/>
+  <rect x="232" y="120" width="116" height="80" rx="20" fill="#1d2b2a"/>
+  <rect x="430" y="260" width="140" height="280" rx="30" fill="#ffffff" stroke="#1d2b2a" stroke-width="5"/>
+  <rect x="466" y="200" width="68" height="70" rx="16" fill="#be185d"/>
+  <path d="M620 540c40-120 120-200 240-220-6 140-90 226-240 260Z" fill="#0f766e" opacity="0.7"/>
+  <circle cx="740" cy="240" r="64" fill="#e8c39e" opacity="0.8"/>
+  <path d="M160 560h700" stroke="#1d2b2a" stroke-width="5" stroke-linecap="round" opacity="0.3"/>
+</svg>
