@@ -2,7 +2,7 @@
 
 **Idioma / Language:** [Español](#español) · [English](#english)
 
-> **Estado:** documentación H6 `BC-DOC-01` para la versión `0.1.0` en árbol de trabajo (pre-release). Los procedimientos de instalación/upgrade se han cubierto con pruebas unitarias/integración sobre PostgreSQL local aislado, pero **no se ha ejecutado todavía una instalación limpia real en staging Netlify ni Docker/VPS** (`BC-OPS-01`/`BC-TEST-01` pendientes). No hay tag ni release publicada. No guardes secretos en el repositorio ni en logs.
+> **Estado:** documentación H6/H5 `BC-DOC-01` para la versión `0.1.0` en árbol de trabajo (pre-release). Los procedimientos de instalación/upgrade se han cubierto con pruebas unitarias/integración sobre PostgreSQL local aislado (unit 245/245, integración 134/134 en una pasada, E2E Norte 48/1 skipped y Centro 17/1 skipped, builds Norte/Centro exit 0) y un restore drill local de referencia; **Docker real validado localmente con Docker+PostgreSQL 16 (no staging)** con `Dockerfile` corregido (`openssl`/`ca-certificates` para `schema-engine-debian-openssl-3.0.x`), bootstrap de 28 migraciones + owner, healthchecks, backup/`.sha256` y restore real `--single-transaction` verificado; **no se ha ejecutado todavía una instalación limpia real en staging Netlify/Neon/VPS productivo** (`BC-OPS-01`/`BC-TEST-01` pendientes). H5 (calendario/dashboard/informes) está implementado y verificado (`BC-A11Y-01` con límite explícito de prueba manual con lector de pantalla/WebKit host). Dashild `0.1.0-alpha.28` integrado. H7 siguiente/no iniciado. No hay tag ni release publicada. No guardes secretos en el repositorio ni en logs.
 
 ## Español
 
@@ -38,7 +38,7 @@ Configura **Resend** o **SMTP** (no ambos es necesario):
 - **Resend:** `RESEND_API_KEY` + `EMAIL_FROM` con dominio verificado en Resend.
 - **SMTP:** `SMTP_URL` o `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS`/`SMTP_SECURE` + remitente `SMTP_FROM` o `EMAIL_FROM`.
 - `EMAIL_OUTBOX` **solo desarrollo/tests**. `DEMO_MODE=true` suprime correos reales.
-- El proveedor SMTP está implementado con `nodemailer`, pero **no se ha probado contra un proveedor SMTP real** en esta entrega; valida el envío real en staging antes de producción (`BC-NOTIF-01`). La entrega es at-least-once: un fallo entre proveedor y `sent` puede duplicar un correo.
+- El proveedor SMTP está implementado con `nodemailer` y el adaptador se validó localmente contra un servidor TCP efímero (`tests/unit/smtp-provider.test.ts`, 2 pruebas: sin auth y `SMTP_URL` con AUTH PLAIN/LOGIN), pero **no se ha probado contra un proveedor SMTP externo real**; valida el envío real en staging antes de producción (`BC-NOTIF-01`). La entrega es at-least-once: un fallo entre proveedor y `sent` puede duplicar un correo.
 
 #### Scheduler y retención
 
@@ -88,7 +88,7 @@ El scheduler es único por instalación: con `netlify` lo ejecuta la Scheduled F
 
 #### Demo pública (solo base de demo dedicada)
 
-- `DEMO_MODE=true`, `DEMO_ADMIN_EMAIL`, `DEMO_ADMIN_PASSWORD` (12–128), `DEMO_ALLOWED_DB_HOSTS` (hosts de la base demo separados por coma; falla cerrada si falta o no coincide), `DEMO_TEMPLATE_SLUG` (`norte-barberia` por defecto o `centro-estetica`). Ver sección 7.
+- `DEMO_MODE=true`, `DEMO_ADMIN_EMAIL`, `DEMO_ADMIN_PASSWORD` (12–128), `DEMO_ALLOWED_DB_HOSTS` (hosts de la base demo separados por coma; fail-closed) **y** `DEMO_ALLOWED_DB_NAMES` (nombres exactos de base separados por coma; fail-closed; el hostname solo no basta), `DEMO_TEMPLATE_SLUG` (`norte-barberia` por defecto o `centro-estetica`). Ver sección 7.
 
 ### 3. Instalación limpia en Netlify
 
@@ -114,8 +114,8 @@ El scheduler es único por instalación: con `netlify` lo ejecuta la Scheduled F
    ```sh
    docker compose --env-file /etc/booking-core/booking-core.env up -d --build
    ```
-   Servicios: `db` (PostgreSQL 16 con `pg_isready`) y `app` (build multi-stage Node 22 + pnpm, `next start`, healthcheck `fetch /`). Volúmenes: `postgres-data` y `backups` (`/backups`). La app escucha en `127.0.0.1:${APP_PORT:-3000}`.
-3. Instala las unidades de `deploy/systemd/` en `/etc/systemd/system/` y ejecuta `systemctl daemon-reload && systemctl enable --now booking-core.service`. Si `SCHEDULER_MODE=external`, habilita también `booking-core-scheduler.timer` (tick cada 5 minutos que hace `POST /api/scheduler/notifications` con `Bearer ${SCHEDULER_SECRET}`). Si usas `SCHEDULER_MODE=netlify` en un VPS no tendrás Scheduled Function: usa `external` o `none`.
+   Servicios: `db` (PostgreSQL 16 fijado por digest `@sha256:...`, healthcheck `pg_isready`) y `app` (build multi-stage Node 22 + pnpm, `next start`, healthcheck `fetch /`). Volúmenes: `postgres-data` y `backups` (`/backups`). La app escucha en `127.0.0.1:${APP_PORT:-3000}`. Compose endurecido: `no-new-privileges` en ambos servicios, `cap_drop: ALL` en app, `read_only: true` con tmpfs para `/tmp` y `/app/.next/cache`, sin volumen de media y `SCHEDULER_SECRET` obligatorio con `SCHEDULER_MODE=external` (valor por defecto).
+3. Instala las unidades de `deploy/systemd/` en `/etc/systemd/system/` y ejecuta `systemctl daemon-reload && systemctl enable --now booking-core.service`. Si `SCHEDULER_MODE=external`, crea `/etc/booking-core/scheduler-secret` con el mismo valor que `SCHEDULER_SECRET` con propietario `root:root` y permisos `0600`, instala `deploy/systemd/booking-core-scheduler.sh` en `/opt/booking-core/deploy/systemd/` con permisos `0755` y habilita `booking-core-scheduler.timer` (tick cada 5 minutos; la unidad usa `LoadCredential=scheduler-secret:/etc/booking-core/scheduler-secret` y el script ejecuta `env -i curl --config -` sin exponer el secreto en `argv`). Si usas `SCHEDULER_MODE=netlify` en un VPS no tendrás Scheduled Function: usa `external` o `none`.
 4. **Bootstrap y owner (una vez)** dentro del contenedor (incluye Prisma/tsx):
    ```sh
    docker compose --env-file /etc/booking-core/booking-core.env run --rm app \
@@ -126,6 +126,8 @@ El scheduler es único por instalación: con `netlify` lo ejecuta la Scheduled F
    ```
 5. Verifica `/`, `/reservar` y `/api/health` con token; `pnpm ops:health`/`ops:health --strict` dentro del contenedor. Revisa logs (`docker compose logs -f app`) y el estado del outbox/DLQ.
 
+> **Validación local Docker (2026-12-27, no staging):** `Dockerfile` incluye `openssl` y `ca-certificates` en la etapa base para que Prisma instale `schema-engine-debian-openssl-3.0.x`; `pnpm-workspace.yaml` incluye `0.1.0-alpha.28` en `minimumReleaseAgeExclude` y deniega builds opcionales `@parcel/watcher`/`@swc/core` para que `pnpm install --frozen-lockfile` funcione sin aprobación interactiva; imagen `booking-core-h5-app` con `postgres:16-bookworm@sha256:13549a9...`; `db` y `app` healthy; `ops:bootstrap` aplicó 28 migraciones y creó owner; `GET /` 200, `/api/health` 404 sin token y 200 con Bearer; `ops:version`/`ops:doctor` 0 errores (3 avisos esperados de entorno de prueba); `ops:backup` generó dump custom de 285.125 bytes + `.sha256` (0600); `ops:restore --dry-run` confirmó plan y el restore real con `--single-transaction`, migraciones, privacy-restore y `verifyMigrationData` `ok:true`/`issues:[]` (owner 1 y 28 migraciones; BusinessSettings 0 en la BD origen de prueba); contenedores y volúmenes eliminados (`docker compose down -v`).
+
 ### 5. Verificación inicial y operación
 
 - **Bootstrap** (`ops:bootstrap`): idempotente; valida Node >= 22, `DATABASE_URL`/`DIRECT_URL`, `BETTER_AUTH_SECRET` >= 32, `TEMPLATE_SLUG`, correo, scheduler y almacén; comprueba/crea `btree_gist`; ejecuta `prisma migrate deploy`; ejecuta verificación de integridad equivalente a `db:verify`; crea owner si hay credenciales (advisory lock, usuario + ficha de personal + credenciales); valida `BusinessSettings.templateSlug` y la tabla `MediaAsset`. Salida JSON sin secretos.
@@ -133,13 +135,15 @@ El scheduler es único por instalación: con `netlify` lo ejecuta la Scheduled F
 - **Owner** (`owner:create` o bootstrap): única vía para el primer propietario. `OWNER_PASSWORD` debe tener 12–128 caracteres. El owner puede invitar después al personal desde el panel.
 - **Salud:** `GET /api/health` (Bearer `OPS_HEALTH_TOKEN`, >= 24 caracteres y sin placeholder) devuelve versión app/Dashild, estado/latencia de BD, última migración y contador, outbox (`pending/failed/deadLetter`), modo de scheduler y última actividad registrada (`RetentionRun` y último intento del outbox). `200` con `status: ok|degraded` (`degraded` si hay fallidos/DLQ); `503` si BD/esquema fallan; `404` sin token válido o sin `OPS_HEALTH_TOKEN` (fail-closed). Cabeceras `no-store`. `pnpm ops:health --strict` falla ante `degraded`; un token corto se reporta como `degraded`, un placeholder como error.
 - **Email:** valida envío real de verificación/recuperación y una reserva de prueba en staging antes de abrir tráfico. Revisa SPF/DKIM/DMARC del dominio. Recuerda que Resend/SMTP no se restauran con `pg_restore` y los correos ya enviados no se retractan.
-- **Backup inicial:** configura `BACKUP_DIR` (y `BACKUP_ENCRYPTION_KEY` si las copias salen del servidor) y ejecuta `pnpm ops:backup`; copia el dump + `.sha256` fuera del servidor. En Neon añade rama/PITR. `ops:upgrade` exige backup verificado antes de migrar, pero no sustituye el drill de restore. El restore verifica `<backup>.sha256` si existe (mismatch/malformado aborta; ausente avisa `backup_checksum_missing`); `--dry-run` no crea la BD ni descifra a disco y el guard de base activa compara `DATABASE_URL` **y** `DIRECT_URL`. Procedimiento y límites en [upgrade.md](upgrade.md) y [ops-cli.md](ops-cli.md).
+- **Backup inicial:** configura `BACKUP_DIR` (y `BACKUP_ENCRYPTION_KEY` si las copias salen del servidor) y ejecuta `pnpm ops:backup`; copia el dump + `.sha256` fuera del servidor. En Neon añade rama/PITR. `ops:upgrade` exige backup verificado antes de migrar, pero no sustituye el drill de restore. El restore usa `pg_restore --single-transaction` (B3 resuelto; alinear cliente/servidor PG16/PG18), verifica `<backup>.sha256` si existe (mismatch/malformado aborta; ausente avisa `backup_checksum_missing`), en `--dry-run` no crea la BD ni descifra a disco y el guard de base activa compara `DATABASE_URL` **y** `DIRECT_URL`. Referencia local de restore drill (no staging): backup interno 1,986 s / pared 2,852 s, restore pared 11,272 s, `db:verify` 845 ms, bases temporales eliminadas. Procedimiento y límites en [upgrade.md](upgrade.md) y [ops-cli.md](ops-cli.md).
 - **Inventario:** copia `docs/installations-inventory.example.json` a un inventario de operación (sin secretos, solo referencias `connectionRef`/`schedulerSecretRef`) y valídalo con `pnpm ops:inventory <archivo>`. El validador rechaza claves con aspecto de secreto (`pass`, `credential`, `auth`/tokens, `encryptionKey`, `signingKey`, etc.) y permite metadatos legítimos como `authMethod` o `authUrl`.
 - **Portabilidad:** `pnpm business:export --out <dir>` escribe directorios `0700` y ficheros `0600` (PII; no cifra por sí solo) y `pnpm business:import` rechaza paquetes que superen los límites (5 MiB manifiesto, 200 MiB NDJSON/entidad, 2 MiB/línea, 500.000 registros/entidad, 1 GiB media total, 2 MiB/fichero, 10.000 elementos) antes de escribir. Ver [upgrade.md](upgrade.md#portabilidad-exportación-e-importación).
+- **H5 administración (implementada y verificada):** el bootstrap/`db:deploy` aplica las migraciones expand `20261227110000_h5_dashboard_preferences` (`User.dashboardPreferences` JSONB nullable) y `20261227110100_h5_report_permissions` (permisos `report.view`/`report.export`/`report.financial` para roles built-in: owner los tres, recepción view/export, staff view; el catálogo canónico se combina en código). Quedan disponibles `/dashboard/calendar` (vistas día/semana/mes/agenda/recurso + timeline), dashboard con widgets/filtros/preferencias y campana en header, `/dashboard/reports` y `/api/reports/export` (CSV/PDF). Verificación H5: E2E `h5.spec.ts` 5/5, E2E Norte 48/1 skipped y Centro 17/1 skipped; `BC-A11Y-01` con límite explícito (lector de pantalla/WebKit host pendientes).
+- **Assets de plantilla:** Norte Barbería y Centro de estética usan ilustraciones propias declaradas por BookingCore (Norte sin stock Unsplash en el repo); autoría/cesión formal por Daljomar y validación legal siguen pendientes. Ver [asset-provenance.md](asset-provenance.md) y [legal-open-items.md](legal-open-items.md).
 
 ### 6. Selección de plantilla
 
-- Plantillas registradas: **`norte-barberia`** (por defecto; barbería, assets actuales con stock Unsplash pendiente de sustitución) y **`centro-estetica`** (estética; assets propios, recursos compartidos y sesiones grupales declarados).
+- Plantillas registradas: **`norte-barberia`** (por defecto; barbería, ilustraciones SVG/WebP/JPG propias declaradas BookingCore, sin stock Unsplash en el repo; confirmación formal de autoría/cesión pendiente) y **`centro-estetica`** (estética; assets propios declarados, recursos compartidos y sesiones grupales; autoría/cesión formal pendiente).
 - Resolución en servidor: `TEMPLATE_SLUG` si es válido → `BusinessSettings.templateSlug` si existe en BD → `norte-barberia`.
 - La migración `20261227100000_h6_template_slug` añade `BusinessSettings.templateSlug` con default `'norte-barberia'` y CHECK de slug. Los seeds de demo actualizan ese campo a la plantilla elegida.
 - **Instalación nueva:** define `TEMPLATE_SLUG=centro-estetica` (o `norte-barberia`) en el entorno y ejecuta el bootstrap/seed correspondiente. Si omites `TEMPLATE_SLUG`, la BD manda tras la primera configuración.
@@ -151,18 +155,18 @@ El scheduler es único por instalación: con `netlify` lo ejecuta la Scheduled F
 La demo pública es para **bases dedicadas de demostración**, nunca para producción con datos reales.
 
 1. Crea una base/rama PostgreSQL dedicada a la demo (en Neon, rama o proyecto separado). Haz backup antes de convertir una base existente: `demo:reset` vacía todas las tablas de negocio y autenticación.
-2. Configura en el entorno: `DEMO_MODE=true`, `DEMO_ADMIN_EMAIL`, `DEMO_ADMIN_PASSWORD` (12–128), `DEMO_ALLOWED_DB_HOSTS` con los hosts pooled/directos de esa base (separados por coma), `DATABASE_URL`/`DIRECT_URL` a esa base y, opcionalmente, `DEMO_TEMPLATE_SLUG=norte-barberia|centro-estetica` (por defecto `norte-barberia`; un slug desconocido falla cerrado).
-3. Ejecuta la carga inicial con todas las protecciones (los tres scripts fallan cerrados si falta `DEMO_MODE=true` o el host aislado):
+2. Configura en el entorno: `DEMO_MODE=true`, `DEMO_ADMIN_EMAIL`, `DEMO_ADMIN_PASSWORD` (12–128), `DEMO_ALLOWED_DB_HOSTS` con los hosts pooled/directos de esa base (separados por coma), `DEMO_ALLOWED_DB_NAMES` con el/los nombres exactos de base demo (separados por coma), `DATABASE_URL`/`DIRECT_URL` a esa base y, opcionalmente, `DEMO_TEMPLATE_SLUG=norte-barberia|centro-estetica` (por defecto `norte-barberia`; un slug desconocido falla cerrado).
+3. Ejecuta la carga inicial con todas las protecciones (los tres scripts fallan cerrados si falta `DEMO_MODE=true` o no coinciden host **y** nombre de base):
    ```sh
-   DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host-demo>" DEMO_SEED=true \
-     DEMO_TEMPLATE_SLUG=centro-estetica pnpm demo:seed
-   DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host-demo>" \
+   DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host-demo>" DEMO_ALLOWED_DB_NAMES="<base-demo>" \
+     DEMO_SEED=true DEMO_TEMPLATE_SLUG=centro-estetica pnpm demo:seed
+   DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host-demo>" DEMO_ALLOWED_DB_NAMES="<base-demo>" \
      DEMO_TEMPLATE_SLUG=centro-estetica pnpm demo:reset
    # Limpieza opcional (solo borra plantillas con marcadores demo acreditados en BusinessSettings)
-   DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host-demo>" DEMO_CLEANUP=true \
-     pnpm demo:cleanup -- --template centro-estetica
+   DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host-demo>" DEMO_ALLOWED_DB_NAMES="<base-demo>" \
+     DEMO_CLEANUP=true pnpm demo:cleanup -- --template centro-estetica
    ```
-   `demo:seed` requiere `DEMO_SEED=true`, `DEMO_MODE=true` y `DEMO_ALLOWED_DB_HOSTS`; `demo:cleanup` requiere `DEMO_CLEANUP=true`, `DEMO_MODE=true` y `DEMO_ALLOWED_DB_HOSTS`; `demo:reset` requiere `DEMO_MODE=true`, credenciales demo válidas y `DEMO_ALLOWED_DB_HOSTS` (y revalida dentro del dominio). Si `DEMO_MODE=true` sin credenciales demo válidas, `demoStaffChangeError` bloquea fail-closed cualquier cambio de personal en el panel.
+   `demo:seed` requiere `DEMO_SEED=true`, `DEMO_MODE=true`, `DEMO_ALLOWED_DB_HOSTS` y `DEMO_ALLOWED_DB_NAMES`; `demo:cleanup` requiere `DEMO_CLEANUP=true`, `DEMO_MODE=true` y ambas allowlists; `demo:reset` requiere `DEMO_MODE=true`, credenciales demo válidas y ambas allowlists (y revalida dentro del dominio). Si `DEMO_MODE=true` sin credenciales demo válidas, `demoStaffChangeError` bloquea fail-closed cualquier cambio de personal en el panel.
 4. En Netlify, la Scheduled Function `demo-reset` (`0 */6 * * *`) ejecuta el reset cada 6 horas solo si `DEMO_MODE=true` y la validación de host pasa. Recrea la cuenta demo como propietaria con ficha de personal inactiva y siembra la plantilla indicada con fechas relativas. No hay endpoint público de reset.
 5. Comportamiento: `/login` muestra credenciales demo públicas; aviso persistente de demo con próximo reinicio; correos reales suprimidos; no se pueden cambiar correo/rol/estado/contraseña de la cuenta demo ni crear/ascender administradores; límites de escritura/subida por IP; `noindex` (`robots`, `sitemap`, cabeceras/meta); tema/logo se reinician con la demo. `demo:cleanup` selecciona plantilla con `--template` (prioridad), `DEMO_TEMPLATE_SLUG` o ambas si no se indica; **solo limpia si `BusinessSettings` acredita el slug y al menos 2 marcadores ficticios**, y omite las plantillas sin marcadores.
 6. Para desactivar la demo, retira `DEMO_MODE`/credenciales/`DEMO_ALLOWED_DB_HOSTS` del entorno y no despliegues esa configuración sobre bases de clientes. Ver [deployment.md](deployment.md#demo-pública-cuenta-compartida-y-reinicio-automático).
@@ -170,7 +174,7 @@ La demo pública es para **bases dedicadas de demostración**, nunca para produc
 ### 8. Lista de comprobación tras instalar
 
 - [ ] `pnpm ops:doctor` (o `--ops-env-file`) devuelve `0`.
-- [ ] `pnpm ops:version` muestra versión `0.1.0`, Dashild `0.1.0-alpha.27` y migraciones aplicadas.
+- [ ] `pnpm ops:version` muestra versión `0.1.0`, Dashild `0.1.0-alpha.28` y migraciones aplicadas.
 - [ ] `GET /` y `GET /reservar` responden correctamente; `/api/health` responde `200` con Bearer y `404` sin token.
 - [ ] `pnpm ops:health --strict` en verde.
 - [ ] Login owner y flujo de reserva de prueba (invitado y, si aplica, registrado) funcionan; el correo de prueba llega (Resend o SMTP real validado en staging).
@@ -178,16 +182,16 @@ La demo pública es para **bases dedicadas de demostración**, nunca para produc
 - [ ] Backup lógico ejecutado, con checksum y copia offsite; restore probado en base aislada cuando sea posible (`--dry-run` primero; verifica `.sha256` si existe).
 - [ ] Sin placeholders conocidos (`cambia_*`, `REPLACE_ME`, `changeme`) en secretos y `OPS_HEALTH_TOKEN` >= 24 caracteres; `ops:doctor` sin errores.
 - [ ] `TEMPLATE_SLUG`/`BusinessSettings.templateSlug` coincide con la plantilla deseada.
-- [ ] `DEMO_MODE` desactivado en producción real; si es demo, hosts aislados (`DEMO_ALLOWED_DB_HOSTS`), credenciales públicas válidas y `demo:seed`/`demo:cleanup` con `DEMO_MODE=true` + aislamiento.
+- [ ] `DEMO_MODE` desactivado en producción real; si es demo, hosts y nombres de base aislados (`DEMO_ALLOWED_DB_HOSTS` + `DEMO_ALLOWED_DB_NAMES`), credenciales públicas válidas y `demo:seed`/`demo:cleanup` con `DEMO_MODE=true` + aislamiento.
 - [ ] Revisión legal/DJ pendiente: `LICENSE-DRAFT.md` no es definitivo; textos legales ES/EN, retención, DPA y comercialización requieren validación antes de publicar (`BC-LIC-01`/`BC-REL-01`).
 
 ### Límites conocidos
 
-- No hay staging real Netlify ni Docker/VPS ejecutado en esta tarea; RPO/RTO no están medidos (`BC-OPS-01`/`BC-TEST-01`).
-- SMTP real sin probar contra proveedor externo; passkeys pendientes de autenticador físico; `publicBookingMode` conserva compatibilidad legacy.
+- **Docker real validado localmente con Docker+PostgreSQL 16 (no staging)** (detalle en la sección 4); staging real Netlify/Neon/VPS productivo pendiente; RPO/RTO de staging no están medidos (`BC-OPS-01`/`BC-TEST-01`); la medición local de restore drill es solo referencia y no equivale a staging.
+- SMTP local validado contra servidor TCP efímero (`tests/unit/smtp-provider.test.ts`); proveedor SMTP externo real pendiente. Passkeys pendientes de autenticador físico; `publicBookingMode` conserva compatibilidad legacy.
 - `--skip-build`, `--skip-migrate`, `--skip-verify` y `--skip-privacy-reapply` son escotillas de diagnóstico/operación y deben justificarse.
 - Sin DRM ni activación: la expiración de licencia/mantenimiento no bloquea instalación, datos ni exportación (ver [commercial-policy.md](commercial-policy.md)).
-- H5 (calendario interactivo, dashboard/informes, accesibilidad) y H7 (RC/publicación) siguen abiertos; esta guía no declara la release 1.0 publicada.
+- H5 implementado y verificado (`BC-CAL-01`/`BC-DASH-01`/`BC-REP-01`; E2E `h5.spec.ts` 5/5; E2E Norte 48/1 skipped y Centro 17/1 skipped; builds Norte/Centro exit 0; `BC-A11Y-01` con límite explícito de lector de pantalla/WebKit host); Dashild `0.1.0-alpha.28` integrado (`panel-a11y.tsx` retirado, `panel-a11y.css` solo `:focus-visible`/CalendarKit). H7 (RC/publicación) siguiente/no iniciado y reunión con Alex pendiente; esta guía no declara la release 1.0 publicada. `BC-LIC-01` pendiente legal/DJ y confirmación formal autoría/cesión de assets propios (Norte ya sin Unsplash).
 
 ---
 
@@ -225,7 +229,7 @@ Configure **Resend** or **SMTP**:
 - **Resend:** `RESEND_API_KEY` + `EMAIL_FROM` with a domain verified in Resend.
 - **SMTP:** `SMTP_URL` or `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS`/`SMTP_SECURE` + `SMTP_FROM` or `EMAIL_FROM`.
 - `EMAIL_OUTBOX` is **development/test only**. `DEMO_MODE=true` suppresses real email.
-- The SMTP provider is implemented with `nodemailer` but **has not been tested against a real SMTP provider** in this delivery; validate real delivery in staging before production (`BC-NOTIF-01`). Delivery is at-least-once: a crash between provider send and `sent` may duplicate an email.
+- The SMTP provider is implemented with `nodemailer` and the adapter was validated locally against an ephemeral TCP server (`tests/unit/smtp-provider.test.ts`, 2 tests: no auth and `SMTP_URL` with AUTH PLAIN/LOGIN), but **has not been tested against a real external SMTP provider**; validate real delivery in staging before production (`BC-NOTIF-01`). Delivery is at-least-once: a crash between provider send and `sent` may duplicate an email.
 
 #### Scheduler and retention
 
@@ -275,7 +279,7 @@ The scheduler is single per installation: with `netlify` the `booking-notificati
 
 #### Public demo (dedicated demo database only)
 
-- `DEMO_MODE=true`, `DEMO_ADMIN_EMAIL`, `DEMO_ADMIN_PASSWORD` (12–128), `DEMO_ALLOWED_DB_HOSTS` (comma-separated demo DB hosts; fails closed when missing or mismatched), `DEMO_TEMPLATE_SLUG` (`norte-barberia` default or `centro-estetica`). See section 7.
+- `DEMO_MODE=true`, `DEMO_ADMIN_EMAIL`, `DEMO_ADMIN_PASSWORD` (12–128), `DEMO_ALLOWED_DB_HOSTS` (comma-separated demo DB hosts; fail-closed) **and** `DEMO_ALLOWED_DB_NAMES` (comma-separated exact database names; fail-closed; hostname alone is not enough), `DEMO_TEMPLATE_SLUG` (`norte-barberia` default or `centro-estetica`). See section 7.
 
 ### 3. Clean install on Netlify
 
@@ -301,8 +305,8 @@ The scheduler is single per installation: with `netlify` the `booking-notificati
    ```sh
    docker compose --env-file /etc/booking-core/booking-core.env up -d --build
    ```
-   Services: `db` (PostgreSQL 16 with `pg_isready`) and `app` (multi-stage Node 22 + pnpm build, `next start`, `fetch /` healthcheck). Volumes: `postgres-data` and `backups` (`/backups`). The app listens on `127.0.0.1:${APP_PORT:-3000}`.
-3. Install the units in `deploy/systemd/` into `/etc/systemd/system/` and run `systemctl daemon-reload && systemctl enable --now booking-core.service`. If `SCHEDULER_MODE=external`, also enable `booking-core-scheduler.timer` (5-minute tick calling `POST /api/scheduler/notifications` with `Bearer ${SCHEDULER_SECRET}`). A VPS has no Netlify Scheduled Function: use `external` or `none`.
+   Services: `db` (PostgreSQL 16 pinned by digest `@sha256:...`, `pg_isready` healthcheck) and `app` (multi-stage Node 22 + pnpm build, `next start`, `fetch /` healthcheck). Volumes: `postgres-data` and `backups` (`/backups`). The app listens on `127.0.0.1:${APP_PORT:-3000}`. Hardened Compose: `no-new-privileges` on both services, `cap_drop: ALL` on app, `read_only: true` with tmpfs for `/tmp` and `/app/.next/cache`, no media volume and `SCHEDULER_SECRET` required when `SCHEDULER_MODE=external` (default).
+3. Install the units in `deploy/systemd/` into `/etc/systemd/system/` and run `systemctl daemon-reload && systemctl enable --now booking-core.service`. If `SCHEDULER_MODE=external`, create `/etc/booking-core/scheduler-secret` with the same value as `SCHEDULER_SECRET` owned by `root:root` mode `0600`, install `deploy/systemd/booking-core-scheduler.sh` at `/opt/booking-core/deploy/systemd/` mode `0755`, and enable `booking-core-scheduler.timer` (5-minute tick; the unit uses `LoadCredential=scheduler-secret:/etc/booking-core/scheduler-secret` and the script runs `env -i curl --config -` without exposing the secret in `argv`). A VPS has no Netlify Scheduled Function: use `external` or `none`.
 4. **Bootstrap and owner (once)** inside the container (Prisma/tsx included):
    ```sh
    docker compose --env-file /etc/booking-core/booking-core.env run --rm app \
@@ -313,6 +317,8 @@ The scheduler is single per installation: with `netlify` the `booking-notificati
    ```
 5. Verify `/`, `/reservar` and `/api/health` with token; `pnpm ops:health`/`ops:health --strict` inside the container. Review logs (`docker compose logs -f app`) and outbox/DLQ state.
 
+> **Local Docker validation (2026-12-27, not staging):** `Dockerfile` installs `openssl` and `ca-certificates` in the base stage so Prisma installs `schema-engine-debian-openssl-3.0.x`; `pnpm-workspace.yaml` includes `0.1.0-alpha.28` in `minimumReleaseAgeExclude` and denies optional `@parcel/watcher`/`@swc/core` builds so `pnpm install --frozen-lockfile` works without interactive approval; `booking-core-h5-app` image with `postgres:16-bookworm@sha256:13549a9...`; `db` and `app` healthy; `ops:bootstrap` applied 28 migrations and created owner; `GET /` 200, `/api/health` 404 without token and 200 with Bearer; `ops:version`/`ops:doctor` 0 errors (3 expected test-environment warnings); `ops:backup` wrote custom dump 285,125 bytes + `.sha256` (0600); `ops:restore --dry-run` confirmed plan and the real restore with `--single-transaction`, migrations, privacy-restore and `verifyMigrationData` `ok:true`/`issues:[]` (owner 1 and 28 migrations; BusinessSettings 0 in the test source DB); containers and volumes removed (`docker compose down -v`).
+
 ### 5. Initial verification and operation
 
 - **Bootstrap** (`ops:bootstrap`): idempotent; validates Node >= 22, `DATABASE_URL`/`DIRECT_URL`, `BETTER_AUTH_SECRET` >= 32, `TEMPLATE_SLUG`, email, scheduler and storage; checks/creates `btree_gist`; runs `prisma migrate deploy`; runs integrity verification equivalent to `db:verify`; creates owner when credentials are present (advisory lock, user + staff profile + credentials); validates `BusinessSettings.templateSlug` and `MediaAsset` table. JSON output with no secrets.
@@ -320,13 +326,15 @@ The scheduler is single per installation: with `netlify` the `booking-notificati
 - **Owner** (`owner:create` or bootstrap): only way to create the first owner. `OWNER_PASSWORD` must be 12–128 characters. The owner can then invite staff from the panel.
 - **Health:** `GET /api/health` (Bearer `OPS_HEALTH_TOKEN`, >= 24 characters and no placeholder) returns app/Dashild version, DB status/latency, latest migration and count, outbox (`pending/failed/deadLetter`), scheduler mode and latest recorded activity (`RetentionRun` and last outbox attempt). `200` with `status: ok|degraded` (`degraded` on failed/DLQ); `503` if DB/schema fail; `404` without a valid token or without `OPS_HEALTH_TOKEN` (fail-closed). `no-store` headers. `pnpm ops:health --strict` fails on `degraded`; a short token is reported as `degraded`, a placeholder as an error.
 - **Email:** validate real delivery of verification/password reset and a test booking in staging before opening traffic. Check SPF/DKIM/DMARC. Resend/SMTP are not restored by `pg_restore` and already-sent email cannot be recalled.
-- **Initial backup:** set `BACKUP_DIR` (and `BACKUP_ENCRYPTION_KEY` if copies leave the server) and run `pnpm ops:backup`; copy dump + `.sha256` offsite. On Neon also keep a branch/PITR. `ops:upgrade` requires a verified backup before migrating, but it is no substitute for a restore drill. Restore verifies `<backup>.sha256` if present (mismatch/malformed aborts; missing warns `backup_checksum_missing`); `--dry-run` does not create the database or decrypt to disk, and the active-database guard compares `DATABASE_URL` **and** `DIRECT_URL`. Procedure and limits in [upgrade.md](upgrade.md) and [ops-cli.md](ops-cli.md).
+- **Initial backup:** set `BACKUP_DIR` (and `BACKUP_ENCRYPTION_KEY` if copies leave the server) and run `pnpm ops:backup`; copy dump + `.sha256` offsite. On Neon also keep a branch/PITR. `ops:upgrade` requires a verified backup before migrating, but it is no substitute for a restore drill. Restore uses `pg_restore --single-transaction` (B3 resolved; align PG16/PG18 client/server), verifies `<backup>.sha256` if present (mismatch/malformed aborts; missing warns `backup_checksum_missing`), `--dry-run` does not create the database or decrypt to disk, and the active-database guard compares `DATABASE_URL` **and** `DIRECT_URL`. Local restore drill reference (not staging): backup internal 1.986 s / wall 2.852 s, restore wall 11.272 s, `db:verify` 845 ms, temporary databases removed. Procedure and limits in [upgrade.md](upgrade.md) and [ops-cli.md](ops-cli.md).
 - **Inventory:** copy `docs/installations-inventory.example.json` to an operations inventory (no secrets, only `connectionRef`/`schedulerSecretRef` references) and validate with `pnpm ops:inventory <file>`. The validator rejects secret-like keys (`pass`, `credential`, `auth`/tokens, `encryptionKey`, `signingKey`, etc.) and allows legitimate auth metadata such as `authMethod` or `authUrl`.
 - **Portability:** `pnpm business:export --out <dir>` writes `0700` directories and `0600` files (PII; it does not encrypt by itself) and `pnpm business:import` rejects packages exceeding the limits (5 MiB manifest, 200 MiB NDJSON/entity, 2 MiB/line, 500,000 records/entity, 1 GiB total media, 2 MiB/file, 10,000 items) before writing. See [upgrade.md](upgrade.md#portabilidad-exportación-e-importación).
+- **H5 administration (implemented and verified):** bootstrap/`db:deploy` applies expand migrations `20261227110000_h5_dashboard_preferences` (nullable JSONB `User.dashboardPreferences`) and `20261227110100_h5_report_permissions` (`report.view`/`report.export`/`report.financial` for built-in roles: owner all three, reception view/export, staff view; canonical catalog is also merged in code). `/dashboard/calendar` (day/week/month/agenda/resource views + timeline), dashboard widgets/filters/preferences and header bell, `/dashboard/reports` and `/api/reports/export` (CSV/PDF) are available. H5 verification: E2E `h5.spec.ts` 5/5, E2E Norte 48/1 skipped and Centro 17/1 skipped; `BC-A11Y-01` with explicit limit (screen-reader/WebKit host pending).
+- **Template assets:** Norte Barbería and Centro de estética use own illustrations declared by BookingCore (no Unsplash stock in the Norte repo); formal authorship/assignment confirmation by Daljomar and legal validation remain pending. See [asset-provenance.md](asset-provenance.md) and [legal-open-items.md](legal-open-items.md).
 
 ### 6. Template selection
 
-- Registered templates: **`norte-barberia`** (default; barbershop, current Unsplash stock assets pending replacement) and **`centro-estetica`** (beauty salon; own assets, shared resources and group sessions declared).
+- Registered templates: **`norte-barberia`** (default; barbershop, own SVG/WebP/JPG illustrations declared by BookingCore, no Unsplash stock in repo; formal authorship/assignment confirmation pending) and **`centro-estetica`** (beauty salon; declared own assets, shared resources and group sessions; formal authorship/assignment confirmation pending).
 - Server resolution: `TEMPLATE_SLUG` if valid → `BusinessSettings.templateSlug` if present in DB → `norte-barberia`.
 - Migration `20261227100000_h6_template_slug` adds `BusinessSettings.templateSlug` with default `'norte-barberia'` and slug CHECK. Demo seeds update that field to the chosen template.
 - **New install:** set `TEMPLATE_SLUG=centro-estetica` (or `norte-barberia`) in the environment and run the matching bootstrap/seed. Without `TEMPLATE_SLUG`, the DB value takes over after initial configuration.
@@ -338,18 +346,18 @@ The scheduler is single per installation: with `netlify` the `booking-notificati
 The public demo is for **dedicated demo databases**, never production with real data.
 
 1. Create a dedicated PostgreSQL database/branch for the demo (separate Neon branch or project). Back up before converting an existing database: `demo:reset` truncates all business and auth tables.
-2. Configure: `DEMO_MODE=true`, `DEMO_ADMIN_EMAIL`, `DEMO_ADMIN_PASSWORD` (12–128), `DEMO_ALLOWED_DB_HOSTS` with pooled/direct hosts for that database (comma-separated), `DATABASE_URL`/`DIRECT_URL` pointing to it and optionally `DEMO_TEMPLATE_SLUG=norte-barberia|centro-estetica` (default `norte-barberia`; unknown slug fails closed).
-3. Run initial seed with all guards (the three scripts fail closed if `DEMO_MODE=true` or the isolated host is missing):
+2. Configure: `DEMO_MODE=true`, `DEMO_ADMIN_EMAIL`, `DEMO_ADMIN_PASSWORD` (12–128), `DEMO_ALLOWED_DB_HOSTS` with pooled/direct hosts for that database (comma-separated), `DEMO_ALLOWED_DB_NAMES` with exact database name(s) (comma-separated), `DATABASE_URL`/`DIRECT_URL` pointing to it and optionally `DEMO_TEMPLATE_SLUG=norte-barberia|centro-estetica` (default `norte-barberia`; unknown slug fails closed).
+3. Run initial seed with all guards (the three scripts fail closed if `DEMO_MODE=true` or host **and** database name do not match):
    ```sh
-   DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<demo-host>" DEMO_SEED=true \
-     DEMO_TEMPLATE_SLUG=centro-estetica pnpm demo:seed
-   DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<demo-host>" \
+   DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<demo-host>" DEMO_ALLOWED_DB_NAMES="<demo-db>" \
+     DEMO_SEED=true DEMO_TEMPLATE_SLUG=centro-estetica pnpm demo:seed
+   DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<demo-host>" DEMO_ALLOWED_DB_NAMES="<demo-db>" \
      DEMO_TEMPLATE_SLUG=centro-estetica pnpm demo:reset
    # Optional cleanup (only removes templates with demo markers proven in BusinessSettings)
-   DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<demo-host>" DEMO_CLEANUP=true \
-     pnpm demo:cleanup -- --template centro-estetica
+   DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<demo-host>" DEMO_ALLOWED_DB_NAMES="<demo-db>" \
+     DEMO_CLEANUP=true pnpm demo:cleanup -- --template centro-estetica
    ```
-   `demo:seed` requires `DEMO_SEED=true`, `DEMO_MODE=true` and `DEMO_ALLOWED_DB_HOSTS`; `demo:cleanup` requires `DEMO_CLEANUP=true`, `DEMO_MODE=true` and `DEMO_ALLOWED_DB_HOSTS`; `demo:reset` requires `DEMO_MODE=true`, valid demo credentials and `DEMO_ALLOWED_DB_HOSTS` (and revalidates in the domain). With `DEMO_MODE=true` and missing/invalid demo credentials, `demoStaffChangeError` blocks any staff change in the panel fail-closed.
+   `demo:seed` requires `DEMO_SEED=true`, `DEMO_MODE=true`, `DEMO_ALLOWED_DB_HOSTS` and `DEMO_ALLOWED_DB_NAMES`; `demo:cleanup` requires `DEMO_CLEANUP=true`, `DEMO_MODE=true` and both allowlists; `demo:reset` requires `DEMO_MODE=true`, valid demo credentials and both allowlists (and revalidates in the domain). With `DEMO_MODE=true` and missing/invalid demo credentials, `demoStaffChangeError` blocks any staff change in the panel fail-closed.
 4. On Netlify, the `demo-reset` Scheduled Function (`0 */6 * * *`) runs the reset every 6 hours only when `DEMO_MODE=true` and host validation passes. It recreates the demo owner account with an inactive staff profile and seeds the selected template with dates relative to now. There is no public reset endpoint.
 5. Behaviour: `/login` shows public demo credentials; persistent demo notice with next reset; real emails suppressed; demo account email/role/status/password cannot be changed and admins cannot be created/promoted; per-IP write/upload limits; `noindex` (`robots`, `sitemap`, headers/meta); theme/logo reset with the demo. `demo:cleanup` selects templates via `--template` (priority), `DEMO_TEMPLATE_SLUG` or both if unset; it **only removes a template when `BusinessSettings` proves the slug and at least 2 fictional markers**, and skips templates without markers.
 6. To disable the demo, remove `DEMO_MODE`/credentials/`DEMO_ALLOWED_DB_HOSTS` from the environment and never deploy that configuration against client databases. See [deployment.md](deployment.md#demo-pública-cuenta-compartida-y-reinicio-automático).
@@ -357,7 +365,7 @@ The public demo is for **dedicated demo databases**, never production with real 
 ### 8. Post-install checklist
 
 - [ ] `pnpm ops:doctor` (or `--ops-env-file`) returns `0`.
-- [ ] `pnpm ops:version` shows `0.1.0`, Dashild `0.1.0-alpha.27` and applied migrations.
+- [ ] `pnpm ops:version` shows `0.1.0`, Dashild `0.1.0-alpha.28` and applied migrations.
 - [ ] `GET /` and `GET /reservar` respond; `/api/health` returns `200` with Bearer and `404` without token.
 - [ ] `pnpm ops:health --strict` is green.
 - [ ] Owner login and a test booking (guest and, if applicable, registered) work; test email arrives (Resend or real SMTP validated in staging).
@@ -365,13 +373,13 @@ The public demo is for **dedicated demo databases**, never production with real 
 - [ ] Logical backup executed with checksum and offsite copy; restore tested on an isolated database where possible (`--dry-run` first; verifies `.sha256` if present).
 - [ ] No known placeholders (`cambia_*`, `REPLACE_ME`, `changeme`) left in secrets and `OPS_HEALTH_TOKEN` >= 24 characters; `ops:doctor` has no errors.
 - [ ] `TEMPLATE_SLUG`/`BusinessSettings.templateSlug` matches the intended template.
-- [ ] `DEMO_MODE` disabled in real production; in demo mode hosts are isolated (`DEMO_ALLOWED_DB_HOSTS`), public credentials are valid and `demo:seed`/`demo:cleanup` run with `DEMO_MODE=true` + isolation.
+- [ ] `DEMO_MODE` disabled in real production; in demo mode host and database name are isolated (`DEMO_ALLOWED_DB_HOSTS` + `DEMO_ALLOWED_DB_NAMES`), public credentials are valid and `demo:seed`/`demo:cleanup` run with `DEMO_MODE=true` + isolation.
 - [ ] Legal/DJ review pending: `LICENSE-DRAFT.md` is not definitive; ES/EN legal texts, retention, DPA and commercialisation require validation before publishing (`BC-LIC-01`/`BC-REL-01`).
 
 ### Known limits
 
-- No real Netlify or Docker/VPS staging has been run in this task; RPO/RTO are not measured (`BC-OPS-01`/`BC-TEST-01`).
-- SMTP real provider untested; passkeys physical authenticator test pending; `publicBookingMode` keeps legacy compatibility.
+- **Docker real validated locally with Docker+PostgreSQL 16 (not staging)** (detail in section 4); real Netlify/Neon/VPS production staging pending; staging RPO/RTO are not measured (`BC-OPS-01`/`BC-TEST-01`); the local restore drill measurement is a reference only, not equivalent to staging.
+- SMTP validated locally against an ephemeral TCP server (`tests/unit/smtp-provider.test.ts`); real external SMTP provider pending. Physical authenticator test pending; `publicBookingMode` keeps legacy compatibility.
 - `--skip-build`, `--skip-migrate`, `--skip-verify` and `--skip-privacy-reapply` are diagnostic/operational hatches and must be justified.
 - No DRM or activation: licence/maintenance expiry does not block installation, data or export (see [commercial-policy.md](commercial-policy.md)).
-- H5 (interactive calendar, dashboard/reports, accessibility) and H7 (RC/publication) remain open; this guide does not declare release 1.0 published.
+- H5 implemented and verified (`BC-CAL-01`/`BC-DASH-01`/`BC-REP-01`; E2E `h5.spec.ts` 5/5; E2E Norte 48/1 skipped and Centro 17/1 skipped; Norte/Centro builds exit 0; `BC-A11Y-01` with explicit screen-reader/WebKit host limit); Dashild `0.1.0-alpha.28` integrated (`panel-a11y.tsx` removed, `panel-a11y.css` only `:focus-visible`/CalendarKit). H7 (RC/publication) next/not started and Alex meeting pending; this guide does not declare release 1.0 published. `BC-LIC-01` pending legal/DJ and formal authorship/assignment confirmation for own assets (Norte no longer uses Unsplash).

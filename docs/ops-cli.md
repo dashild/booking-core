@@ -99,7 +99,7 @@ errores. Los errores de argumentos se devuelven como JSON
 - Cabeceras `Cache-Control: no-store, max-age=0`. HTTP `200` si la BD y el
   esquema responden (`status: ok|degraded`; `degraded` si hay fallidos/DLQ);
   `503` si BD/esquema fallan.
-- `src/instrumentation.ts` mantiene `onRequestError` (logs JSON estructurados con mensaje, digest, método, ruta sin query y contexto). **Matiz de seguridad (residual B9):** `error.message` se registra hasta 500 caracteres sin redacción de URLs/tokens; no asumir que los logs están libres de secretos y revisar/restringir su acceso (ver [security.md](security.md)).
+- `src/instrumentation.ts` mantiene `onRequestError` (logs JSON estructurados con mensaje, digest, método, ruta sin query y contexto). **B9 resuelto:** `message` (hasta 500 chars), `digest` (200) y `path` se redactan con `redactSensitiveText` (`src/lib/log-redaction.ts`: credenciales en URLs, cabeceras/cookies, tokens/secretos en JSON/query/formularios, Bearer/Basic, JWT, tokens largos, emails/teléfonos). Tests `tests/unit/log-redaction.test.ts`. No se garantiza inmunidad ante formatos nuevos; revisar acceso/retención de logs.
 
 ## 2. Comandos
 
@@ -302,8 +302,8 @@ Flujo de un restore real:
    `ensureTargetDatabase` (`CREATE DATABASE` si `--create-db` y no existe; un
    nombre de base no seguro falla). Si está cifrado, descifra a un directorio
    temporal privado que se borra al terminar (o al fallar).
-2. `pg_restore --clean --if-exists --no-owner --no-privileges` contra el destino.
-   La tolerancia de errores es **estricta**: solo se aceptan
+2. `pg_restore --clean --if-exists --single-transaction --no-owner --no-privileges` contra el destino.
+   **B3 resuelto:** `--single-transaction` garantiza rollback completo si falla cualquier objeto (compatible con `--clean --if-exists` y dump custom sin `-j`; no se usa `--create-db` de `pg_restore` porque la base se crea antes con `ensureTargetDatabase`). Matiz de versión: alinear `pg_restore` con el servidor (p. ej. `postgresql-client-16` para PostgreSQL 16); un dump de `pg_dump` 18 con `SET transaction_timeout` contra PG16 no se puede restaurar con `--single-transaction` aunque el error sea no fatal sin la opción. La tolerancia de errores es **estricta**: solo se aceptan
    `ERROR: unrecognized configuration parameter "transaction_timeout"` (con o
    sin prefijo `pg_restore: error: could not execute query:`) y
    `pg_restore: error: [could not execute query: ERROR: ]<objeto> "..." does not
@@ -506,20 +506,17 @@ pnpm ops:inventory mi-inventario.json --human
 ### Ficheros incluidos
 
 - `Dockerfile` multi-stage (Node 22 + pnpm 12, Prisma, `postgresql-client-16`,
-  usuario no root `node`, build estándar `pnpm build` + `next start`; no se
-  cambia `output: "standalone"` para no afectar Netlify/tests).
-- `docker-compose.yml`: PostgreSQL 16 (`postgres-data`) + app; únicos volúmenes
-  `postgres-data` (datos) y `backups` (`/backups`); sin volumen de media (los
-  `MediaAsset` siguen en PostgreSQL). La app se publica solo en
-  `127.0.0.1:${APP_PORT:-3000}` para ir detrás de un reverse proxy local.
-  Healthcheck de BD (`pg_isready`) y app (`fetch /`).
+  `openssl` y `ca-certificates` en la etapa base para que Prisma instale
+  `schema-engine-debian-openssl-3.0.x`; usuario no root `node`, build estándar
+  `pnpm build` + `next start`; no se cambia `output: "standalone"` para no
+  afectar Netlify/tests).
+- `docker-compose.yml`: PostgreSQL 16 fijado por digest `@sha256:...` (`postgres-data`) + app; únicos volúmenes `postgres-data` (datos) y `backups` (`/backups`); sin volumen de media (los `MediaAsset` siguen en PostgreSQL). La app se publica solo en `127.0.0.1:${APP_PORT:-3000}` para ir detrás de un reverse proxy local. Healthcheck de BD (`pg_isready`) y app (`fetch /`). **B7 resuelto/endurecido:** `no-new-privileges` en ambos servicios, `cap_drop: ALL` en app, `read_only: true` con tmpfs para `/tmp` y `/app/.next/cache`, y `SCHEDULER_SECRET` obligatorio con `SCHEDULER_MODE=external` (valor por defecto). CI fija GitHub Actions por SHA de commit y PostgreSQL por digest.
 - `deploy/env.production.example`: plantilla sin secretos reales pero con
   placeholders conocidos (`cambia_*`, `cambia_password`, etc.) que **deben
   sustituirse** antes de ejecutar la CLI; si se dejan, `ops:bootstrap`/`doctor`
   los rechazan (`env_placeholder_secret` / `*_placeholder`).
 - `deploy/systemd/booking-core.service`: unidad systemd que levanta Compose.
-- `deploy/systemd/booking-core-scheduler.service` + `.timer`: tick de scheduler
-  externo cada 5 minutos (usar solo con `SCHEDULER_MODE=external`).
+- `deploy/systemd/booking-core-scheduler.service` + `.timer` + `booking-core-scheduler.sh`: tick de scheduler externo cada 5 minutos (solo con `SCHEDULER_MODE=external`). **B6 resuelto:** la unidad usa `LoadCredential=scheduler-secret:/etc/booking-core/scheduler-secret` (fichero `root:root` `0600`) y ejecuta el script `/opt/booking-core/deploy/systemd/booking-core-scheduler.sh` (`0755`), que lee el secreto de `$CREDENTIALS_DIRECTORY`, valida caracteres base64/url-safe y llama a `curl` con `env -i` y `--config -` por stdin; el secreto no viaja en `argv` ni en el entorno heredado. Endurecimiento systemd: `DynamicUser`, `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`, `ProtectHome`, `PrivateDevices`, `RestrictAddressFamilies`, `LockPersonality`, `MemoryDenyWriteExecute`.
 
 ### Instalación
 
@@ -537,9 +534,12 @@ pnpm ops:inventory mi-inventario.json --human
 
 3. Instala las unidades systemd (`deploy/systemd/*` en
    `/etc/systemd/system/`), `systemctl daemon-reload && systemctl enable --now
-   booking-core.service`. Si `SCHEDULER_MODE=external`, habilita
-   `booking-core-scheduler.timer`; si usas `SCHEDULER_MODE=netlify` no en VPS,
-   usa `external` o `none`.
+   booking-core.service`. Si `SCHEDULER_MODE=external`, crea
+   `/etc/booking-core/scheduler-secret` con el mismo valor que `SCHEDULER_SECRET`
+   con propietario `root:root` y permisos `0600`, instala
+   `/opt/booking-core/deploy/systemd/booking-core-scheduler.sh` con permisos
+   `0755` y habilita `booking-core-scheduler.timer`. Si usas
+   `SCHEDULER_MODE=netlify` no en VPS, usa `external` o `none`.
 4. Bootstrap y owner (una vez; el contenedor incluye `prisma`/`tsx`):
 
    ```sh
@@ -551,6 +551,8 @@ pnpm ops:inventory mi-inventario.json --human
    ```
 
 5. Verifica `/`, `/reservar` y `/api/health` con token.
+
+> **Validación local Docker (2026-12-27, no staging):** `Dockerfile` con `openssl`/`ca-certificates` para schema-engine OpenSSL 3.0; `pnpm-workspace.yaml` con alpha.28 en `minimumReleaseAgeExclude` y builds opcionales `@parcel/watcher`/`@swc/core` denegados para `pnpm install --frozen-lockfile` sin aprobación interactiva; imagen `booking-core-h5-app` con `postgres:16-bookworm@sha256:13549a9...`; `db` y `app` healthy; `ops:bootstrap` aplicó 28 migraciones y creó owner; `GET /` 200, `/api/health` 404 sin token y 200 con Bearer; `ops:version`/`ops:doctor` 0 errores (3 avisos esperados de entorno de prueba); `ops:backup` generó dump custom de 285.125 bytes + `.sha256` (0600); `ops:restore --dry-run` confirmó plan sin crear base/restaurar y el restore real aplicó `--single-transaction`, migraciones, privacy-restore y `verifyMigrationData` `ok:true`/`issues:[]` (owner 1 y 28 migraciones; BusinessSettings 0 en la BD origen de prueba); contenedores y volúmenes eliminados (`docker compose down -v`).
 
 ### Upgrade
 
@@ -609,7 +611,7 @@ pnpm ops:inventory mi-inventario.json --human
   validación. Actualiza `backups.restoreDrill`/`rpoMinutes`/`rtoMinutes` en el
   inventario.
 - **RPO/RTO**: no hay cifras medidas en staging todavía; no prometas valores.
-  Mide en el primer ensayo cronometrado y documenta los resultados.
+  Mide en el primer ensayo cronometrado y documenta los resultados. Referencia local (no staging/RPO-RTO definitivo): restore drill local medido con backup interno 1,986 s / pared 2,852 s, restore pared 11,272 s, `db:verify` 845 ms y bases temporales eliminadas; ver [operations-privacy-restore.md](operations-privacy-restore.md) y [quality.md](quality.md).
 
 ## 6. Limitaciones conocidas (H6 `BC-OPS-01`)
 
@@ -635,14 +637,5 @@ pnpm ops:inventory mi-inventario.json --human
 - `OPS_HEALTH_TOKEN` corto (<24) es aviso; los placeholders conocidos son error
   y bloquean bootstrap (el endpoint `/api/health` siempre responde 404
   fail-closed sin token válido).
-- Sin staging real ejecutado en Netlify y Docker/VPS en esta tarea: los ensayos
-  de instalación/upgrade/rollback sobre esas plataformas deben hacerse antes del
-  lanzamiento 1.0 (los tests de integración cubren el flujo completo sobre
-  PostgreSQL local aislado con `booking_core_testing_ops2`).
-- La imagen Docker usa build estándar + `next start` (no standalone) para no
-  romper Netlify ni las pruebas actuales; incluye `node_modules` para permitir
-  `ops:*`/Prisma dentro del contenedor.
-- Sin staging real ejecutado en Netlify y Docker/VPS en esta tarea: los ensayos
-  de instalación/upgrade/rollback sobre esas plataformas deben hacerse antes del
-  lanzamiento 1.0 (los tests de integración cubren el flujo completo sobre
-  PostgreSQL local aislado con `booking_core_testing_ops2`).
+- **Residuales H6 resueltos:** B3 (`--single-transaction` + alineación cliente/servidor), B6 (`LoadCredential` + `env -i curl --config -` sin secreto en argv), B7 (Actions por SHA, Postgres por digest, Compose con `no-new-privileges`/`cap_drop`/`read_only`/tmpfs y `SCHEDULER_SECRET` obligatorio con external), B9 (`onRequestError` con `log-redaction`), M8 (`DEMO_ALLOWED_DB_NAMES` exacto junto a `DEMO_ALLOWED_DB_HOSTS`).
+- **Docker real validado localmente con Docker+PostgreSQL 16 (no staging)** (detalle en la validación local de la sección 5). **Pendientes externos:** staging real Netlify/Neon/VPS productivo (ensayos de instalación/upgrade/rollback/restore), RPO/RTO medidos en staging (la cifra local de restore drill no equivale a staging), proveedor SMTP externo real (el test local con servidor TCP efímero no lo sustituye) y autenticador físico real; H5 implementado y verificado (E2E `h5.spec.ts` 5/5; E2E Norte 48/1 skipped y Centro 17/1 skipped; builds Norte/Centro exit 0; `BC-A11Y-01` con límite explícito de lector de pantalla/WebKit host), H7 siguiente/no iniciado con reunión con Alex pendiente. Dashild `0.1.0-alpha.28` integrado (`panel-a11y.tsx` retirado; `panel-a11y.css` solo `:focus-visible`/CalendarKit). La imagen Docker usa build estándar + `next start` (no standalone) para no romper Netlify ni las pruebas actuales; incluye `node_modules` para permitir `ops:*`/Prisma dentro del contenedor.

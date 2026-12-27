@@ -6,7 +6,13 @@ Documentación técnica de implementación de las tareas **BC-CLIENTS-01**, **BC
 **Estado:** redacción verificada contra el código actual de la rama
 `feature/h1-security-stabilization` (sin commit; cambios H4 en el árbol de trabajo).
 **Fecha de verificación documental:** 2026-12-26 (actualizada con passkeys/WebAuthn,
-retención programada e i18n de dominio).
+retención programada e i18n de dominio). **Actualización working tree 2026-12-27:**
+se documentan deudas H4 ya resueltas (campana de notificaciones en header del panel,
+etiquetas de opciones custom por locale en `src/lib/customer-extension-format.ts`,
+`BC-SEC-01` implementado con `tests/integration/guest-access.integration.test.ts` de
+6 pruebas y adaptador SMTP validado contra servidor TCP local efímero en
+`tests/unit/smtp-provider.test.ts`; el proveedor SMTP externo real sigue pendiente).
+El resto del documento conserva el registro técnico H4 de 2026-12-26.
 **Alcance:** documentación técnica; no modifica código, tests, esquema/migraciones ni
 catálogos `src/messages`. No se ejecutaron suites de pruebas en esta redacción; los
 comandos de verificación se incluyen para el cierre de Jaime.
@@ -56,9 +62,10 @@ Referencias relacionadas:
 - **RPO/RTO/staging:** no hay medición real de RPO/RTO ni ensayo de restore con
   privacidad en staging; pendiente documentado en
   [operations-privacy-restore.md §1 y §5](operations-privacy-restore.md).
-- **SMTP real:** el proveedor SMTP está implementado con `nodemailer` y cubierto
-  por configuración/outbox en código, pero **no se ha probado contra un proveedor
-  SMTP real** en esta redacción.
+- **SMTP real:** el proveedor SMTP está implementado con `nodemailer`; el adaptador
+  se validó localmente contra un servidor TCP efímero (`tests/unit/smtp-provider.test.ts`,
+  2 pruebas: sin auth y `SMTP_URL` con AUTH PLAIN/LOGIN), pero **el proveedor SMTP
+  externo real sigue pendiente**.
 - **`publicBookingMode` legacy:** se mantiene compatibilidad retroactiva para filas
   y formularios previos sin el campo; no se ha hecho un backfill destructivo ni
   migración contract.
@@ -69,8 +76,10 @@ Referencias relacionadas:
   la ejecución manual del panel/dominio sigue disponible.
 - **Límites de cobertura i18n:** ampliada con ES/EN en seguridad, reclamación,
   fusión, passkeys y errores de dominio traducidos con
-  `translateDomainMessage`; queda pendiente revisar etiquetas de opciones custom en
-  perfil (`labelEs`) y la validación legal de textos.
+  `translateDomainMessage`; las etiquetas de opciones custom en perfil ya se
+  resuelven por locale (`src/lib/customer-extension-format.ts`: `labelEn` para `en*`,
+  fallback `labelEs`/valor; `tests/unit/customer-extension-format.test.ts` 2).
+  Queda pendiente la validación legal de textos.
 
 ---
 
@@ -568,8 +577,11 @@ Timeouts de conexión, saludo y socket de nodemailer: 15 s
 `EMAIL_OUTBOX`, `SCHEDULER_MODE`/`SCHEDULER_SECRET`, demo). Conviene añadirlas
 cuando se actualice `.env.example`; no se modificó en esta tarea documental.
 
-**Pendiente de prueba:** SMTP real no probado contra un proveedor; la cobertura
-actual es código/outbox/mocks y `tests/unit/notification-h4.test.ts`.
+**Pendiente de prueba:** el adaptador SMTP se validó localmente contra un servidor
+TCP efímero (`tests/unit/smtp-provider.test.ts`, 2 pruebas: sin auth y `SMTP_URL`
+con AUTH PLAIN/LOGIN), pero el proveedor SMTP externo real sigue pendiente; la
+cobertura actual es código/outbox/mocks, `smtp-provider.test.ts` y
+`tests/unit/notification-h4.test.ts`.
 
 ### 5.2 Outbox, semántica y supersesión
 
@@ -696,8 +708,9 @@ actual es código/outbox/mocks y `tests/unit/notification-h4.test.ts`.
   `notification.in_app_read`), `dismissInternalNotification`, `markAllRead`. Ámbito
   por propietario (usuario o cliente); UI `/cuenta/notificaciones` y
   `/dashboard/notificaciones`. `AccountNav` muestra badge de no leídas; el panel
-  ofrece centro de notificaciones enlazado desde navegación (no hay campana en el
-  header del shell Dashild).
+  ofrece centro de notificaciones enlazado desde navegación y, desde el working tree
+  2026-12-27, campana en el header vía `panel.headerSlot` (`src/dashild/widgets/notification-bell.tsx`)
+  con contador de no leídas, oculta sin `notification.view`.
 - Permisos `notification.view` / `notification.manage`; el centro del panel exige
   `canUserViewNotifications`; acciones de plantilla/reglas/preferencias exigen
   `notification.manage`.
@@ -840,11 +853,11 @@ Dominio: `src/domain/csv.ts` (parser/serializador) y
 - **Cobertura actual / límites:** la web pública, reserva, cuenta, legales,
   notificaciones, privacidad, CSV, gestión de extensiones, panel/seguridad
   (incluidas passkeys), reclamación y fusión usan `next-intl` con catálogos ES/EN
-  ampliados y errores de dominio traducidos (`errors.domain`). Límite remanente:
-  `src/app/cuenta/perfil/page.tsx` usa `labelEs` como fallback de etiquetas de
-  opciones de campos personalizados cuando no existe `label.en`, y los textos
-  legales siguen pendientes de revisión jurídica profesional ES/EN y aprobación de
-  Daljomar.
+  ampliados y errores de dominio traducidos (`errors.domain`). Las etiquetas de
+  opciones de campos personalizados se resuelven por locale con
+  `src/lib/customer-extension-format.ts` (`labelEn` para `en*`, fallback a `labelEs`
+  y al valor; test unitario propio); los textos legales siguen pendientes de
+  revisión jurídica profesional ES/EN y aprobación de Daljomar.
 
 ---
 
@@ -1016,9 +1029,10 @@ Verificación funcional sugerida cuando el entorno esté levantado:
   sigue disponible. Pruebas `privacy-retention-scheduler` unitarias/integración.
 - **Legal/i18n:** textos legales ES/EN pendientes de revisión jurídica y aprobación
   DJ; i18n ampliada ES/EN (incluidas seguridad/passkeys, reclamación/fusión y
-  errores de dominio con `translateDomainMessage`); queda `labelEs` como fallback de
-  etiquetas de opciones de campos custom en perfil.
-- **SMTP:** implementado, sin prueba real contra proveedor externo.
+  errores de dominio con `translateDomainMessage`); etiquetas de opciones de campos
+  custom en perfil ya localizadas por locale (`customer-extension-format.ts`).
+- **SMTP:** implementado; adaptador validado contra servidor TCP local efímero
+  (`tests/unit/smtp-provider.test.ts`, 2 pruebas), pendiente proveedor externo real.
 - **RPO/RTO/staging:** pendientes de ensayo cronometrado; restore de redacciones de
   auditoría (`AuditRedaction`) es manual según el runbook.
 - **`publicBookingMode`:** compatibilidad legacy cubierta por capacidades efectivas

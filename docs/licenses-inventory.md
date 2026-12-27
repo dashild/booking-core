@@ -3,16 +3,16 @@
 > Generado automáticamente por `scripts/licenses-inventory.ts`. No editar a mano.
 > Herramienta de apoyo técnico; no constituye dictamen legal. Estado `UNKNOWN/REVISAR` o materiales en `review`/`blocked` requieren revisión de Daljomar y asesoría legal.
 
-- **Generado:** 2026-12-27T14:59:09.225Z
+- **Generado:** 2026-12-27T17:44:35+01:00
 - **Comando:** `pnpm exec tsx scripts/licenses-inventory.ts`
 - **Lockfile:** `pnpm-lock.yaml`
-- **Paquetes inventariados:** 845 (462 runtime / 383 desarrollo)
+- **Paquetes inventariados:** 850 (467 runtime / 383 desarrollo)
 
 ## Resumen por estado
 
 | Estado | Runtime | Desarrollo | Total |
 |---|---:|---:|---:|
-| permissive | 460 | 378 | 838 |
+| permissive | 465 | 378 | 843 |
 | review | 2 | 5 | 7 |
 | blocked | 0 | 0 | 0 |
 | unknown | 0 | 0 | 0 |
@@ -21,7 +21,7 @@
 
 | Licencia | Runtime | Desarrollo | Total |
 |---|---:|---:|---:|
-| MIT | 386 | 306 | 692 |
+| MIT | 390 | 306 | 696 |
 | Apache-2.0 | 21 | 38 | 59 |
 | ISC | 29 | 19 | 48 |
 | BSD-2-Clause | 4 | 8 | 12 |
@@ -30,6 +30,7 @@
 | MPL-2.0 | 0 | 4 | 4 |
 | 0BSD | 2 | 0 | 2 |
 | Unlicense | 0 | 2 | 2 |
+| (MIT AND Zlib) | 1 | 0 | 1 |
 | (MIT OR CC0-1.0) | 1 | 0 | 1 |
 | Apache-2.0 AND MIT | 1 | 0 | 1 |
 | CC-BY-4.0 | 1 | 0 | 1 |
@@ -66,9 +67,10 @@
 | Paquete | Versión | Licencia | Estado | Autor / Repositorio |
 |---|---|---|---|---|
 | @better-auth/passkey | 1.7.32 | MIT | permissive | https://github.com/better-auth/better-auth |
-| @dashild/admin | 0.1.0-alpha.27 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
-| @dashild/core | 0.1.0-alpha.27 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/admin | 0.1.0-alpha.28 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/core | 0.1.0-alpha.28 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
 | @js-temporal/polyfill | 0.5.1 | ISC | permissive | Philipp Dunkel <pip@pipobscure.com> — https://github.com/js-temporal/temporal-polyfill |
+| @pdf-lib/fontkit | 1.1.1 | MIT | permissive | Andrew Dillon <andrew.dillon.j@gmail.com> — git://github.com/Hopding/fontkit |
 | @prisma/adapter-pg | 7.10.1 | Apache-2.0 | permissive | Tom Houlé <houle@prisma.io> — https://github.com/prisma/orm |
 | @prisma/client | 7.10.1 | Apache-2.0 | permissive | Tim Suchanek <suchanek@prisma.io> — https://github.com/prisma/orm |
 | better-auth | 1.7.32 | MIT | permissive | https://github.com/better-auth/better-auth |
@@ -78,6 +80,7 @@
 | next | 16.5.2 | MIT | permissive | vercel/next.js |
 | next-intl | 4.17.5 | MIT | permissive | Jan Amann <jan@amann.work> — https://github.com/amannn/next-intl |
 | nodemailer | 11.2.0 | MIT-0 | permissive | Andris Reinman — https://github.com/nodemailer/nodemailer |
+| pdf-lib | 1.17.1 | MIT | permissive | Andrew Dillon <andrew.dillon.j@gmail.com> — https://github.com/Hopding/pdf-lib |
 | pg | 8.23.1 | MIT | permissive | Brian Carlson <brian.m.carlson@gmail.com> — git://github.com/brianc/node-postgres |
 | react | 19.3.1 | MIT | permissive | https://github.com/react/react |
 | react-dom | 19.3.1 | MIT | permissive | https://github.com/react/react |
@@ -91,8 +94,8 @@
 | Paquete | Versión | Licencia | Estado | Autor / Repositorio |
 |---|---|---|---|---|
 | @axe-core/playwright | 4.14.1 | MPL-2.0 | review | https://github.com/dequelabs/axe-core-npm |
-| @dashild/cli | 0.1.0-alpha.27 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
-| @dashild/prisma | 0.1.0-alpha.27 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/cli | 0.1.0-alpha.28 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/prisma | 0.1.0-alpha.28 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
 | @playwright/test | 1.66.0 | Apache-2.0 | permissive | Microsoft Corporation — https://github.com/microsoft/playwright |
 | @tailwindcss/postcss | 4.3.3 | MIT | permissive | https://github.com/tailwindlabs/tailwindcss |
 | @types/nodemailer | 8.0.2 | MIT | permissive | https://github.com/DefinitelyTyped/DefinitelyTyped |
@@ -111,9 +114,10 @@
 | Paquete | Versión | Licencia | Estado | Directo | Autor / Repositorio |
 |---|---|---|---|---|---|
 | @better-auth/passkey | 1.7.32 | MIT | permissive | sí | https://github.com/better-auth/better-auth |
-| @dashild/admin | 0.1.0-alpha.27 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
-| @dashild/core | 0.1.0-alpha.27 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/admin | 0.1.0-alpha.28 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/core | 0.1.0-alpha.28 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
 | @js-temporal/polyfill | 0.5.1 | ISC | permissive | sí | Philipp Dunkel <pip@pipobscure.com> — https://github.com/js-temporal/temporal-polyfill |
+| @pdf-lib/fontkit | 1.1.1 | MIT | permissive | sí | Andrew Dillon <andrew.dillon.j@gmail.com> — git://github.com/Hopding/fontkit |
 | @prisma/adapter-pg | 7.10.1 | Apache-2.0 | permissive | sí | Tom Houlé <houle@prisma.io> — https://github.com/prisma/orm |
 | @prisma/client | 7.10.1 | Apache-2.0 | permissive | sí | Tim Suchanek <suchanek@prisma.io> — https://github.com/prisma/orm |
 | better-auth | 1.7.32 | MIT | permissive | sí | https://github.com/better-auth/better-auth |
@@ -123,6 +127,7 @@
 | next | 16.5.2 | MIT | permissive | sí | vercel/next.js |
 | next-intl | 4.17.5 | MIT | permissive | sí | Jan Amann <jan@amann.work> — https://github.com/amannn/next-intl |
 | nodemailer | 11.2.0 | MIT-0 | permissive | sí | Andris Reinman — https://github.com/nodemailer/nodemailer |
+| pdf-lib | 1.17.1 | MIT | permissive | sí | Andrew Dillon <andrew.dillon.j@gmail.com> — https://github.com/Hopding/pdf-lib |
 | pg | 8.23.1 | MIT | permissive | sí | Brian Carlson <brian.m.carlson@gmail.com> — git://github.com/brianc/node-postgres |
 | react | 19.3.1 | MIT | permissive | sí | https://github.com/react/react |
 | react-dom | 19.3.1 | MIT | permissive | sí | https://github.com/react/react |
@@ -214,6 +219,8 @@
 | @opentelemetry/api | 1.9.1 | Apache-2.0 | permissive | no | OpenTelemetry Authors — open-telemetry/opentelemetry-js |
 | @parcel/watcher | 2.6.0 | MIT | permissive | no | https://github.com/parcel-bundler/watcher |
 | @parcel/watcher-linux-x64-glibc | 2.6.0 | MIT | permissive | no | https://github.com/parcel-bundler/watcher |
+| @pdf-lib/standard-fonts | 1.0.0 | MIT | permissive | no | Andrew Dillon <andrew.dillon.j@gmail.com> — https://github.com/Hopding/standard-fonts |
+| @pdf-lib/upng | 1.0.1 | MIT | permissive | no | photopea (https://github.com/photopea) — https://github.com/Hopding/upng |
 | @peculiar/asn1-android | 2.11.1 | MIT | permissive | no | PeculiarVentures, LLC — https://github.com/PeculiarVentures/asn1-schema |
 | @peculiar/asn1-cms | 2.11.1 | MIT | permissive | no | PeculiarVentures, LLC — https://github.com/PeculiarVentures/asn1-schema |
 | @peculiar/asn1-csr | 2.11.1 | MIT | permissive | no | PeculiarVentures, LLC — https://github.com/PeculiarVentures/asn1-schema |
@@ -469,6 +476,7 @@
 | p-limit | 2.3.0 | MIT | permissive | no | Sindre Sorhus <sindresorhus@gmail.com> — sindresorhus/p-limit |
 | p-locate | 3.0.0 | MIT | permissive | no | Sindre Sorhus <sindresorhus@gmail.com> — sindresorhus/p-locate |
 | p-try | 2.2.0 | MIT | permissive | no | Sindre Sorhus <sindresorhus@gmail.com> — sindresorhus/p-try |
+| pako | 1.0.11 | (MIT AND Zlib) | permissive | no | nodeca/pako |
 | parse-ms | 4.0.0 | MIT | permissive | no | Sindre Sorhus <sindresorhus@gmail.com> — sindresorhus/parse-ms |
 | path-browserify | 1.0.1 | MIT | permissive | no | James Halliday <mail@substack.net> — git://github.com/browserify/path-browserify |
 | path-exists | 3.0.0 | MIT | permissive | no | Sindre Sorhus <sindresorhus@gmail.com> — sindresorhus/path-exists |
@@ -578,8 +586,8 @@
 | Paquete | Versión | Licencia | Estado | Directo | Autor / Repositorio |
 |---|---|---|---|---|---|
 | @axe-core/playwright | 4.14.1 | MPL-2.0 | review | sí | https://github.com/dequelabs/axe-core-npm |
-| @dashild/cli | 0.1.0-alpha.27 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
-| @dashild/prisma | 0.1.0-alpha.27 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/cli | 0.1.0-alpha.28 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/prisma | 0.1.0-alpha.28 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
 | @playwright/test | 1.66.0 | Apache-2.0 | permissive | sí | Microsoft Corporation — https://github.com/microsoft/playwright |
 | @tailwindcss/postcss | 4.3.3 | MIT | permissive | sí | https://github.com/tailwindlabs/tailwindcss |
 | @types/nodemailer | 8.0.2 | MIT | permissive | sí | https://github.com/DefinitelyTyped/DefinitelyTyped |

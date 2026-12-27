@@ -203,9 +203,11 @@ DATABASE_URL="$SCRATCH_DATABASE_URL" DIRECT_URL="$SCRATCH_DATABASE_URL" \
    procede, sin borrar datos con `legalHold`.
 6. Smoke tests de la app contra la base temporal (páginas públicas, login de
    prueba con datos ficticios, reserva de prueba) y revisa los logs evitando
-   volcar secretos. Matiz H6 (residual B9): `onRequestError` registra
-   `error.message` sin redacción de URLs/tokens; no asumas que los logs están
-   libres de secretos y revisa su acceso/retención.
+   volcar secretos. H6: `onRequestError` redacta `message`/`digest`/`path` con
+   `src/lib/log-redaction.ts` (URLs con credenciales, cabeceras, tokens
+   JSON/query/formularios, Bearer/Basic, JWT, tokens largos, emails/teléfonos);
+   aun así revisa acceso/retención de logs y no asumas inmunidad ante formatos
+   nuevos.
 7. **Criterio de no abrir tráfico:** no se abre tráfico, ni se reactivan
    scheduler/workers, ni se apunta producción a la base restaurada hasta que
    todo lo anterior esté en verde en la copia temporal o en la ventana
@@ -215,6 +217,7 @@ DATABASE_URL="$SCRATCH_DATABASE_URL" DIRECT_URL="$SCRATCH_DATABASE_URL" \
 
 ## 5. Límites conocidos y pendientes
 
+- **Evidencia local de restore drill (2026-12-27, working tree):** medición local de referencia con backup interno 1,986 s / pared 2,852 s, restore pared 11,272 s, `db:verify` 845 ms y bases temporales eliminadas. **Docker real validado localmente (Docker+PostgreSQL 16, no staging)** ejecutó restore real desde `/backups` con `--single-transaction`, migraciones, privacy-restore y `verifyMigrationData` `ok:true`/`issues:[]` (owner 1 y 28 migraciones; BusinessSettings 0 porque la BD origen de prueba no la tenía), contenedores y volúmenes eliminados (`docker compose down -v`). Es una medida local, **no staging ni RPO/RTO definitivos**; el restore operativo usa `pg_restore --single-transaction` (B3 resuelto; alinear cliente/servidor PG16/PG18).
 - **RPO/RTO:** pendientes de medir en staging; este runbook no promete cifras.
 - **Dry-run local:** el script replica las comprobaciones de
   `customerHasResidualPii` porque `reapplyPrivacyAnonymizations` no acepta

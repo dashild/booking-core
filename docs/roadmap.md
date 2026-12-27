@@ -14,14 +14,14 @@
 
 ## Base actual
 
-La base pre-auditoría (cuentas/auth, área cliente, reserva de un servicio, panel Dashild, demo, notificaciones básicas, CI, calendario read-only, dashboard básico) está verificada en `docs/quality.md` y contada en `TODO.md` como `BASE-01..07`. Estimación funcional del alcance 1.0 aprobado: **~25–30 % implementado** (no horas ni tiempo restante).
+La base pre-auditoría (cuentas/auth, área cliente, reserva de un servicio, panel Dashild, demo, notificaciones básicas, CI, calendario read-only, dashboard básico) está verificada en `docs/quality.md` y contada en `TODO.md` como `BASE-01..07`. H1–H6 implementados y verificados en working tree 2026-12-27 tras integrar Dashild `0.1.0-alpha.28` (unit 245/245, integración 134/134 en una pasada, E2E Norte 48/1 skipped y Centro 17/1 skipped, builds Norte/Centro exit 0); H5 verificado con `BC-A11Y-01` en límite explícito de lector de pantalla/WebKit host; **Docker real validado localmente con Docker+PostgreSQL 16 (no staging)**; H6 con residuales resueltos y pendientes externos (staging Netlify/Neon/VPS productivo, RPO/RTO de staging, legal/DJ, autoría/cesión, revisión de los 7 hallazgos `review`); H7 siguiente/no iniciado y reunión con Alex pendiente. La estimación funcional inicial del alcance 1.0 aprobado (~25–30 %) corresponde a la auditoría de 2026-12-25 y no refleja el avance posterior.
 
 ## Dependencias externas
 
-- **Dashild (Darío, único autorizado a modificarlo):** DSH-A P0 (seguridad/integridad) y DSH-B/C/D P1 (i18n declarativa, idioma dinámico/nullable, editor nativo de relaciones con delegación transaccional/rollback/locks) requeridas antes de publicar 1.0; no bloquean ADR/dominio. DSH-E futura.
-- **CalendarKit Pro 2.0.0 (MIT):** capa de presentación; timeline/drag/resize/phone layout a integrar y verificar; nunca muta dominio por sí solo.
-- **PDF 1.0:** librería permisiva MIT a evaluar (pdf-lib/pdfkit/@react-pdf) y fuentes OFL embebidas.
-- **Legal/licencias:** EULA/licencia, NOTICE/lockfile, fotos Unsplash a sustituir, fuentes OFL, GDPR/DPA/retención.
+- **Dashild (Darío, único autorizado a modificarlo):** `0.1.0-alpha.28` integrado (DSH-A–E y #25–#28 cerrados: widget preferences/feedback, `ChartDataset` `LocalizedText`, `TUser` en páginas genéricas y accesibilidad nativa de dashboard/shell; `panel-a11y.tsx` retirado y `panel-a11y.css` solo `:focus-visible`/CalendarKit). No bloquea ADR/dominio.
+- **CalendarKit Pro 2.0.0 (MIT):** capa de presentación; timeline/phone layout integrados y verificados en H5 (drag/resize nativo de escritorio no automatizado por fiabilidad; cubierto por diálogo accesible y casos de uso); nunca muta dominio por sí solo.
+- **PDF 1.0:** implementado y verificado en H5 con `pdf-lib@1.17.1` + `@pdf-lib/fontkit@1.1.1` MIT y Lato OFL embebida.
+- **Legal/licencias:** EULA/licencia, NOTICE/lockfile, assets propios declarados (Norte ya sin stock Unsplash en el repo; confirmación formal de autoría/cesión por Daljomar pendiente), fuentes OFL y textos completos en `licenses/`, GDPR/DPA/retención y revisión legal/DJ.
 
 ## Fuera de 1.0
 

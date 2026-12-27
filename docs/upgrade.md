@@ -2,7 +2,7 @@
 
 **Idioma / Language:** [Español](#español) · [English](#english)
 
-> **Estado:** documentación H6 `BC-DOC-01` para `0.1.0` en árbol de trabajo (pre-release; sin tag ni release publicada). Los comandos `ops:*` existen y tienen pruebas unitarias/integradas sobre PostgreSQL local aislado, pero **no se ha ejecutado todavía un upgrade/rollback real en staging Netlify ni Docker/VPS** (`BC-OPS-01`/`BC-TEST-01` pendientes). RPO/RTO no medidos. No edites core ni plantillas en una instalación: las personalizaciones deben vivir en BD/configuración.
+> **Estado:** documentación H6/H5 `BC-DOC-01` para `0.1.0` en árbol de trabajo (pre-release; sin tag ni release publicada). Los comandos `ops:*` existen y tienen pruebas unitarias/integradas sobre PostgreSQL local aislado (unit 245/245, integración **134/134, 0 fallos en una sola pasada** `/tmp/a28-integration.log`, builds Norte/Centro exit 0) y un restore drill local de referencia (backup interno 1,986 s / pared 2,852 s, restore pared 11,272 s, `db:verify` 845 ms; medida local, no staging ni RPO/RTO definitivos). **Docker real validado localmente con Docker+PostgreSQL 16 (no staging):** bootstrap con 28 migraciones + owner, healthchecks, backup custom + `.sha256` y restore real con `--single-transaction`/migraciones/privacy-restore/verify OK; contenedores/volúmenes eliminados. **No se ha ejecutado todavía un upgrade/rollback real en staging Netlify/Neon/VPS productivo** (`BC-OPS-01`/`BC-TEST-01` pendientes). RPO/RTO de staging no medidos. H5 (calendario/dashboard/informes) implementado y verificado (E2E `h5.spec.ts` 5/5; E2E Norte 48/1 skipped y Centro 17/1 skipped); `BC-A11Y-01` implementado con límite explícito (lector de pantalla/WebKit host). Dashild `0.1.0-alpha.28` integrado (`panel-a11y.tsx` retirado). H7 siguiente/no iniciado; reunión con Alex pendiente. No edites core ni plantillas en una instalación: las personalizaciones deben vivir en BD/configuración.
 
 ## Español
 
@@ -16,7 +16,7 @@
 
 ### 2. Antes de actualizar (preflight y backup)
 
-1. **Lee las release notes:** [CHANGELOG.md](../CHANGELOG.md), este documento y los cambios de seguridad de Dashild/Upstram aplicables (`docs/upstream-feedback.md`). Confirma la versión destino (`package.json`/`dashild.json`) y si hay migraciones nuevas en `prisma/migrations`.
+1. **Lee las release notes:** [CHANGELOG.md](../CHANGELOG.md), este documento y los cambios de seguridad de Dashild/Upstram aplicables (`docs/upstream-feedback.md`). Confirma la versión destino (`package.json`/`dashild.json`) y si hay migraciones nuevas en `prisma/migrations`. En H5 destacan `20261227110000_h5_dashboard_preferences` (añade `User.dashboardPreferences` JSONB nullable) y `20261227110100_h5_report_permissions` (inserta permisos `report.*` en roles built-in); ambas son expand compatibles y las aplica `ops:upgrade`/`db:deploy`.
 2. **Preflight sin escribir:**
    ```sh
    pnpm ops:doctor --ops-env-file /ruta/prod.env
@@ -90,7 +90,7 @@ Sigue las instrucciones `rollback.instructions` que devuelve `ops:upgrade` si fa
    - Exige `--yes` **y** `--confirm <nombre-base>` (o `OPS_CONFIRM=<nombre-base>`). Rechaza bases de sistema y, si el destino coincide con `DATABASE_URL` **o** `DIRECT_URL` (host/puerto/base), exige `--replace-active` en ventana autorizada.
    - Si existe `<backup>.sha256` se verifica antes de descifrar/restaurar: un hash incorrecto o archivo malformado aborta; si falta se avisa `backup_checksum_missing`. En backups cifrados el checksum se calcula sobre el archivo cifrado y la autenticación GCM valida la clave (clave incorrecta falla).
    - `--dry-run` **no crea la base destino** (`--create-db` no se ejecuta), no conecta a PostgreSQL ni descifra a disco: valida archivo, checksum, cabecera/GCM si está cifrado, herramientas y destino, y devuelve plan/avisos (los errores de confirmación se muestran como avisos; URL inválida/base reservada son errores). Solo en ejecución real se ejecuta `ensureTargetDatabase`/`CREATE DATABASE` y, si está cifrado, el descifrado a un temporal que se elimina al terminar.
-   - Flujo real: `pg_restore --clean --if-exists --no-owner --no-privileges` → `prisma migrate deploy` si el backup es anterior al código → `scripts/privacy-restore.ts --apply` (reaplica anonimizaciones, revoca tokens y audita sin PII; omitible solo excepcionalmente con `--skip-privacy-reapply`) → `verifyMigrationData` (`db:verify`).
+   - Flujo real: `pg_restore --clean --if-exists --single-transaction --no-owner --no-privileges` (B3 resuelto: rollback completo si falla cualquier objeto; sin restauración paralela) → `prisma migrate deploy` si el backup es anterior al código → `scripts/privacy-restore.ts --apply` (reaplica anonimizaciones, revoca tokens y audita sin PII; omitible solo excepcionalmente con `--skip-privacy-reapply`) → `verifyMigrationData` (`db:verify`). **Matiz de versión:** alinea `pg_restore` con el servidor (p. ej. `postgresql-client-16` para PostgreSQL 16); un dump de `pg_dump` 18 con `SET transaction_timeout` contra PG16 no se puede restaurar con `--single-transaction` aunque el error sea no fatal sin la opción. El `--dry-run` incluye `--single-transaction` en el plan.
    - Tolerancia estricta de `pg_restore`: solo se aceptan el error exacto `transaction_timeout` y la forma acotada `pg_restore: error: [could not execute query: ERROR: ]<objeto> "..." does not exist, skipping`; cualquier otro error (o una frase benigna dentro de un error más largo) aborta, incluso con status 0.
    - Timeouts: probe de `pg_dump`/`pg_restore` 5 s, `pg_dump` 30 min (`PG_DUMP_TIMEOUT_MS` es constante de código, no variable de entorno), `pg_restore --list` 60 s y `pg_restore` de restore 30 min internos.
 2. **Restore de emergencia sobre la base activa:** mismo comando con `RESTORE_DATABASE_URL` igual a la base activa, `--replace-active --yes --confirm <base>`, tras pausar app/scheduler y confirmar. Después reaplica privacidad/`db:verify`, arranca smoke y reabre tráfico solo si todo está en verde.
@@ -133,12 +133,14 @@ pnpm business:import --in /ruta/paquete-negocio --replace --yes
 
 ### 6. Límites conocidos y próximos pasos
 
-- Sin ensayo real de upgrade/rollback en staging Netlify y Docker/VPS; sin RPO/RTO medidos (`BC-OPS-01`/`BC-TEST-01`).
+- **Docker real validado localmente con Docker+PostgreSQL 16 (no staging)**; sin ensayo real de upgrade/rollback en staging Netlify/Neon/VPS productivo; sin RPO/RTO de staging medidos (`BC-OPS-01`/`BC-TEST-01`).
 - `ops:upgrade` no automatiza rollback tras fallo: devuelve instrucciones y no borra datos.
 - Los backups antiguos sin ledger externo no permiten reconstruir anonimizaciones/redacciones; la reaplicación de `AuditRedaction` es manual.
 - Retención de backups/ledger y RPO/RTO pendientes de validación legal y ensayo en staging.
 - El manifiesto automático de checksums de archivos de release para el upgrade queda ligado a los gates de release H7 (`BC-REL-01`); no se afirma que exista.
-- Licencias/assets: revisión legal/DJ y `LICENSE` definitivo pendientes (`BC-LIC-01`); ver [commercial-policy.md](commercial-policy.md).
+- H5 implementado y verificado (`BC-CAL-01`/`BC-DASH-01`/`BC-REP-01`; E2E `h5.spec.ts` 5/5; E2E Norte 48/1 skipped y Centro 17/1 skipped; builds Norte/Centro exit 0; `BC-A11Y-01` con límite explícito de lector de pantalla/WebKit host); H7 siguiente/no iniciado y reunión con Alex pendiente.
+- Dashild `0.1.0-alpha.28` integrado (`pnpm dashild upgrade --to 0.1.0-alpha.28`; `dashild doctor` 0/0; #25–#28 cerrados e integrados; `jsonFieldWidgetPreferences`/`WidgetPreferencesSaveResult`/`PageDefinition<TUser>`; `panel-a11y.tsx` retirado y `panel-a11y.css` solo `:focus-visible`/CalendarKit; `pnpm-workspace.yaml` con alpha.28 en `minimumReleaseAgeExclude` y builders opcionales denegados).
+- Licencias/assets: revisión legal/DJ, `LICENSE` definitivo y confirmación formal de autoría/cesión de assets propios pendientes (`BC-LIC-01`); imágenes Norte ya propias sin stock Unsplash en el repo; ver [commercial-policy.md](commercial-policy.md).
 
 ---
 
@@ -154,7 +156,7 @@ pnpm business:import --in /ruta/paquete-negocio --replace --yes
 
 ### 2. Before upgrading (preflight and backup)
 
-1. **Read release notes:** [CHANGELOG.md](../CHANGELOG.md), this guide and applicable Dashild/upstream security changes (`docs/upstream-feedback.md`). Confirm target version (`package.json`/`dashild.json`) and whether there are new migrations in `prisma/migrations`.
+1. **Read release notes:** [CHANGELOG.md](../CHANGELOG.md), this guide and applicable Dashild/upstream security changes (`docs/upstream-feedback.md`). Confirm target version (`package.json`/`dashild.json`) and whether there are new migrations in `prisma/migrations`. H5 includes `20261227110000_h5_dashboard_preferences` (nullable JSONB `User.dashboardPreferences`) and `20261227110100_h5_report_permissions` (inserts `report.*` permissions for built-in roles); both are expand-compatible and applied by `ops:upgrade`/`db:deploy`.
 2. **Read-only preflight:**
    ```sh
    pnpm ops:doctor --ops-env-file /path/to/prod.env
@@ -228,7 +230,7 @@ Follow `rollback.instructions` returned by a failed `ops:upgrade`. Never restore
    - Requires `--yes` **and** `--confirm <database>` (or `OPS_CONFIRM=<database>`). Rejects system DBs and, if target matches `DATABASE_URL` **or** `DIRECT_URL` (host/port/database), requires `--replace-active` in an authorised window.
    - If `<backup>.sha256` exists it is verified before decrypting/restoring: a mismatched hash or malformed file aborts; if missing, `backup_checksum_missing` is warned. For encrypted backups the checksum is computed over the encrypted file and GCM authenticates the key (wrong key fails).
    - `--dry-run` **does not create the target database** (`--create-db` is not executed), does not connect to PostgreSQL and does not decrypt to disk: it validates file, checksum, encrypted header/GCM, tools and target and returns a plan/warnings (confirmation errors are shown as warnings; invalid URL/reserved DB are errors). Only a real run executes `ensureTargetDatabase`/`CREATE DATABASE` and, when encrypted, decrypts to a temporary file removed on completion.
-   - Real flow: `pg_restore --clean --if-exists --no-owner --no-privileges` → `prisma migrate deploy` if backup predates deployed code → `scripts/privacy-restore.ts --apply` (reapplies anonymisations, revokes tokens and audits without PII; skippable only exceptionally via `--skip-privacy-reapply`) → `verifyMigrationData` (`db:verify`).
+   - Real flow: `pg_restore --clean --if-exists --single-transaction --no-owner --no-privileges` (B3 resolved: full rollback if any object fails; no parallel restore) → `prisma migrate deploy` if backup predates deployed code → `scripts/privacy-restore.ts --apply` (reapplies anonymisations, revokes tokens and audits without PII; skippable only exceptionally via `--skip-privacy-reapply`) → `verifyMigrationData` (`db:verify`). **Version note:** align `pg_restore` with the server (e.g. `postgresql-client-16` for PostgreSQL 16); a `pg_dump` 18 dump with `SET transaction_timeout` against PG16 cannot be restored with `--single-transaction` even though the error is non-fatal without the option. `--dry-run` includes `--single-transaction` in its plan.
    - Strict `pg_restore` tolerance: only the exact `transaction_timeout` error and the narrow `pg_restore: error: [could not execute query: ERROR: ]<object> "..." does not exist, skipping` form are accepted; any other error (or a benign phrase inside a longer error) aborts, even with status 0.
    - Timeouts: `pg_dump`/`pg_restore` probe 5 s, `pg_dump` 30 min (`PG_DUMP_TIMEOUT_MS` is a code constant, not an environment variable), `pg_restore --list` 60 s and the restore `pg_restore` run 30 min internally.
 2. **Emergency restore over the active database:** same command with `RESTORE_DATABASE_URL` equal to the active DB, `--replace-active --yes --confirm <db>`, after pausing app/scheduler and confirming. Then reapply privacy/`db:verify`, run smoke and reopen traffic only when green.
@@ -271,9 +273,11 @@ pnpm business:import --in /path/to/business-package --replace --yes
 
 ### 6. Known limits and next steps
 
-- No real upgrade/rollback rehearsal on Netlify or Docker/VPS staging; no measured RPO/RTO (`BC-OPS-01`/`BC-TEST-01`).
+- **Docker real validated locally with Docker+PostgreSQL 16 (not staging)**; no real upgrade/rollback rehearsal on Netlify/Neon/VPS production staging; no staging RPO/RTO measured (`BC-OPS-01`/`BC-TEST-01`).
 - `ops:upgrade` does not auto-rollback on failure: it returns instructions and never deletes data.
 - Old backups without an external ledger cannot reconstruct anonymisations/redactions; `AuditRedaction` reapplication is manual.
 - Backup/ledger retention and RPO/RTO await legal validation and staging rehearsal.
 - Automated release file checksum manifest for upgrades is tied to H7 release gates (`BC-REL-01`); it is not claimed to exist.
-- Licences/assets: legal/DJ review and definitive `LICENSE` pending (`BC-LIC-01`); see [commercial-policy.md](commercial-policy.md).
+- H5 implemented and verified (`BC-CAL-01`/`BC-DASH-01`/`BC-REP-01`; E2E `h5.spec.ts` 5/5; E2E Norte 48/1 skipped and Centro 17/1 skipped; Norte/Centro builds exit 0; `BC-A11Y-01` with explicit screen-reader/WebKit host limit); H7 next/not started and Alex meeting pending.
+- Dashild `0.1.0-alpha.28` integrated (`pnpm dashild upgrade --to 0.1.0-alpha.28`; `dashild doctor` 0/0; #25–#28 closed and integrated; `jsonFieldWidgetPreferences`/`WidgetPreferencesSaveResult`/`PageDefinition<TUser>`; `panel-a11y.tsx` removed and `panel-a11y.css` only `:focus-visible`/CalendarKit; `pnpm-workspace.yaml` has alpha.28 in `minimumReleaseAgeExclude` and optional builders denied).
+- Licences/assets: legal/DJ review, definitive `LICENSE`, formal authorship/assignment confirmation for own assets (Norte images already replaced with own illustrations, no Unsplash stock in repo) pending (`BC-LIC-01`); see [commercial-policy.md](commercial-policy.md).

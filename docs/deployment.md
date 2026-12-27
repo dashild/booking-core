@@ -52,13 +52,14 @@ La demo pública se activa con variables de entorno y una Scheduled Function de 
    - `DEMO_MODE=true`
    - `DEMO_ADMIN_EMAIL=demo@nortebarberia.test` (correo público de la cuenta demo; `.test` evita envíos reales)
    - `DEMO_ADMIN_PASSWORD=<contraseña pública de 12 a 128 caracteres>`
-   - `DEMO_ALLOWED_DB_HOSTS=<host pooled>,<host directo>` con los hosts de la rama Neon de demo (separados por coma). La app falla cerrada si falta o no coincide con el host de `DATABASE_URL`; nunca apuntes el modo demo a la base de un cliente.
+   - `DEMO_ALLOWED_DB_HOSTS=<host pooled>,<host directo>` con los hosts de la rama Neon de demo (separados por coma) **y** `DEMO_ALLOWED_DB_NAMES=<nombre-base-demo>` con el/los nombres exactos de base (separados por coma). La app falla cerrada si falta o no coinciden host **y** nombre; el hostname solo no basta. Nunca apuntes el modo demo a la base de un cliente.
    - `DEMO_TEMPLATE_SLUG=norte-barberia` o `centro-estetica` (opcional; por defecto `norte-barberia`; un valor desconocido falla cerrado).
    - `DATABASE_URL` / `DIRECT_URL` apuntando a la base de demo.
-4. Ejecuta una vez la carga/reinicio inicial contra esa base (con la URL directa de Neon). `demo:seed`, `demo:cleanup` y `demo:reset` exigen `DEMO_MODE=true` **y** `DEMO_ALLOWED_DB_HOSTS` (fail-closed si falta o no coincide el host); `seed`/`cleanup` también exigen `DEMO_SEED=true`/`DEMO_CLEANUP=true`:
+4. Ejecuta una vez la carga/reinicio inicial contra esa base (con la URL directa de Neon). `demo:seed`, `demo:cleanup` y `demo:reset` exigen `DEMO_MODE=true` **y** `DEMO_ALLOWED_DB_HOSTS` + `DEMO_ALLOWED_DB_NAMES` (fail-closed si falta o no coinciden host y nombre exacto de base); `seed`/`cleanup` también exigen `DEMO_SEED=true`/`DEMO_CLEANUP=true`:
 
 ```sh
 DEMO_MODE=true DEMO_ALLOWED_DB_HOSTS="<host pooled>,<host directo>" \
+DEMO_ALLOWED_DB_NAMES="<nombre-base-demo>" \
 DEMO_ADMIN_EMAIL=demo@nortebarberia.test \
 DEMO_ADMIN_PASSWORD='<contraseña>' DATABASE_URL="$DEMO_DATABASE_URL" \
 DIRECT_URL="$DEMO_DATABASE_URL" pnpm demo:reset
@@ -79,7 +80,7 @@ DIRECT_URL="$DEMO_DATABASE_URL" pnpm demo:reset
 - La cuenta administradora de la demo no puede cambiar su correo, rol, estado activo ni contraseña desde la interfaz ni por los endpoints de Better Auth (`change-password`, `set-password`, `update-user`, `change-email`, `delete-user`, `reset-password`, `request-password-reset`, `send-verification-email`); cualquier intento se rechaza. Tampoco se pueden crear ni ascender administradores desde Personal. El resto de cambios de visitantes se revierte en el siguiente reinicio.
 - Los endpoints de escritura del panel, subidas de medios, ajustes y creación rápida tienen límites de tasa adicionales por IP en modo demo (60 escrituras / 10 min y 15 subidas / 10 min).
 - `robots.txt` bloquea todo el sitio, `sitemap.xml` queda vacío y las páginas llevan `X-Robots-Tag`/metadata `noindex, nofollow` solo con `DEMO_MODE=true`: la demo no se indexa como negocio real.
-- El reinicio, seed, cleanup y los endpoints de auth comprueban `DEMO_ALLOWED_DB_HOSTS` antes de tocar la base. `demo:seed` y `demo:cleanup` exigen `DEMO_MODE=true` + aislamiento y fallan cerrados si faltan; `demoStaffChangeError` bloquea cualquier cambio de personal si `DEMO_MODE=true` no tiene credenciales demo válidas. El reinicio solo lo ejecuta la Scheduled Function `demo-reset` (no hay ruta pública `/api/demo/reset`); si falla, los logs muestran `demo-reset failed` y los datos anteriores permanecen.
+- El reinicio, seed, cleanup y los endpoints de auth comprueban `DEMO_ALLOWED_DB_HOSTS` **y** `DEMO_ALLOWED_DB_NAMES` antes de tocar la base. `demo:seed` y `demo:cleanup` exigen `DEMO_MODE=true` + aislamiento (host y nombre exactos) y fallan cerrados si faltan; `demoStaffChangeError` bloquea cualquier cambio de personal si `DEMO_MODE=true` no tiene credenciales demo válidas. El reinicio solo lo ejecuta la Scheduled Function `demo-reset` (no hay ruta pública `/api/demo/reset`); si falla, los logs muestran `demo-reset failed` y los datos anteriores permanecen.
 - Si quieres cambiar la frecuencia a 12 horas, edita el `schedule` de `netlify/functions/demo-reset.mts` a `0 */12 * * *` y `DEMO_RESET_HOURS`/`DEMO_RESET_SCHEDULE` en `src/domain/demo-schedule.ts` (la etiqueta visible se actualiza con esa constante).
 - El reinicio es atómico (`TRUNCATE ...` + seed dentro de una transacción), invalida sesiones activas y tarda ~2–6 s en Neon. En Netlify Free la función añade 4 invocaciones/día (o 2 con 12 h); no está expuesta como endpoint HTTP público.
 
