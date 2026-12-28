@@ -23,6 +23,7 @@ import { bookingResource } from "../../src/dashild/resources/booking";
 import { customerResource } from "../../src/dashild/resources/customer";
 import { staffResource } from "../../src/dashild/resources/staff";
 import { policies } from "../../src/dashild/policies";
+import { freshAuthHeaders } from "./helpers/auth-headers";
 
 const created = {
   users: [] as string[],
@@ -40,7 +41,7 @@ async function createUser(role: string, label: string) {
       emailVerified: true,
       role,
     },
-    select: { id: true, role: true },
+    select: { id: true, role: true, email: true },
   });
   created.users.push(user.id);
   return user;
@@ -196,6 +197,7 @@ test("RBAC: matriz integrada y adaptador Dashild delegando en el mismo evaluador
 test("RBAC: rol personalizado, excepciones allow/deny, sincronía Staff.panelRole y no usar panelRole como autorización", async () => {
   try {
     const owner = await createUser("owner", "rbac-owner-custom");
+    const ownerHeaders = await freshAuthHeaders(owner);
     const target = await createUser("customer", "rbac-target");
     const staff = await prisma.staff.create({
       data: {
@@ -241,6 +243,7 @@ test("RBAC: rol personalizado, excepciones allow/deny, sincronía Staff.panelRol
       userId: target.id,
       roleKey,
       actorUserId: owner.id,
+      headers: ownerHeaders,
     });
     const assigned = await loadAuthorization(prisma, target.id);
     assert.equal(assigned.role, roleKey);
@@ -322,6 +325,7 @@ test("RBAC: rol personalizado, excepciones allow/deny, sincronía Staff.panelRol
       userId: target.id,
       roleKey: "customer",
       actorUserId: owner.id,
+      headers: ownerHeaders,
     });
     const back = await prisma.staff.findUniqueOrThrow({
       where: { id: staff.id },
@@ -419,6 +423,7 @@ test("RBAC: staff otras agendas solo con autorización del negocio y excepción 
 test("RBAC: casos de uso de dominio exigen permisos específicos y no solo el rol", async () => {
   try {
     const owner = await createUser("owner", "rbac-owner-domain");
+    const ownerHeaders = await freshAuthHeaders(owner);
     const mergeActor = await createUser("customer", "rbac-merge-actor");
     const noPermActor = await createUser("customer", "rbac-no-perm");
 
@@ -434,6 +439,7 @@ test("RBAC: casos de uso de dominio exigen permisos específicos y no solo el ro
       userId: mergeActor.id,
       roleKey: mergeRole,
       actorUserId: owner.id,
+      headers: ownerHeaders,
     });
 
     const source = await prisma.customer.create({

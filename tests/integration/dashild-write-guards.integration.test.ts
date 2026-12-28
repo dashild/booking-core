@@ -5,6 +5,7 @@ import test from "node:test";
 import { prisma } from "../../src/lib/prisma";
 import { loadAuthorization, assignUserRole, createCustomRole } from "../../src/domain/rbac";
 import { createRuntime } from "../../src/dashild/runtime";
+import { freshAuthHeaders } from "./helpers/auth-headers";
 
 type Fixture = {
   userIds: string[];
@@ -33,12 +34,13 @@ async function makeUser(role: string, label: string) {
       emailVerified: true,
       role,
     },
-    select: { id: true, role: true },
+    select: { id: true, role: true, email: true },
   });
   created.userIds.push(user.id);
   const authorization = await loadAuthorization(prisma, user.id);
   return {
     id: user.id,
+    email: user.email,
     roles: [user.role],
     permissions: authorization.permissions,
   };
@@ -283,6 +285,7 @@ test("BC-SEC-06: Customer genérico no permite editar contacto/notas sin permiso
       userId: limited.id,
       roleKey,
       actorUserId: owner.id,
+      headers: await freshAuthHeaders(owner),
     });
     const limitedAuth = await loadAuthorization(prisma, limited.id);
     const limitedUser = {

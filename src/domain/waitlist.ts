@@ -24,6 +24,7 @@ import {
 } from "./booking-quote";
 import { createResourceOnlyBooking } from "./resources";
 import { enrollGroupSession } from "./group-sessions";
+import { requireUserPermission } from "./rbac";
 
 type DbClient = Prisma.TransactionClient | PrismaClient;
 
@@ -192,6 +193,9 @@ export async function createWaitlistEntry(
     );
   }
   return prisma.$transaction(async (tx) => {
+    if (input.actorUserId) {
+      await requireUserPermission(tx, input.actorUserId, "booking.manage");
+    }
     if (input.customerId) {
       const customer = await tx.customer.findUnique({
         where: { id: input.customerId },

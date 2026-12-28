@@ -19,12 +19,14 @@ import { AUDIT_EVENT_TYPES } from "../../src/domain/audit";
 import {
   ALL_PERMISSIONS,
   PermissionDeniedError,
+  RbacError,
   assignUserRole,
   createCustomRole,
+  loadAuthorization,
   setUserPermissionException,
   updateCustomRolePermissions,
 } from "../../src/domain/rbac";
-import { writeHooks } from "../../src/dashild/hooks";
+import { saveStaffBeforeSave } from "../../src/dashild/hooks";
 import { customerAccountActions } from "../../src/dashild/actions/customer-accounts";
 import { customerCsvActions } from "../../src/dashild/actions/customer-csv";
 import { customerResource } from "../../src/dashild/resources/customer";
@@ -56,6 +58,10 @@ import {
 import { prisma } from "../../src/lib/prisma";
 import { rateLimitKey } from "../../src/lib/rate-limit-store";
 import { GET as authGet, POST as authPost } from "../../src/app/api/auth/[...all]/route";
+import {
+  freshAuthHeaders,
+  makeAuthSessionStale,
+} from "./helpers/auth-headers";
 
 const PASSWORD = "Clave-Segura-2026!";
 
@@ -898,6 +904,7 @@ test("auth-security: cambios RBAC revocan sesiones afectadas y auditan", async (
     userId: target.id,
     roleKey,
     actorUserId: owner.id,
+    headers: await freshAuthHeaders(owner),
   });
   assert.equal(await prisma.session.count({ where: { userId: target.id } }), 0);
   const roleAudit = await prisma.auditEvent.findFirstOrThrow({
@@ -962,6 +969,7 @@ test("auth-security: cambios RBAC revocan sesiones afectadas y auditan", async (
 
 test("auth-security: hooks de Staff revocan sesiones en cambio de rol y de correo", async () => {
   const owner = await createUser("owner");
+  const ownerHeaders = await freshAuthHeaders(owner);
   const target = await createUser("staff");
   const staff = await prisma.staff.create({
     data: {
@@ -981,24 +989,27 @@ test("auth-security: hooks de Staff revocan sesiones en cambio de rol y de corre
     roles: ["owner"],
     permissions: [...ALL_PERMISSIONS],
   };
-  const beforeSave = writeHooks.Staff?.beforeSave;
+  const beforeSave = saveStaffBeforeSave;
   assert.ok(beforeSave);
 
   await createSession(target.id);
   await createSession(target.id);
-  const roleResult = await beforeSave({
-    resource: staffResource,
-    db: prisma,
-    user: actorUser,
-    values: {
-      email: target.email,
-      firstName: "Personal",
-      lastName: "Prueba",
-      panelRole: "receptionist",
+  const roleResult = await beforeSave(
+    {
+      resource: staffResource,
+      db: prisma,
+      user: actorUser,
+      values: {
+        email: target.email,
+        firstName: "Personal",
+        lastName: "Prueba",
+        panelRole: "receptionist",
+      },
+      mode: "update",
+      id: staff.id,
     },
-    mode: "update",
-    id: staff.id,
-  });
+    { headers: ownerHeaders },
+  );
   assert.ok(typeof roleResult === "object" && roleResult !== null);
   assert.equal(await prisma.session.count({ where: { userId: target.id } }), 0);
   const updated = await prisma.user.findUniqueOrThrow({
@@ -1029,19 +1040,22 @@ test("auth-security: hooks de Staff revocan sesiones en cambio de rol y de corre
 
   const newEmail = `staff-new-${randomUUID().slice(0, 8)}@example.test`;
   await createSession(target.id);
-  await beforeSave({
-    resource: staffResource,
-    db: prisma,
-    user: actorUser,
-    values: {
-      email: newEmail,
-      firstName: "Personal",
-      lastName: "Prueba",
-      panelRole: "receptionist",
+  await beforeSave(
+    {
+      resource: staffResource,
+      db: prisma,
+      user: actorUser,
+      values: {
+        email: newEmail,
+        firstName: "Personal",
+        lastName: "Prueba",
+        panelRole: "receptionist",
+      },
+      mode: "update",
+      id: staff.id,
     },
-    mode: "update",
-    id: staff.id,
-  });
+    { headers: ownerHeaders },
+  );
   assert.equal(await prisma.session.count({ where: { userId: target.id } }), 0);
   const emailChanged = await prisma.user.findUniqueOrThrow({
     where: { id: target.id },
@@ -1058,6 +1072,167 @@ test("auth-security: hooks de Staff revocan sesiones en cambio de rol y de corre
   assert.equal(
     (sessionAudit.newValues as Record<string, unknown>).scope,
     "staff_email_change",
+  );
+});
+
+test("auth-security: cambio de rol exige rbac.manage, propietario para owner y step-up fresco", async () => {
+  const owner = await createUser("owner");
+  const ownerHeaders = await freshAuthHeaders(owner);
+  const target = await createUser("staff");
+  const staff = await prisma.staff.create({
+    data: {
+      firstName: "Rol",
+      lastName: "Guard",
+      email: target.email,
+      panelRole: "staff",
+      userId: target.id,
+    },
+    select: { id: true },
+  });
+  createdStaffIds.push(staff.id);
+  const staffValues = {
+    email: target.email,
+    firstName: "Rol",
+    lastName: "Guard",
+  };
+
+  // Un rol personalizado con staff.manage pero sin rbac.manage no puede conceder owner.
+  const staffManagerRole = `staff_mgr_${randomUUID().slice(0, 8)}`;
+  createdRoleKeys.push(staffManagerRole);
+  await createCustomRole({
+    key: staffManagerRole,
+    name: "Gestor de personal",
+    permissions: ["panel.access", "staff.manage"],
+    actorUserId: owner.id,
+  });
+  const limited = await createUser("customer");
+  await assignUserRole({
+    userId: limited.id,
+    roleKey: staffManagerRole,
+    actorUserId: owner.id,
+    headers: ownerHeaders,
+  });
+  const limitedAuth = await loadAuthorization(prisma, limited.id);
+  const limitedActor = {
+    id: limited.id,
+    email: limited.email,
+    name: "Limited",
+    roles: [limitedAuth.role],
+    permissions: limitedAuth.permissions,
+  };
+  const limitedHeaders = await freshAuthHeaders(limited);
+  await assert.rejects(
+    saveStaffBeforeSave(
+      {
+        resource: staffResource,
+        db: prisma,
+        user: limitedActor,
+        values: { ...staffValues, panelRole: "owner" },
+        mode: "update",
+        id: staff.id,
+      },
+      { headers: limitedHeaders },
+    ),
+    (error: unknown) => error instanceof PermissionDeniedError,
+  );
+  assert.equal(
+    (await prisma.user.findUniqueOrThrow({ where: { id: target.id }, select: { role: true } }))
+      .role,
+    "staff",
+  );
+
+  // Un rol con rbac.manage que no es owner tampoco puede conceder owner.
+  const roleManagerRole = `role_mgr_${randomUUID().slice(0, 8)}`;
+  createdRoleKeys.push(roleManagerRole);
+  await createCustomRole({
+    key: roleManagerRole,
+    name: "Gestor RBAC no propietario",
+    permissions: ["panel.access", "staff.manage", "rbac.manage"],
+    actorUserId: owner.id,
+  });
+  const manager = await createUser("customer");
+  await assignUserRole({
+    userId: manager.id,
+    roleKey: roleManagerRole,
+    actorUserId: owner.id,
+    headers: ownerHeaders,
+  });
+  const managerAuth = await loadAuthorization(prisma, manager.id);
+  const managerActor = {
+    id: manager.id,
+    email: manager.email,
+    name: "Manager",
+    roles: [managerAuth.role],
+    permissions: managerAuth.permissions,
+  };
+  const managerHeaders = await freshAuthHeaders(manager);
+  await assert.rejects(
+    saveStaffBeforeSave(
+      {
+        resource: staffResource,
+        db: prisma,
+        user: managerActor,
+        values: { ...staffValues, panelRole: "owner" },
+        mode: "update",
+        id: staff.id,
+      },
+      { headers: managerHeaders },
+    ),
+    (error: unknown) => error instanceof RbacError,
+  );
+  assert.equal(
+    (await prisma.user.findUniqueOrThrow({ where: { id: target.id }, select: { role: true } }))
+      .role,
+    "staff",
+  );
+
+  // Owner con sesión caducada no puede cambiar el rol: StepUpRequired.
+  const ownerActor = {
+    id: owner.id,
+    email: owner.email,
+    name: "Owner",
+    roles: ["owner"],
+    permissions: [...ALL_PERMISSIONS],
+  };
+  const staleHeaders = await freshAuthHeaders(owner);
+  await makeAuthSessionStale(staleHeaders);
+  await assert.rejects(
+    saveStaffBeforeSave(
+      {
+        resource: staffResource,
+        db: prisma,
+        user: ownerActor,
+        values: { ...staffValues, panelRole: "receptionist" },
+        mode: "update",
+        id: staff.id,
+      },
+      { headers: staleHeaders },
+    ),
+    (error: unknown) => error instanceof StepUpRequiredError,
+  );
+  assert.equal(
+    (await prisma.user.findUniqueOrThrow({ where: { id: target.id }, select: { role: true } }))
+      .role,
+    "staff",
+  );
+
+  // Owner fresco con rbac.manage sí puede cambiar el rol.
+  const allowed = await saveStaffBeforeSave(
+    {
+      resource: staffResource,
+      db: prisma,
+      user: ownerActor,
+      values: { ...staffValues, panelRole: "receptionist" },
+      mode: "update",
+      id: staff.id,
+    },
+    { headers: ownerHeaders },
+  );
+  assert.ok(typeof allowed === "object" && allowed !== null);
+  assert.equal(
+    (await prisma.user.findUniqueOrThrow({ where: { id: target.id }, select: { role: true } }))
+      .role,
+    "receptionist",
   );
 });
 

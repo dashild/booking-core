@@ -611,67 +611,158 @@ export async function deleteCustomRole(input: {
   });
 }
 
-export async function assignUserRole(input: {
+async function assertRoleChangeControls(input: {
+  authorization: LoadedAuthorization;
+  previousRole: string | null;
+  nextRole: string | null;
+  targetUserId?: string | null;
+  headers?: Headers;
+  now?: Date;
+}): Promise<void> {
+  const { authorization } = input;
+  const actorIsOwner = authorization.role === "owner";
+  const touchesOwner =
+    input.previousRole === "owner" || input.nextRole === "owner";
+  if (touchesOwner && !actorIsOwner) {
+    throw new RbacError(
+      "Solo un administrador propietario puede conceder o modificar el acceso de administrador.",
+    );
+  }
+  if (
+    input.targetUserId &&
+    input.targetUserId === authorization.userId &&
+    input.previousRole !== input.nextRole
+  ) {
+    throw new RbacError("No puedes cambiar tu propio rol.");
+  }
+  const { assertSecurityPolicyChangeAllowed } = await import("../lib/auth-security");
+  await assertSecurityPolicyChangeAllowed(
+    { id: authorization.userId, role: authorization.role },
+    input.headers,
+    input.now,
+  );
+}
+
+/**
+ * Autoridad única para cambios de rol de usuario: exige `rbac.manage`,
+ * impide que un no-owner conceda/modifique owner o se cambie el rol a sí
+ * mismo, y exige MFA/step-up fresco. Para cambios sobre un usuario existente
+ * usar `assignUserRole`/`assignUserRoleInTransaction`; esta función cubre las
+ * operaciones de alta/retirada de acceso desde el adaptador.
+ */
+export async function assertRoleChangeAllowed(
+  db: DbClient,
+  input: {
+    actorUserId: string;
+    previousRole?: string | null;
+    nextRole?: string | null;
+    targetUserId?: string | null;
+    headers?: Headers;
+    now?: Date;
+  },
+): Promise<LoadedAuthorization> {
+  const authorization = await requireUserPermission(db, input.actorUserId, "rbac.manage");
+  await assertRoleChangeControls({
+    authorization,
+    previousRole: input.previousRole ?? null,
+    nextRole: input.nextRole ?? null,
+    targetUserId: input.targetUserId ?? null,
+    headers: input.headers,
+    now: input.now,
+  });
+  return authorization;
+}
+
+export interface AssignUserRoleInput {
   userId: string;
   roleKey: string;
   actorUserId: string;
-}): Promise<void> {
+  reason?: string | null;
+  headers?: Headers;
+  now?: Date;
+}
+
+export async function assignUserRoleInTransaction(
+  tx: Prisma.TransactionClient,
+  input: AssignUserRoleInput,
+): Promise<void> {
   const roleKey = normalizeRoleKey(input.roleKey);
-  await prisma.$transaction(async (tx) => {
-    const authorization = await requireUserPermission(tx, input.actorUserId, "rbac.manage");
-    const [user, role] = await Promise.all([
-      tx.user.findUnique({
-        where: { id: input.userId },
-        select: { id: true, role: true },
-      }),
-      tx.role.findUnique({ where: { key: roleKey }, select: { key: true } }),
-    ]);
-    if (!user) throw new RbacError("Usuario no encontrado.");
-    if (!role) throw new RbacError("Rol no encontrado.");
-    if (user.role === roleKey) return;
-    await assertNotLastRbacManager(tx, user.id);
-    await tx.user.update({
-      where: { id: user.id },
-      data: { role: roleKey },
-    });
-    // Staff.panelRole es un espejo de presentación, nunca la fuente de autorización.
-    await tx.staff.updateMany({
-      where: { userId: user.id },
-      data: { panelRole: roleKey === "customer" ? null : roleKey },
-    });
-    const actor = await resolveAuditActor(tx, {
-      actorUserId: input.actorUserId,
-      actorRole: authorization.role,
-      channel: "panel",
-    });
-    const revokedSessions = await revokeSessionsForRbac(tx, {
-      userId: user.id,
-      actor,
-      reason: "Rol de usuario actualizado",
-      scope: "role_change",
-    });
-    await writeAuditEvent(tx, {
-      eventType: AUDIT_EVENT_TYPES.rbacUserRoleChanged,
-      entityType: "User",
-      entityId: user.id,
-      actor,
-      reason: "Rol de usuario actualizado",
-      oldValues: { role: user.role },
-      newValues: { role: roleKey, sessionCount: revokedSessions },
-      customerVisible: false,
-    });
-    await writeRbacSecurityAlert(tx, {
-      actor,
-      entityType: "User",
-      entityId: user.id,
-      reason: "Cambio de rol de usuario",
-      newValues: {
-        role: roleKey,
-        previousRole: user.role,
-        sessionCount: revokedSessions,
-      },
-    });
+  const authorization = await requireUserPermission(tx, input.actorUserId, "rbac.manage");
+  const [user, role] = await Promise.all([
+    tx.user.findUnique({
+      where: { id: input.userId },
+      select: { id: true, role: true },
+    }),
+    tx.role.findUnique({ where: { key: roleKey }, select: { key: true } }),
+  ]);
+  if (!user) throw new RbacError("Usuario no encontrado.");
+  if (!role) throw new RbacError("Rol no encontrado.");
+  if (user.role === roleKey) return;
+  await assertRoleChangeControls({
+    authorization,
+    previousRole: user.role,
+    nextRole: roleKey,
+    targetUserId: user.id,
+    headers: input.headers,
+    now: input.now,
   });
+  if (user.role === "owner" && roleKey !== "owner") {
+    const otherOwners = await tx.user.count({
+      where: { role: "owner", id: { not: user.id } },
+    });
+    if (otherOwners === 0) {
+      throw new RbacError("Debe existir al menos un administrador.");
+    }
+  }
+  await assertNotLastRbacManager(tx, user.id);
+  await tx.user.update({
+    where: { id: user.id },
+    data: { role: roleKey },
+  });
+  // Staff.panelRole es un espejo de presentación, nunca la fuente de autorización.
+  await tx.staff.updateMany({
+    where: { userId: user.id },
+    data: { panelRole: roleKey === "customer" ? null : roleKey },
+  });
+  const actor = await resolveAuditActor(tx, {
+    actorUserId: input.actorUserId,
+    actorRole: authorization.role,
+    channel: "panel",
+  });
+  const reason = input.reason?.trim() || "Rol de usuario actualizado";
+  const revokedSessions = await revokeSessionsForRbac(tx, {
+    userId: user.id,
+    actor,
+    reason,
+    scope: "role_change",
+    now: input.now,
+  });
+  await writeAuditEvent(tx, {
+    eventType: AUDIT_EVENT_TYPES.rbacUserRoleChanged,
+    entityType: "User",
+    entityId: user.id,
+    actor,
+    reason,
+    oldValues: { role: user.role },
+    newValues: { role: roleKey, sessionCount: revokedSessions },
+    customerVisible: false,
+  });
+  await writeRbacSecurityAlert(tx, {
+    actor,
+    entityType: "User",
+    entityId: user.id,
+    reason: "Cambio de rol de usuario",
+    newValues: {
+      role: roleKey,
+      previousRole: user.role,
+      sessionCount: revokedSessions,
+    },
+    now: input.now,
+  });
+}
+
+export async function assignUserRole(input: AssignUserRoleInput): Promise<void> {
+  await prisma.$transaction((tx) => assignUserRoleInTransaction(tx, input));
 }
 
 export async function setUserPermissionException(input: {

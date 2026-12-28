@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 
 import type { CurrentUser } from "@dashild/core";
-import type { WriteHooks } from "@dashild/core/server";
+import type {
+  SaveHookContext,
+  SaveHookResult,
+  WriteHooks,
+} from "@dashild/core/server";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 import {
@@ -9,7 +13,11 @@ import {
   deleteUserInvitations,
 } from "../domain/customer-invitations";
 import { normalizeOptionalEmail, normalizePhone } from "../domain/phone";
-import { currentUserCan } from "../domain/rbac";
+import {
+  assertRoleChangeAllowed,
+  assignUserRoleInTransaction,
+  currentUserCan,
+} from "../domain/rbac";
 import {
   AUDIT_EVENT_TYPES,
   auditActorFromUser,
@@ -131,6 +139,338 @@ async function auditStaffAuthChange(
   }
 }
 
+export async function saveStaffBeforeSave(
+  context: SaveHookContext<CurrentUser>,
+  options: { headers?: Headers } = {},
+): Promise<SaveHookResult> {
+  const { db, values, mode, id, user } = context;
+  if (
+    !currentUserCan(
+      user as unknown as { permissions?: readonly string[] },
+      "staff.manage",
+    )
+  ) {
+    return { ok: false, message: "No tienes permiso para gestionar el personal." };
+  }
+  const contact = normalizeContact(values, { requirePhone: false });
+  if ("fieldErrors" in contact) return contact;
+  const next = contact.values;
+  const client = db as PrismaClient;
+  const headers = options.headers;
+
+  const manageAccess =
+    mode === "create" || Object.prototype.hasOwnProperty.call(values, "panelRole");
+  if (!manageAccess) return next;
+
+  const existing = id
+    ? await client.staff.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          user: {
+            select: { id: true, email: true, name: true, role: true },
+          },
+        },
+      })
+    : null;
+
+  const parsedRole = await resolvePanelRole(client, next.panelRole);
+  if (!parsedRole.ok) {
+    return { fieldErrors: { panelRole: ["Rol de acceso no válido."] } };
+  }
+  const desiredRole = parsedRole.role;
+  next.panelRole = desiredRole;
+
+  const name = fullName(
+    next.firstName ?? existing?.firstName,
+    next.lastName ?? existing?.lastName,
+  ) || "Equipo";
+  const staffEmail =
+    (typeof next.email === "string" ? next.email.trim().toLowerCase() : "") ||
+    existing?.email?.trim().toLowerCase() ||
+    "";
+  const existingUser = existing?.user ?? null;
+
+  const demoError = demoStaffChangeError({
+    isDemoAdminTarget: isDemoAdminEmail(existingUser?.email),
+    desiredRole,
+    staffEmail,
+    active: next.active,
+    publiclyBookable: next.publiclyBookable,
+  });
+  if (demoError) {
+    return { fieldErrors: { panelRole: [demoError] } };
+  }
+
+  if (!desiredRole) {
+    if (existingUser) {
+      if (existingUser.id === user.id) {
+        return {
+          fieldErrors: {
+            panelRole: ["No puedes quitarte el acceso al panel a ti mismo."],
+          },
+        };
+      }
+      if (existingUser.role === "customer") {
+        return {
+          fieldErrors: {
+            email: ["Esa cuenta pertenece a un cliente, no al personal."],
+          },
+        };
+      }
+      if (existingUser.role === "owner" && (await emailOwnerCount(client)) <= 1) {
+        return {
+          fieldErrors: {
+            panelRole: ["Debe existir al menos un administrador."],
+          },
+        };
+      }
+      const customer = await client.customer.findUnique({
+        where: { userId: existingUser.id },
+        select: { id: true },
+      });
+      if (customer) {
+        return {
+          fieldErrors: {
+            panelRole: [
+              "La cuenta está vinculada a un cliente; no se puede eliminar desde Personal.",
+            ],
+          },
+        };
+      }
+      await assertRoleChangeAllowed(client, {
+        actorUserId: user.id,
+        previousRole: existingUser.role,
+        nextRole: null,
+        targetUserId: existingUser.id,
+        headers,
+      });
+      await client.$transaction(async (tx) => {
+        await deleteUserInvitations(tx, existingUser.id);
+        const revoked = await tx.session.deleteMany({
+          where: { userId: existingUser.id },
+        });
+        await tx.user.delete({ where: { id: existingUser.id } });
+        const actor = auditActorFromUser(user, { channel: "panel" });
+        await writeAuditEvent(tx, {
+          eventType: AUDIT_EVENT_TYPES.rbacUserRoleChanged,
+          entityType: "User",
+          entityId: existingUser.id,
+          actor,
+          reason: "Acceso al panel retirado desde Personal",
+          oldValues: { role: existingUser.role },
+          newValues: { role: null, sessionCount: revoked.count },
+          customerVisible: false,
+        });
+        if (revoked.count > 0) {
+          await writeAuditEvent(tx, {
+            eventType: AUDIT_EVENT_TYPES.securitySessionsRevokedAll,
+            entityType: "User",
+            entityId: existingUser.id,
+            actor,
+            reason: "Acceso al panel retirado desde Personal",
+            newValues: {
+              sessionCount: revoked.count,
+              scope: "staff_unassign",
+            },
+            customerVisible: false,
+          });
+        }
+      });
+    }
+    next.user = null;
+    return next;
+  }
+
+  if (!staffEmail) {
+    return {
+      fieldErrors: {
+        email: ["Añade un correo electrónico para dar acceso al panel."],
+      },
+    };
+  }
+
+  if (existingUser) {
+    if (existingUser.role === "customer") {
+      return {
+        fieldErrors: {
+          email: ["Ese correo pertenece a una cuenta de cliente."],
+        },
+      };
+    }
+    const emailChanged = staffEmail !== existingUser.email.trim().toLowerCase();
+    if (emailChanged) {
+      const clash = await client.user.findUnique({
+        where: { email: staffEmail },
+        select: { id: true },
+      });
+      if (clash && clash.id !== existingUser.id) {
+        return {
+          fieldErrors: {
+            email: ["Ya existe otra cuenta con ese correo electrónico."],
+          },
+        };
+      }
+    }
+    const roleChanged = existingUser.role !== desiredRole;
+    await client.$transaction(async (tx) => {
+      if (roleChanged) {
+        await assignUserRoleInTransaction(tx, {
+          userId: existingUser.id,
+          roleKey: desiredRole,
+          actorUserId: user.id,
+          reason: "Rol de acceso al panel actualizado",
+          headers,
+        });
+      } else if (emailChanged || existingUser.role === "owner") {
+        await assertRoleChangeAllowed(tx, {
+          actorUserId: user.id,
+          previousRole: existingUser.role,
+          nextRole: desiredRole,
+          targetUserId: existingUser.id,
+          headers,
+        });
+      }
+      if (emailChanged) {
+        await tx.user.update({
+          where: { id: existingUser.id },
+          data: { name, email: staffEmail },
+        });
+        const revoked = await tx.session.deleteMany({
+          where: { userId: existingUser.id },
+        });
+        await auditStaffAuthChange(tx, {
+          userId: existingUser.id,
+          actor: auditActorFromUser(user, { channel: "panel" }),
+          roleChanged: false,
+          previousRole: existingUser.role,
+          nextRole: desiredRole,
+          emailChanged: true,
+          sessionCount: revoked.count,
+          reason: "Correo de acceso al panel actualizado",
+        });
+      } else if (!roleChanged && name !== existingUser.name) {
+        await tx.user.update({
+          where: { id: existingUser.id },
+          data: { name },
+        });
+      } else if (roleChanged && name !== existingUser.name) {
+        await tx.user.update({
+          where: { id: existingUser.id },
+          data: { name },
+        });
+      }
+    });
+    next.user = existingUser.id;
+    return next;
+  }
+
+  const found = await client.user.findUnique({
+    where: { email: staffEmail },
+    select: {
+      id: true,
+      name: true,
+      role: true,
+      customer: { select: { id: true } },
+      staff: { select: { id: true } },
+    },
+  });
+  if (found) {
+    if (found.role === "customer" || found.customer) {
+      return {
+        fieldErrors: {
+          email: ["Ese correo pertenece a una cuenta de cliente."],
+        },
+      };
+    }
+    if (found.staff && found.staff.id !== id) {
+      return {
+        fieldErrors: {
+          email: ["Ese correo ya está vinculado a otro miembro del personal."],
+        },
+      };
+    }
+    const roleChanged = found.role !== desiredRole;
+    await client.$transaction(async (tx) => {
+      if (roleChanged) {
+        await assignUserRoleInTransaction(tx, {
+          userId: found.id,
+          roleKey: desiredRole,
+          actorUserId: user.id,
+          reason: "Rol de acceso al panel actualizado",
+          headers,
+        });
+      } else {
+        await assertRoleChangeAllowed(tx, {
+          actorUserId: user.id,
+          previousRole: found.role,
+          nextRole: desiredRole,
+          targetUserId: found.id,
+          headers,
+        });
+      }
+      if (found.name !== name) {
+        await tx.user.update({
+          where: { id: found.id },
+          data: { name },
+        });
+      }
+    });
+    next.user = found.id;
+    return next;
+  }
+
+  await assertRoleChangeAllowed(client, {
+    actorUserId: user.id,
+    previousRole: null,
+    nextRole: desiredRole,
+    targetUserId: null,
+    headers,
+  });
+
+  const newUserId = randomUUID();
+  let token = "";
+  await client.$transaction(async (tx) => {
+    await tx.user.create({
+      data: {
+        id: newUserId,
+        name,
+        email: staffEmail,
+        emailVerified: false,
+        role: desiredRole,
+      },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.rbacUserRoleChanged,
+      entityType: "User",
+      entityId: newUserId,
+      actor: auditActorFromUser(user, { channel: "panel" }),
+      reason: "Acceso al panel creado desde Personal",
+      oldValues: { role: null },
+      newValues: { role: desiredRole, sessionCount: 0 },
+      customerVisible: false,
+    });
+    token = await createInvitationRecord(tx, newUserId);
+  });
+  next.user = newUserId;
+  try {
+    await sendTeamInvitationMessage(
+      { email: staffEmail, name },
+      teamInvitationUrl(token),
+      desiredRole,
+    );
+  } catch (error) {
+    console.error("No se pudo enviar la invitación de equipo", {
+      userId: newUserId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return next;
+}
+
 /**
  * Server-only write hooks. They normalize contacts before validation and also
  * cover CSV import, replacing the old hand-written normalization in saveResource.
@@ -159,304 +499,6 @@ export const writeHooks: WriteHooks<CurrentUser> = {
     },
   },
   Staff: {
-    beforeSave: async ({ db, values, mode, id, user }) => {
-      if (
-        !currentUserCan(
-          user as unknown as { permissions?: readonly string[] },
-          "staff.manage",
-        )
-      ) {
-        return { ok: false, message: "No tienes permiso para gestionar el personal." };
-      }
-      const contact = normalizeContact(values, { requirePhone: false });
-      if ("fieldErrors" in contact) return contact;
-      const next = contact.values;
-      const client = db as PrismaClient;
-
-      const manageAccess =
-        mode === "create" || Object.prototype.hasOwnProperty.call(values, "panelRole");
-      if (!manageAccess) return next;
-
-      const existing = id
-        ? await client.staff.findUnique({
-            where: { id },
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              email: true,
-              user: {
-                select: { id: true, email: true, name: true, role: true },
-              },
-            },
-          })
-        : null;
-
-      const parsedRole = await resolvePanelRole(client, next.panelRole);
-      if (!parsedRole.ok) {
-        return { fieldErrors: { panelRole: ["Rol de acceso no válido."] } };
-      }
-      const desiredRole = parsedRole.role;
-      next.panelRole = desiredRole;
-
-      const name = fullName(
-        next.firstName ?? existing?.firstName,
-        next.lastName ?? existing?.lastName,
-      ) || "Equipo";
-      const staffEmail =
-        (typeof next.email === "string" ? next.email.trim().toLowerCase() : "") ||
-        existing?.email?.trim().toLowerCase() ||
-        "";
-      const existingUser = existing?.user ?? null;
-
-      const demoError = demoStaffChangeError({
-        isDemoAdminTarget: isDemoAdminEmail(existingUser?.email),
-        desiredRole,
-        staffEmail,
-        active: next.active,
-        publiclyBookable: next.publiclyBookable,
-      });
-      if (demoError) {
-        return { fieldErrors: { panelRole: [demoError] } };
-      }
-
-      if (!desiredRole) {
-        if (existingUser) {
-          if (existingUser.id === user.id) {
-            return {
-              fieldErrors: {
-                panelRole: ["No puedes quitarte el acceso al panel a ti mismo."],
-              },
-            };
-          }
-          if (existingUser.role === "customer") {
-            return {
-              fieldErrors: {
-                email: ["Esa cuenta pertenece a un cliente, no al personal."],
-              },
-            };
-          }
-          if (existingUser.role === "owner" && (await emailOwnerCount(client)) <= 1) {
-            return {
-              fieldErrors: {
-                panelRole: ["Debe existir al menos un administrador."],
-              },
-            };
-          }
-          const customer = await client.customer.findUnique({
-            where: { userId: existingUser.id },
-            select: { id: true },
-          });
-          if (customer) {
-            return {
-              fieldErrors: {
-                panelRole: [
-                  "La cuenta está vinculada a un cliente; no se puede eliminar desde Personal.",
-                ],
-              },
-            };
-          }
-          await client.$transaction(async (tx) => {
-            await deleteUserInvitations(tx, existingUser.id);
-            const revoked = await tx.session.deleteMany({
-              where: { userId: existingUser.id },
-            });
-            await tx.user.delete({ where: { id: existingUser.id } });
-            const actor = auditActorFromUser(user, { channel: "panel" });
-            await writeAuditEvent(tx, {
-              eventType: AUDIT_EVENT_TYPES.rbacUserRoleChanged,
-              entityType: "User",
-              entityId: existingUser.id,
-              actor,
-              reason: "Acceso al panel retirado desde Personal",
-              oldValues: { role: existingUser.role },
-              newValues: { role: null, sessionCount: revoked.count },
-              customerVisible: false,
-            });
-            if (revoked.count > 0) {
-              await writeAuditEvent(tx, {
-                eventType: AUDIT_EVENT_TYPES.securitySessionsRevokedAll,
-                entityType: "User",
-                entityId: existingUser.id,
-                actor,
-                reason: "Acceso al panel retirado desde Personal",
-                newValues: {
-                  sessionCount: revoked.count,
-                  scope: "staff_unassign",
-                },
-                customerVisible: false,
-              });
-            }
-          });
-        }
-        next.user = null;
-        return next;
-      }
-
-      if (!staffEmail) {
-        return {
-          fieldErrors: {
-            email: ["Añade un correo electrónico para dar acceso al panel."],
-          },
-        };
-      }
-
-      if (existingUser) {
-        if (existingUser.role === "customer") {
-          return {
-            fieldErrors: {
-              email: ["Ese correo pertenece a una cuenta de cliente."],
-            },
-          };
-        }
-        if (
-          existingUser.role === "owner" &&
-          desiredRole !== "owner" &&
-          (await emailOwnerCount(client)) <= 1
-        ) {
-          return {
-            fieldErrors: {
-              panelRole: ["Debe existir al menos un administrador."],
-            },
-          };
-        }
-        if (staffEmail !== existingUser.email.trim().toLowerCase()) {
-          const clash = await client.user.findUnique({
-            where: { email: staffEmail },
-            select: { id: true },
-          });
-          if (clash && clash.id !== existingUser.id) {
-            return {
-              fieldErrors: {
-                email: ["Ya existe otra cuenta con ese correo electrónico."],
-              },
-            };
-          }
-        }
-        const roleChanged = existingUser.role !== desiredRole;
-        const emailChanged =
-          staffEmail !== existingUser.email.trim().toLowerCase();
-        const actor = auditActorFromUser(user, { channel: "panel" });
-        await client.$transaction(async (tx) => {
-          await tx.user.update({
-            where: { id: existingUser.id },
-            data: {
-              role: desiredRole,
-              name,
-              ...(emailChanged ? { email: staffEmail } : {}),
-            },
-          });
-          if (!roleChanged && !emailChanged) return;
-          const revoked = await tx.session.deleteMany({
-            where: { userId: existingUser.id },
-          });
-          await auditStaffAuthChange(tx, {
-            userId: existingUser.id,
-            actor,
-            roleChanged,
-            previousRole: existingUser.role,
-            nextRole: desiredRole,
-            emailChanged,
-            sessionCount: revoked.count,
-            reason: roleChanged
-              ? "Rol de acceso al panel actualizado"
-              : "Correo de acceso al panel actualizado",
-          });
-        });
-        next.user = existingUser.id;
-        return next;
-      }
-
-      const found = await client.user.findUnique({
-        where: { email: staffEmail },
-        select: {
-          id: true,
-          name: true,
-          role: true,
-          customer: { select: { id: true } },
-          staff: { select: { id: true } },
-        },
-      });
-      if (found) {
-        if (found.role === "customer" || found.customer) {
-          return {
-            fieldErrors: {
-              email: ["Ese correo pertenece a una cuenta de cliente."],
-            },
-          };
-        }
-        if (found.staff && found.staff.id !== id) {
-          return {
-            fieldErrors: {
-              email: ["Ese correo ya está vinculado a otro miembro del personal."],
-            },
-          };
-        }
-        if (
-          found.role === "owner" &&
-          desiredRole !== "owner" &&
-          (await emailOwnerCount(client)) <= 1
-        ) {
-          return {
-            fieldErrors: {
-              panelRole: ["Debe existir al menos un administrador."],
-            },
-          };
-        }
-        const roleChanged = found.role !== desiredRole;
-        const actor = auditActorFromUser(user, { channel: "panel" });
-        await client.$transaction(async (tx) => {
-          await tx.user.update({
-            where: { id: found.id },
-            data: { role: desiredRole, name },
-          });
-          if (!roleChanged) return;
-          const revoked = await tx.session.deleteMany({
-            where: { userId: found.id },
-          });
-          await auditStaffAuthChange(tx, {
-            userId: found.id,
-            actor,
-            roleChanged,
-            previousRole: found.role,
-            nextRole: desiredRole,
-            emailChanged: false,
-            sessionCount: revoked.count,
-            reason: "Rol de acceso al panel actualizado",
-          });
-        });
-        next.user = found.id;
-        return next;
-      }
-
-      const newUserId = randomUUID();
-      let token = "";
-      await client.$transaction(async (tx) => {
-        await tx.user.create({
-          data: {
-            id: newUserId,
-            name,
-            email: staffEmail,
-            emailVerified: false,
-            role: desiredRole,
-          },
-        });
-        token = await createInvitationRecord(tx, newUserId);
-      });
-      next.user = newUserId;
-      try {
-        await sendTeamInvitationMessage(
-          { email: staffEmail, name },
-          teamInvitationUrl(token),
-          desiredRole,
-        );
-      } catch (error) {
-        console.error("No se pudo enviar la invitación de equipo", {
-          userId: newUserId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-      return next;
-    },
+    beforeSave: async (context) => saveStaffBeforeSave(context),
   },
 };

@@ -29,6 +29,7 @@ import {
   saveServiceResourceRequirement,
 } from "../../domain/resources";
 import { createWaitlistEntry } from "../../domain/waitlist";
+import { currentUserCan } from "../../domain/rbac";
 import { prisma } from "../../lib/prisma";
 import { StepUpRequiredError } from "../../domain/auth-security";
 import { assertPanelActionSecurity } from "../../lib/auth-security";
@@ -259,6 +260,8 @@ export const h3ServiceActions: Record<string, ActionHandler<CurrentUser>> = {
         message: parsed.error.issues[0]?.message ?? "Revisa los datos de la sesión.",
       };
     }
+    const stepUp = await stepUpError(user);
+    if (stepUp) return stepUp;
     try {
       const timezone = await timezoneOf();
       const startMinute = parseTimeInput(parsed.data.startTime);
@@ -300,6 +303,8 @@ export const h3ServiceActions: Record<string, ActionHandler<CurrentUser>> = {
     if (!parsed.success) {
       return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa la regla." };
     }
+    const stepUp = await stepUpError(user);
+    if (stepUp) return stepUp;
     try {
       const opensMinute = parseTimeInput(parsed.data.openTime);
       const closesMinute = parseTimeInput(parsed.data.closeTime);
@@ -348,6 +353,8 @@ export const h3ServiceActions: Record<string, ActionHandler<CurrentUser>> = {
     if (!parsed.success) {
       return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa la excepción." };
     }
+    const stepUp = await stepUpError(user);
+    if (stepUp) return stepUp;
     try {
       let opensMinute: number | null = null;
       let closesMinute: number | null = null;
@@ -519,6 +526,17 @@ export const h3ServiceActions: Record<string, ActionHandler<CurrentUser>> = {
     if (!parsed.success) {
       return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa la serie." };
     }
+    if (
+      parsed.data.customerNotes?.trim() &&
+      !currentUserCan(user, "booking.edit_notes")
+    ) {
+      return {
+        ok: false,
+        message: "No tienes permiso para editar las notas de la reserva.",
+      };
+    }
+    const stepUp = await stepUpError(user);
+    if (stepUp) return stepUp;
     try {
       const timeOfDayMinute = parseTimeInput(parsed.data.time);
       if (timeOfDayMinute === null) {
@@ -605,6 +623,8 @@ export const h3ServiceActions: Record<string, ActionHandler<CurrentUser>> = {
     if (!parsed.success) {
       return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa el recurso." };
     }
+    const stepUp = await stepUpError(user);
+    if (stepUp) return stepUp;
     try {
       const row = await createResourceAdmin({
         actorUserId: user.id,
@@ -631,6 +651,8 @@ export const h3ServiceActions: Record<string, ActionHandler<CurrentUser>> = {
     if (!parsed.success) {
       return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa el requisito." };
     }
+    const stepUp = await stepUpError(user);
+    if (stepUp) return stepUp;
     try {
       const row = await saveServiceResourceRequirement({
         actorUserId: user.id,
@@ -669,6 +691,8 @@ export const h3ServiceActions: Record<string, ActionHandler<CurrentUser>> = {
     if (!parsed.success) {
       return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa la serie de sesiones." };
     }
+    const stepUp = await stepUpError(user);
+    if (stepUp) return stepUp;
     try {
       const timeOfDayMinute = parseTimeInput(parsed.data.time);
       if (timeOfDayMinute === null) {
@@ -708,7 +732,7 @@ export const h3ServiceActions: Record<string, ActionHandler<CurrentUser>> = {
       return errorResponse(error, "No se pudo crear la serie de sesiones.");
     }
   },
-  createWaitlistEntry: async ({ id, values }) => {
+  createWaitlistEntry: async ({ id, values, user }) => {
     if (!id) return { ok: false, message: "Servicio no válido." };
     const parsed = z
       .object({
@@ -726,6 +750,8 @@ export const h3ServiceActions: Record<string, ActionHandler<CurrentUser>> = {
     if (!parsed.success) {
       return { ok: false, message: parsed.error.issues[0]?.message ?? "Revisa la lista de espera." };
     }
+    const stepUp = await stepUpError(user);
+    if (stepUp) return stepUp;
     try {
       const row = await createWaitlistEntry({
         customerId: parsed.data.customerId || null,
@@ -739,6 +765,7 @@ export const h3ServiceActions: Record<string, ActionHandler<CurrentUser>> = {
         preferredDateFrom: parsed.data.preferredDateFrom || null,
         preferredDateTo: parsed.data.preferredDateTo || null,
         notes: parsed.data.notes || null,
+        actorUserId: user.id,
       });
       return { ok: true, message: `Entrada en lista de espera creada (${row.id}).` };
     } catch (error) {

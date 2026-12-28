@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { Temporal } from "@js-temporal/polyfill";
 
-import { resolveAuditActor } from "../../src/domain/audit";
+import { AUDIT_EVENT_TYPES, resolveAuditActor } from "../../src/domain/audit";
+import { PermissionDeniedError } from "../../src/domain/rbac";
 import { BookingError } from "../../src/domain/booking-error";
 import { buildBookingQuote, confirmBookingQuote } from "../../src/domain/booking-quote";
 import { cancelBookingAsAdmin } from "../../src/domain/booking-lifecycle";
@@ -588,6 +589,53 @@ test("H3 lista de espera: FIFO, oferta sin bloqueo, expiración, conversión por
     });
     assert.equal(resourceOffer.resourceId, resource.id);
   } finally {
+    await f.cleanup();
+  }
+});
+
+test("H3 lista de espera: actor de dominio exige booking.manage y queda auditado", async () => {
+  const f = await setup();
+  const outsider = await prisma.user.create({
+    data: {
+      id: randomUUID(),
+      name: "Sin permiso waitlist",
+      email: `waitlist-outsider-${f.suffix}@example.test`,
+      emailVerified: true,
+      role: "customer",
+    },
+    select: { id: true },
+  });
+  try {
+    await assert.rejects(
+      () =>
+        createWaitlistEntry({
+          customerId: f.customer1,
+          targetType: "service",
+          serviceId: f.serviceId,
+          partySize: 1,
+          actorUserId: outsider.id,
+        }),
+      (error: unknown) => error instanceof PermissionDeniedError,
+    );
+    const created = await createWaitlistEntry({
+      customerId: f.customer1,
+      targetType: "service",
+      serviceId: f.serviceId,
+      partySize: 1,
+      actorUserId: f.owner.id,
+    });
+    const audit = await prisma.auditEvent.findFirstOrThrow({
+      where: {
+        eventType: AUDIT_EVENT_TYPES.waitlistCreated,
+        entityId: created.id,
+      },
+    });
+    assert.equal(audit.actorUserId, f.owner.id);
+    assert.equal(audit.actorRole, "owner");
+    assert.equal(audit.actorType, "admin");
+    assert.equal(audit.channel, "panel");
+  } finally {
+    await prisma.user.deleteMany({ where: { id: outsider.id } });
     await f.cleanup();
   }
 });

@@ -25,6 +25,7 @@ function filterResource(
   hiddenFormFields: ReadonlySet<string>,
 ): ResourceDefinition {
   if (hiddenColumns.size === 0 && hiddenFormFields.size === 0) return resource;
+  const searchable = resource.table.searchable;
   return {
     ...resource,
     table: {
@@ -32,6 +33,13 @@ function filterResource(
       columns: resource.table.columns.filter(
         (column) => !hiddenColumns.has(column.field),
       ),
+      ...(searchable
+        ? {
+            searchable: searchable.filter(
+              (field) => !hiddenColumns.has(field),
+            ),
+          }
+        : {}),
       mobileCards: filterMobileCards(resource.table.mobileCards, hiddenColumns),
     },
     form: {
