@@ -8,6 +8,7 @@ import {
   buildPgRestoreArgs,
   databaseNameFromUrl,
   decryptFileWithPassphrase,
+  evaluatePgToolServerAlignment,
   isEncryptedBackupFile,
   pgConnectionArg,
   pgToolBinary,
@@ -18,7 +19,7 @@ import {
   verifyBackupChecksum,
   type PgToolProbe,
 } from "../backup";
-import { runMigrationVerification } from "../checks";
+import { checkDatabaseConnection, runMigrationVerification } from "../checks";
 import type { CommandResult } from "../command";
 import type { EnvRecord } from "../env";
 import {
@@ -39,6 +40,7 @@ import { sanitizeError } from "../report";
 
 export interface RestoreDeps {
   probePgTool?: (binary: string) => PgToolProbe;
+  getServerVersion?: (targetUrl: string) => Promise<string | null>;
   ensureTargetDatabase?: typeof ensureTargetDatabase;
   decryptFile?: (
     inputPath: string,
@@ -49,6 +51,16 @@ export interface RestoreDeps {
     inputPath: string,
     passphrase: string,
   ) => Promise<void>;
+}
+
+async function queryServerVersion(targetUrl: string): Promise<string | null> {
+  return withPgClient(targetUrl, async (client) => {
+    const check = await checkDatabaseConnection(client);
+    if (!check.ok) {
+      throw new Error("No se pudo consultar la versión del servidor PostgreSQL.");
+    }
+    return check.serverVersion;
+  });
 }
 
 export interface RestoreOptions {
@@ -311,6 +323,7 @@ export async function runRestoreCommand(
 
   const deps = options.deps ?? {};
   const probeTool = deps.probePgTool ?? probePgTool;
+  const getServerVersion = deps.getServerVersion ?? queryServerVersion;
   const ensureTarget = deps.ensureTargetDatabase ?? ensureTargetDatabase;
   const decryptFile = deps.decryptFile ?? decryptFileWithPassphrase;
   const authenticateEncrypted =
@@ -421,16 +434,50 @@ export async function runRestoreCommand(
   };
   if (targetState.created) warnings.push("target_database_created");
 
-  const restoreResult = runCommand(
-    pgRestoreBinary,
-    buildPgRestoreArgs({ dbnameArg: connection.arg, file: plaintextPath }),
-    {
-      cwd,
-      env: connection.pgEnv,
-      timeoutMs: 1_800_000,
-      maxBuffer: 30 * 1024 * 1024,
-    },
-  );
+  let serverVersion: string | null;
+  try {
+    serverVersion = await getServerVersion(targetUrl);
+  } catch (error) {
+    const message = sanitizeError(pgErrorMessage(error), env);
+    steps.version = { ok: false, code: "pg_version_check_failed", error: message };
+    errors.push({ code: "pg_version_check_failed", message });
+    return finish();
+  }
+  const alignment = evaluatePgToolServerAlignment({
+    tool: "pg_restore",
+    toolVersion: restoreProbe.version,
+    serverVersion,
+  });
+  steps.version = {
+    ok: alignment.ok,
+    pgRestore: restoreProbe.version,
+    serverVersion,
+    toolMajor: alignment.toolMajor,
+    serverMajor: alignment.serverMajor,
+    ...(alignment.code ? { code: alignment.code } : {}),
+  };
+  if (!alignment.ok) {
+    const message = sanitizeError(
+      alignment.message ??
+        "pg_restore no está alineado con la versión mayor del servidor PostgreSQL.",
+      env,
+    );
+    steps.restore = { ok: false, code: alignment.code, error: message };
+    errors.push({ code: alignment.code ?? "pg_client_server_mismatch", message });
+    return finish();
+  }
+
+  const pgRestoreArgs = buildPgRestoreArgs({
+    dbnameArg: connection.arg,
+    file: plaintextPath,
+  });
+  const singleTransaction = pgRestoreArgs.includes("--single-transaction");
+  const restoreResult = runCommand(pgRestoreBinary, pgRestoreArgs, {
+    cwd,
+    env: connection.pgEnv,
+    timeoutMs: 1_800_000,
+    maxBuffer: 30 * 1024 * 1024,
+  });
   if (restoreResult.error) {
     steps.restore = {
       ok: false,
@@ -445,19 +492,29 @@ export async function runRestoreCommand(
   const restoreEvaluation = restoreProcessSucceeded({
     status: restoreResult.status,
     stderr: restoreResult.stderr,
+    singleTransaction,
   });
   if (!restoreEvaluation.ok) {
+    const code = restoreEvaluation.code ?? "restore_failed";
+    const stderrTail = tailText(
+      restoreResult.stderr || restoreResult.stdout || "",
+      20,
+      1500,
+    );
     const message = sanitizeError(
-      tailText(restoreResult.stderr || restoreResult.stdout || "pg_restore falló"),
+      code === "pg_client_server_mismatch"
+        ? `pg_restore no completó la transacción (posible incompatibilidad cliente/servidor; con --single-transaction se revirtió toda la carga): ${stderrTail || "error de transaction_timeout"}`
+        : stderrTail || "pg_restore falló",
       env,
     );
-    steps.restore = { ok: false, error: message };
-    errors.push({ code: "restore_failed", message });
+    steps.restore = { ok: false, code, error: message };
+    errors.push({ code, message });
     return finish();
   }
   steps.restore = {
     ok: true,
     durationMs: restoreResult.durationMs,
+    singleTransaction,
     toleratedErrors: restoreEvaluation.summary.benignLines.length,
   };
 

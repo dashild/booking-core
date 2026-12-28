@@ -303,13 +303,7 @@ Flujo de un restore real:
    nombre de base no seguro falla). Si está cifrado, descifra a un directorio
    temporal privado que se borra al terminar (o al fallar).
 2. `pg_restore --clean --if-exists --single-transaction --no-owner --no-privileges` contra el destino.
-   **B3 resuelto:** `--single-transaction` garantiza rollback completo si falla cualquier objeto (compatible con `--clean --if-exists` y dump custom sin `-j`; no se usa `--create-db` de `pg_restore` porque la base se crea antes con `ensureTargetDatabase`). Matiz de versión: alinear `pg_restore` con el servidor (p. ej. `postgresql-client-16` para PostgreSQL 16); un dump de `pg_dump` 18 con `SET transaction_timeout` contra PG16 no se puede restaurar con `--single-transaction` aunque el error sea no fatal sin la opción. La tolerancia de errores es **estricta**: solo se aceptan
-   `ERROR: unrecognized configuration parameter "transaction_timeout"` (con o
-   sin prefijo `pg_restore: error: could not execute query:`) y
-   `pg_restore: error: [could not execute query: ERROR: ]<objeto> "..." does not
-   exist, skipping`, anclados y sin texto adicional. Cualquier otra línea de
-   error (o una frase benigna dentro de un error más largo) aborta, incluso con
-   status 0.
+   **B3 resuelto:** `--single-transaction` garantiza rollback completo si falla cualquier objeto (compatible con `--clean --if-exists` y dump custom sin `-j`; no se usa `--create-db` de `pg_restore` porque la base se crea antes con `ensureTargetDatabase`). Antes de ejecutar `pg_restore`, `ops:restore` consulta la versión del servidor y exige la misma versión mayor que `pg_restore`; si no coincide falla cerrado con `pg_client_server_mismatch` sin migrar ni verificar (p. ej. `pg_restore` 18 contra PostgreSQL 16, donde un dump con `SET transaction_timeout` revierte toda la transacción con `--single-transaction`). Con `--single-transaction`, cualquier `status != 0` de `pg_restore` es fallo (`restore_failed`, o `pg_client_server_mismatch` si stderr contiene solo el error exacto de `transaction_timeout`): nunca se declara éxito ni se continúa migrando sobre una base vacía. La evaluación de stderr sigue siendo **estricta** (solo patrones exactos y acotados de `transaction_timeout` y `does not exist, skipping`; cualquier otra línea, o una frase benigna dentro de un error más largo, aborta incluso con status 0); la tolerancia del caso benigno solo aplica sin `--single-transaction`.
 3. `prisma migrate deploy` contra la base restaurada (si el backup es anterior
    al código desplegado).
 4. Ejecuta `scripts/privacy-restore.ts --apply` (reaplica
@@ -340,8 +334,10 @@ Flujo de un restore real:
 - No restaures sobre producción sin ventana de mantenimiento, con el tráfico y
   scheduler/workers pausados, y confirmación explícita.
 - `pg_dump`/`pg_restore` más nuevos que el servidor pueden emitir
-  `transaction_timeout`; la CLI solo tolera los patrones exactos indicados arriba
-  y cualquier otro error aborta. Alinea versiones si es posible.
+  `transaction_timeout`; con `--single-transaction` cualquier error revierte la
+  carga completa, por lo que `ops:restore` exige la misma versión mayor y falla
+  cerrado (`pg_client_server_mismatch`) en caso contrario. Alinea versiones
+  (p. ej. `postgresql-client-16` para PostgreSQL 16).
 - Timeouts: probe 5 s, `pg_dump` 30 min (`PG_DUMP_TIMEOUT_MS` como constante),
   `pg_restore --list` 60 s y `pg_restore` real 30 min internos.
 - Un restore desde backup puede haber descifrado temporalmente a un directorio

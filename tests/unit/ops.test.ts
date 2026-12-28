@@ -31,8 +31,10 @@ import {
   databasesEqual,
   decryptFileWithPassphrase,
   encryptFileWithPassphrase,
+  evaluatePgToolServerAlignment,
   formatBackupTimestamp,
   isEncryptedBackupFile,
+  parsePgMajorVersion,
   pgConnectionArg,
   pgToolBinary,
   probePgTool,
@@ -511,6 +513,156 @@ test("ops restore: tolerancia estricta solo a patrones exactos y errores reales 
     }).ok,
     false,
   );
+});
+
+test("ops restore: con --single-transaction nunca declara éxito si pg_restore devuelve status != 0", () => {
+  const benign =
+    'pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter "transaction_timeout"\nCommand was: SET transaction_timeout = 0;';
+  const summary = summarizeRestoreStderr(benign);
+  assert.equal(summary.transactionTimeout, true);
+
+  const mismatch = restoreProcessSucceeded({
+    status: 1,
+    stderr: benign,
+    singleTransaction: true,
+  });
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.code, "pg_client_server_mismatch");
+  assert.equal(mismatch.summary.transactionTimeout, true);
+
+  const skipping = restoreProcessSucceeded({
+    status: 1,
+    stderr: 'pg_restore: error: table "x" does not exist, skipping',
+    singleTransaction: true,
+  });
+  assert.equal(skipping.ok, false);
+  assert.equal(skipping.code, "restore_failed");
+
+  const unknownFailure = restoreProcessSucceeded({
+    status: 3,
+    stderr: "",
+    singleTransaction: true,
+  });
+  assert.equal(unknownFailure.ok, false);
+  assert.equal(unknownFailure.code, "restore_failed");
+
+  const clean = restoreProcessSucceeded({
+    status: 0,
+    stderr: "",
+    singleTransaction: true,
+  });
+  assert.equal(clean.ok, true);
+  assert.equal(clean.code, null);
+
+  // Sin --single-transaction el caso benigno acotado sigue tolerándose.
+  assert.equal(restoreProcessSucceeded({ status: 1, stderr: benign }).ok, true);
+});
+
+test("ops restore: alineación de versión pg_restore/servidor y mensaje claro", () => {
+  assert.equal(parsePgMajorVersion("pg_restore (PostgreSQL) 18.7 (Ubuntu 18.7-1)"), 18);
+  assert.equal(parsePgMajorVersion("pg_dump 16"), 16);
+  assert.equal(parsePgMajorVersion("16.15"), 16);
+  assert.equal(parsePgMajorVersion("sin versión"), null);
+  assert.equal(parsePgMajorVersion(null), null);
+
+  const mismatch = evaluatePgToolServerAlignment({
+    tool: "pg_restore",
+    toolVersion: "pg_restore (PostgreSQL) 18.7",
+    serverVersion: "16.15 (Ubuntu 16.15-1)",
+  });
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.code, "pg_client_server_mismatch");
+  assert.equal(mismatch.toolMajor, 18);
+  assert.equal(mismatch.serverMajor, 16);
+  assert.ok(mismatch.message?.includes("pg_restore 18"));
+  assert.ok(mismatch.message?.includes("PostgreSQL 16"));
+  assert.ok(mismatch.message?.includes("postgresql-client-16"));
+
+  const aligned = evaluatePgToolServerAlignment({
+    tool: "pg_restore",
+    toolVersion: "pg_restore (PostgreSQL) 16.15",
+    serverVersion: "16.15 (Ubuntu 16.15-1)",
+  });
+  assert.equal(aligned.ok, true);
+  assert.equal(aligned.code, null);
+
+  const olderClient = evaluatePgToolServerAlignment({
+    tool: "pg_restore",
+    toolVersion: "pg_restore (PostgreSQL) 15.8",
+    serverVersion: "16.15",
+  });
+  assert.equal(olderClient.ok, false);
+  assert.equal(olderClient.code, "pg_client_server_mismatch");
+
+  const unknown = evaluatePgToolServerAlignment({
+    tool: "pg_restore",
+    toolVersion: null,
+    serverVersion: "16.15",
+  });
+  assert.equal(unknown.ok, true);
+  assert.equal(unknown.code, null);
+});
+
+test("ops restore: falla cerrado antes de restaurar si pg_restore no está alineado con el servidor", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "booking-ops-unit-restore-version-"));
+  try {
+    const backupPath = join(dir, "backup.dump");
+    writeFileSync(backupPath, Buffer.from("PGDMP-contenido-de-prueba"));
+    await writeSha256File(backupPath);
+    const result = await runRestoreCommand({
+      env: {
+        RESTORE_DATABASE_URL:
+          "postgresql://user:secretpass@db.test:5432/booking_core_restore",
+        DATABASE_URL: baseEnv.DATABASE_URL,
+        DIRECT_URL: baseEnv.DIRECT_URL,
+        NODE_ENV: "test",
+      },
+      argv: [
+        "--file",
+        backupPath,
+        "--yes",
+        "--confirm",
+        "booking_core_restore",
+      ],
+      cwd: process.cwd(),
+      deps: {
+        probePgTool: () => ({
+          ok: true,
+          binary: "pg_restore",
+          version: "pg_restore (PostgreSQL) 18.7",
+          error: null,
+        }),
+        ensureTargetDatabase: async () => ({
+          ok: true,
+          created: false,
+          existing: true,
+          error: null,
+        }),
+        getServerVersion: async () => "16.15",
+      },
+    });
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.report.ok, false);
+    const errors = result.report.errors as Array<{ code: string; message: string }>;
+    assert.ok(
+      errors.some((error) => error.code === "pg_client_server_mismatch"),
+      JSON.stringify(result.report, null, 2),
+    );
+    const steps = result.report.steps as {
+      version?: { ok: boolean; code?: string; toolMajor: number; serverMajor: number };
+      restore?: { ok: boolean; code?: string };
+      migrate?: unknown;
+    };
+    assert.equal(steps.version?.ok, false);
+    assert.equal(steps.version?.code, "pg_client_server_mismatch");
+    assert.equal(steps.version?.toolMajor, 18);
+    assert.equal(steps.version?.serverMajor, 16);
+    assert.equal(steps.restore?.ok, false);
+    assert.equal(steps.migrate, undefined);
+    assert.ok(!JSON.stringify(result.report).includes("secretpass"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("ops restore: confirmación obligatoria, base activa y bases reservadas", () => {

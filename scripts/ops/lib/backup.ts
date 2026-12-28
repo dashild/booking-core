@@ -159,6 +159,7 @@ export interface RestoreStderrSummary {
   unexpectedErrors: string[];
   benignLines: string[];
   toleratedError: boolean;
+  transactionTimeout: boolean;
 }
 
 /**
@@ -178,6 +179,10 @@ const TRANSACTION_TIMEOUT_ERROR_PATTERN =
   /^(?:pg_restore:\s*error:\s*could not execute query:\s*)?ERROR:\s+unrecognized configuration parameter "transaction_timeout"\s*$/i;
 const DOES_NOT_EXIST_SKIPPING_PATTERN =
   /^pg_restore:\s*error:\s*(?:could not execute query:\s*ERROR:\s+)?[a-z][a-z_ ]{0,24} "[^"]{1,200}" does not exist, skipping\s*$/i;
+
+export function isTransactionTimeoutRestoreErrorLine(line: string): boolean {
+  return TRANSACTION_TIMEOUT_ERROR_PATTERN.test(line.trim());
+}
 
 export function isBenignRestoreErrorLine(line: string): boolean {
   const trimmed = line.trim();
@@ -205,20 +210,50 @@ export function summarizeRestoreStderr(stderr: string): RestoreStderrSummary {
     unexpectedErrors,
     benignLines,
     toleratedError: benignLines.length > 0 && unexpectedErrors.length === 0,
+    transactionTimeout: benignLines.some(isTransactionTimeoutRestoreErrorLine),
   };
 }
 
+export interface RestoreProcessEvaluation {
+  ok: boolean;
+  code: "restore_failed" | "pg_client_server_mismatch" | null;
+  summary: RestoreStderrSummary;
+}
+
+/**
+ * Evalúa el resultado de `pg_restore`. Con `singleTransaction: true`
+ * (`--single-transaction`, que usa siempre `buildPgRestoreArgs`), cualquier
+ * error aborta y revierte TODA la transacción: nunca se declara éxito con
+ * status != 0 aunque stderr solo contenga líneas "benignas" como
+ * `SET transaction_timeout` (pg18 contra PG16). Sin `--single-transaction` se
+ * conserva la tolerancia acotada para el caso benigno.
+ */
 export function restoreProcessSucceeded(input: {
   status: number | null;
   stderr: string;
-}): { ok: boolean; summary: RestoreStderrSummary } {
+  singleTransaction?: boolean;
+}): RestoreProcessEvaluation {
   const summary = summarizeRestoreStderr(input.stderr);
   if (summary.unexpectedErrors.length > 0) {
-    return { ok: false, summary };
+    return { ok: false, code: "restore_failed", summary };
   }
-  if (input.status === 0) return { ok: true, summary };
-  if (input.status === null) return { ok: false, summary };
-  return { ok: summary.benignLines.length > 0, summary };
+  if (input.status === 0) return { ok: true, code: null, summary };
+  if (input.status === null) {
+    return { ok: false, code: "restore_failed", summary };
+  }
+  if (input.singleTransaction === true) {
+    return {
+      ok: false,
+      code: summary.transactionTimeout
+        ? "pg_client_server_mismatch"
+        : "restore_failed",
+      summary,
+    };
+  }
+  if (summary.benignLines.length > 0) {
+    return { ok: true, code: null, summary };
+  }
+  return { ok: false, code: "restore_failed", summary };
 }
 
 export async function computeSha256(filePath: string): Promise<string> {
@@ -667,4 +702,65 @@ export function probePgTool(
   }
   const version = (result.stdout || "").trim().split(/\r?\n/)[0]?.slice(0, 160) ?? null;
   return { ok: true, binary, version, error: null };
+}
+
+export function parsePgMajorVersion(
+  version: string | null | undefined,
+): number | null {
+  if (!version) return null;
+  const explicit =
+    /(?:PostgreSQL\)|pg_(?:dump|restore))\s+v?(\d+)/i.exec(version);
+  if (explicit?.[1]) return Number(explicit[1]);
+  const generic = /\b(\d+)(?:\.\d+)*\b/.exec(version);
+  if (!generic?.[1]) return null;
+  const value = Number(generic[1]);
+  return Number.isInteger(value) ? value : null;
+}
+
+export interface PgVersionAlignment {
+  ok: boolean;
+  code: "pg_client_server_mismatch" | null;
+  toolMajor: number | null;
+  serverMajor: number | null;
+  message: string | null;
+}
+
+/**
+ * `ops:restore` usa `--single-transaction`: una herramienta más nueva que el
+ * servidor (p. ej. pg_restore 18 con `SET transaction_timeout` contra PG16)
+ * provoca el rollback de toda la carga. Se exige la misma versión mayor o se
+ * falla cerrado antes de ejecutar `pg_restore --clean`.
+ */
+export function evaluatePgToolServerAlignment(input: {
+  tool: PgToolKind;
+  toolVersion: string | null;
+  serverVersion: string | null;
+}): PgVersionAlignment {
+  const toolMajor = parsePgMajorVersion(input.toolVersion);
+  const serverMajor = parsePgMajorVersion(input.serverVersion);
+  if (toolMajor === null || serverMajor === null) {
+    return {
+      ok: true,
+      code: null,
+      toolMajor,
+      serverMajor,
+      message: null,
+    };
+  }
+  if (toolMajor !== serverMajor) {
+    return {
+      ok: false,
+      code: "pg_client_server_mismatch",
+      toolMajor,
+      serverMajor,
+      message: `${input.tool} ${toolMajor} no está alineado con el servidor PostgreSQL ${serverMajor}; usa ${input.tool} de la versión mayor del servidor (p. ej. postgresql-client-${serverMajor}).`,
+    };
+  }
+  return {
+    ok: true,
+    code: null,
+    toolMajor,
+    serverMajor,
+    message: null,
+  };
 }
