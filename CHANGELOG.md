@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/) y [Semantic Ve
 
 > **Estado de publicación:** la versión actual de `package.json` es **`0.1.0`**, en árbol de trabajo **pre-release**. **No existe tag, release de GitHub/Netlify ni publicación 1.0**; las entradas describen el estado del repositorio a 2026-12-27. El lanzamiento 1.0 requiere los gates H7 (`BC-TEST-01`, `BC-REL-01`, `BC-PUB-01`) y aprobación expresa de Daljomar. Estado detallado por tarea: [TODO.md](TODO.md).
 
+> **Nota de auditoría 1.1 (2026-12-28):** H1–H6 no se declaran cerrados; 18 tareas originales reabiertas y plan de cierre en TODO/roadmap. Decisión de dirección: sin compatibilidad/migración desde `v0.1.0`; modelo único como fuente de verdad; versión propuesta `1.0.0-dev.1` antes de RC (`v0.1.0` intacto). Las entradas siguientes conservan la evidencia histórica del estado previo.
+
+
 ## Español
 
 ### [0.1.0] — No publicado (commits `b98ba35`/`d8d7fa4`, 2026-12-27)

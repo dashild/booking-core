@@ -1,5 +1,7 @@
 # Guía de usuario / User Guide
 
+> **Actualización 2026-12-28 (auditoría 1.1):** esta guía describe únicamente lo existente en el estado previo; **H1–H6 no se declaran cerrados**. Varias funciones del motor avanzado siguen sin interfaz operativa (packs, series, sesiones/plazas, lista de espera, variantes/packs/multiservicio pública, terceros por email, RBAC UI) y son bloques BC-CIERRE-B…E en [TODO.md](../TODO.md). No se reduce el alcance 1.0.
+
 **Idioma / Language:** [Español](#español) · [English](#english)
 
 > **Estado:** documentación H6/H5 `BC-DOC-01` para `0.1.0` (pre-release). Describe **solo funciones existentes** en el código actual. **H5** está implementado y verificado (calendario/timeline, dashboard con preferencias/campana, informes CSV/PDF; `BC-A11Y-01` implementado con límite explícito de prueba manual con lector de pantalla y WebKit en host); **H7** (release candidate/publicación) siguiente/no iniciado. **Docker real validado localmente con Docker+PostgreSQL 16 (no staging)**; los textos legales, la licencia comercial y la confirmación formal de autoría/cesión de assets propios están pendientes de revisión legal/DJ; **Dashild `0.1.0-alpha.28` integrado** (#25–#28 cerrados e integrados; `panel-a11y.tsx` retirado y shell/accesibilidad nativos adoptados). Para instalación/operación: [installation.md](installation.md), [upgrade.md](upgrade.md), [commercial-policy.md](commercial-policy.md).

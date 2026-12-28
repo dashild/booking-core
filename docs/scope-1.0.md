@@ -2,6 +2,8 @@
 
 **Fecha de cierre:** 2026-12-25  
 **Estado:** alcance funcional congelado. Nuevas ideas van a versiones posteriores; solo bugs, seguridad y correcciones necesarias para requisitos aprobados pueden alterar el trabajo previsto.  
+**Actualización 2026-12-28 (auditoría 1.1):** no se reduce el alcance ni se posponen requisitos aprobados. Una funcionalidad se considera terminada solo cuando existen modelo de datos, reglas de negocio, autorización/validación de servidor, interfaz adecuada para usuarios autorizados, pruebas completas y documentación fiel; una función invocable solo desde código/SQL no cuenta como terminada ni puede exigir IDs internos al propietario.  
+**Decisión de dirección 2026-12-28:** BookingCore no tiene clientes comerciales ni datos que preservar; `v0.1.0` es una demo histórica. No se exige compatibilidad ni migración desde v0.1.0; el nuevo modelo es la única fuente de verdad y se autoriza retirar mecanismos legacy innecesarios y estudiar la consolidación de migraciones antes de fijar 1.0. El tag `v0.1.0` se conserva intacto; la demo pública actual podrá sustituirse por una instalación nueva cuando 1.0 esté preparado.  
 **Roadmap ejecutable:** [TODO.md](../TODO.md) · **Arquitectura:** [architecture.md](architecture.md) · **ADRs:** [adr/README.md](adr/README.md)
 
 ## Posicionamiento

@@ -1,5 +1,7 @@
 # PostgreSQL
 
+> **Actualización 2026-12-28 (auditoría 1.1):** la sección de migración legacy/backfill/contract queda superseded por la decisión de dirección. **No se exige compatibilidad con `v0.1.0`**; el modelo definitivo (`BookingItem`/allocations/envelopes) será la única fuente de verdad, sin columnas/triggers/lecturas duplicadas innecesarias, y se estudiará la consolidación de migraciones antes de fijar 1.0. `v0.1.0` se conserva como tag histórico. Ver bloques BC-CIERRE-A en [TODO.md](../TODO.md).
+
 Una sola fuente de verdad: `prisma/schema.prisma` y `prisma/migrations/`. La primera migración crea las cuentas, sesiones y verificaciones de Better Auth, el enum de roles y `Service`. `Service.priceCents` es un entero; PostgreSQL comprueba los rangos de precio, duración, margen y orden. El slug tiene un índice único.
 
 En local, `lerd db:create booking_core --service postgres` crea `booking_core` y `booking_core_testing` en el servicio existente. Comprueba el puerto publicado desde el host (`podman port lerd-postgres`, si el contenedor usa este nombre). Las credenciales y el puerto pueden variar entre instalaciones. No uses `prisma db push` en una instancia existente.

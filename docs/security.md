@@ -1,5 +1,7 @@
 # Seguridad, roles y límites
 
+> **Actualización 2026-12-28 (auditoría 1.1):** documento histórico del estado previo. **H1–H6 no se declaran cerrados**; quedan pendientes el step-up obligatorio en anonimización (`BC-AUTH-01`), la revisión de seguridad de las operaciones críticas (Sergio), los flujos nuevos y la eliminación de dobles autoridades legacy (`BC-FND-*`). Ver [TODO.md](../TODO.md) y [roadmap.md](roadmap.md).
+
 ## Autenticación
 
 - Better Auth con Prisma/PostgreSQL y una única sesión por navegador.

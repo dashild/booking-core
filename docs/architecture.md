@@ -1,5 +1,7 @@
 # Arquitectura de Booking Core
 
+> **Actualización 2026-12-28 (auditoría 1.1):** la arquitectura descrita es la base existente, no un cierre funcional. **H1–H6 no se declaran cerrados**; el modelo único sin compatibilidad legacy (`BookingItem`/allocations/envelopes como autoridad; retirada de columnas/triggers/lecturas duplicadas) y la interfaz operativa de todos los requisitos aprobados son trabajo pendiente de los bloques BC-CIERRE-A…E. Ver [TODO.md](../TODO.md) y [roadmap.md](roadmap.md).
+
 Una instalación por negocio: aplicación Next.js, base PostgreSQL, dominio y secretos propios. El monolito separa el dominio de reservas, persistencia Prisma, integración Dashild, interfaz pública y cuenta del cliente. El panel usa los recursos, políticas y acciones de Dashild; cualquier mutación de reservas debe pasar por el mismo motor que utiliza el flujo público.
 
 ## Fase 0: validación técnica

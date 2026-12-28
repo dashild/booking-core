@@ -1,5 +1,7 @@
 # Calidad verificada — diciembre 2026
 
+> **Actualización 2026-12-28 (auditoría 1.1):** la evidencia de abajo corresponde al estado previo y se conserva como registro histórico; **H1–H6 no se declaran cerrados**. 18 tareas originales están reabiertas y el plan de cierre por bloques está en [TODO.md](../TODO.md) y [roadmap.md](roadmap.md). El criterio de terminado exige interfaz operativa y pruebas completas; la decisión de dirección elimina la compatibilidad legacy con `v0.1.0` como criterio de cierre. Las nuevas suites deberán cubrir los flujos recuperados y el modelo único.
+
 ## Pruebas automáticas
 
 | Suite | Comando | Resultado |

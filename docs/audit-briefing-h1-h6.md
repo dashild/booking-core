@@ -1,5 +1,7 @@
 # Dossier de auditoría H1–H6 — reunión previa a H7 con Alex
 
+> **Documento histórico (2026-12-27):** este dossier refleja la situación previa a la auditoría 1.1. **Ha sido superado por la Ronda 1.1 (2026-12-28): H1–H6 no se declaran cerrados, 18 tareas reabiertas y plan de cierre en `TODO.md`/`roadmap.md`.** Se conserva como evidencia de la reunión anterior.
+
 **Proyecto:** BookingCore 1.0 (pre-release `0.1.0`)  
 **Fecha de referencia:** 2026-12-27  
 **Rama de trabajo:** `feature/h1-security-stabilization`  

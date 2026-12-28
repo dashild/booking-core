@@ -4,6 +4,8 @@
 **Prioridad:** P0 diseño. **Responsable:** Jaime/BookingCore.  
 **Referencias:** rondas 1–4.1, 5.1, 6, actas de cierre; `docs/booking-engine.md`, `docs/database.md`, `docs/quality.md`, `TODO.md` (BC-FND-01/03/04, BC-LIFECYCLE-01, BC-AVL-01, BC-BOOK-01, BC-PARTIAL-01, BC-RES-01, BC-GRP-01, BC-REC-01, BC-WL-01, BC-ICS-01).
 
+> **Addendum 2026-12-28 (auditoría 1.1 / decisión de dirección):** BookingCore no tiene clientes comerciales ni datos que preservar; `v0.1.0` es una demo histórica. Se elimina el requisito de compatibilidad/migración legacy con v0.1.0 y se sustituye la migración legacy honesta (`expand/backfill/contract`) por un esquema definitivo limpio. El nuevo modelo (`BookingItem`, allocations/envelopes/holds/recursos/sesiones/series) es la **única fuente de verdad**; se autoriza retirar columnas, triggers y lecturas/escrituras duplicadas heredadas y estudiar la consolidación de migraciones antes de fijar 1.0. No se exige preservar reservas ficticias de la demo; el tag `v0.1.0` se conserva como referencia. Las decisiones de entidades, márgenes, concurrencia, estados y snapshots de este ADR siguen vigentes; las referencias a migración legacy/backfill/contract quedan superseded por este addendum.
+
 ## Contexto
 
 El modelo actual es `Booking` 1:1 con un servicio/profesional, disponibilidad semanal simple, GiST por `staffId`, snapshots `priceCents/durationMinutes/bufferMinutes`, estados rígidos y sin recursos/grupos/recurrencia/capacidad. BookingCore 1.0 requiere un motor genérico de reservas y ocupación de recursos/capacidad para barbería, estética y otros sectores.
