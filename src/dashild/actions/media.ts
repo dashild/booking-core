@@ -1,6 +1,8 @@
 "use server";
 
 import { assertDemoDatabaseIsolation, isDemoMode } from "../../lib/demo";
+import { assertPanelActionSecurity } from "../../lib/auth-security";
+import { StepUpRequiredError } from "../../domain/auth-security";
 import { prisma } from "../../lib/prisma";
 import {
   DEMO_UPLOAD_BUDGET,
@@ -21,6 +23,28 @@ const ALLOWED_TYPES = new Set([
 export type UploadMediaResult =
   | { ok: true; url: string }
   | { ok: false; message: string };
+
+async function panelSecurityMessage(
+  user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
+): Promise<string | null> {
+  try {
+    await assertPanelActionSecurity(user);
+    return null;
+  } catch (error) {
+    if (error instanceof StepUpRequiredError) return error.message;
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error as { code?: unknown }).code === "MFA_ENROLLMENT_REQUIRED"
+    ) {
+      return error.message;
+    }
+    console.error("No se pudo comprobar la seguridad de la sesión del panel", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return "No se pudo verificar tu sesión. Vuelve a iniciar sesión o confirma tu identidad para continuar.";
+  }
+}
 
 function looksLikeImage(bytes: Uint8Array, mimeType: string): boolean {
   if (bytes.length < 12) return false;
@@ -54,6 +78,8 @@ export async function uploadMediaAsset(formData: FormData): Promise<UploadMediaR
   if (!currentUserCan(user, "media.manage")) {
     return { ok: false, message: "Sin permiso para subir imágenes." };
   }
+  const securityMessage = await panelSecurityMessage(user);
+  if (securityMessage) return { ok: false, message: securityMessage };
   if (
     await isDemoRateLimited(
       DEMO_UPLOAD_BUDGET.scope,

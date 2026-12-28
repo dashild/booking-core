@@ -7,6 +7,8 @@ import { Temporal } from "@js-temporal/polyfill";
 
 import { localTimeToInstant } from "../../domain/availability";
 import { currentUserCan } from "../../domain/rbac";
+import { StepUpRequiredError } from "../../domain/auth-security";
+import { assertPanelActionSecurity } from "../../lib/auth-security";
 import {
   addBusinessClosureWithAudit,
   addManualBlockWithAudit,
@@ -42,6 +44,33 @@ function back(staffId: string | null | undefined, error?: string): never {
   if (error) query.set("error", error);
   else query.set("saved", "1");
   redirect(`${PATH}?${query.toString()}`);
+}
+
+async function assertActionSecurity(
+  user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
+  staffId: string | null | undefined,
+): Promise<void> {
+  try {
+    await assertPanelActionSecurity(user);
+  } catch (error) {
+    if (error instanceof StepUpRequiredError) {
+      back(staffId, error.message);
+    }
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error as { code?: unknown }).code === "MFA_ENROLLMENT_REQUIRED"
+    ) {
+      back(staffId, error.message);
+    }
+    console.error("No se pudo comprobar la seguridad de la sesión del panel", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    back(
+      staffId,
+      "No se pudo verificar tu sesión. Vuelve a iniciar sesión o confirma tu identidad para continuar.",
+    );
+  }
 }
 
 const dateTimeFields = {
@@ -81,6 +110,7 @@ export async function addStaffHour(formData: FormData): Promise<void> {
   const { isManager, ownStaffId, user } = await context();
   const rawStaff = String(formData.get("staffId") ?? "");
   const staffId = isManager ? rawStaff : ownStaffId ?? "";
+  await assertActionSecurity(user, staffId);
   const parsed = staffIdSchema.safeParse({ staffId });
   if (!parsed.success) back(staffId, "Profesional no válido.");
   const dayOfWeek = Number(formData.get("dayOfWeek"));
@@ -104,6 +134,7 @@ export async function addStaffHour(formData: FormData): Promise<void> {
 
 export async function deleteStaffHour(formData: FormData): Promise<void> {
   const { isManager, ownStaffId, user } = await context();
+  await assertActionSecurity(user, null);
   const id = String(formData.get("id") ?? "");
   if (!id) back(null, "Franja no válida.");
   const existing = await prisma.staffHour.findUnique({ where: { id }, select: { id: true, staffId: true } });
@@ -125,6 +156,7 @@ export async function addStaffAbsence(formData: FormData): Promise<void> {
   const raw = Object.fromEntries(formData);
   const rawStaff = String(raw.staffId ?? "");
   const staffId = isManager ? rawStaff : ownStaffId ?? "";
+  await assertActionSecurity(user, staffId);
   const parsed = absenceSchema.safeParse({ ...raw, staffId });
   if (!parsed.success) back(staffId, "Revisa las fechas y datos de la ausencia.");
   const tz = await timezone();
@@ -153,6 +185,7 @@ export async function addStaffAbsence(formData: FormData): Promise<void> {
 
 export async function deleteStaffAbsence(formData: FormData): Promise<void> {
   const { isManager, ownStaffId, user } = await context();
+  await assertActionSecurity(user, null);
   const id = String(formData.get("id") ?? "");
   if (!id) back(null, "Ausencia no válida.");
   const existing = await prisma.staffAbsence.findUnique({ where: { id }, select: { id: true, staffId: true } });
@@ -174,6 +207,7 @@ export async function addManualBlock(formData: FormData): Promise<void> {
   const requestedStaff = String(raw.staffId ?? "");
   const staffId = isManager ? (requestedStaff || null) : ownStaffId;
   if (!isManager && !staffId) back(null, "Sin perfil de personal.");
+  await assertActionSecurity(user, staffId);
   const parsed = blockSchema.safeParse({ ...raw, staffId: staffId ?? "" });
   if (!parsed.success) back(staffId, "Revisa las fechas del bloqueo.");
   const tz = await timezone();
@@ -199,6 +233,7 @@ export async function addManualBlock(formData: FormData): Promise<void> {
 
 export async function deleteManualBlock(formData: FormData): Promise<void> {
   const { isManager, ownStaffId, user } = await context();
+  await assertActionSecurity(user, null);
   const id = String(formData.get("id") ?? "");
   if (!id) back(null, "Bloqueo no válido.");
   const existing = await prisma.manualBlock.findUnique({ where: { id }, select: { id: true, staffId: true } });
@@ -216,6 +251,7 @@ const closureSchema = z.object({
 export async function addBusinessClosure(formData: FormData): Promise<void> {
   const { isManager, user } = await context();
   if (!isManager) throw new Error("Sin permiso para cerrar el negocio.");
+  await assertActionSecurity(user, null);
   const parsed = closureSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) back(null, "Revisa las fechas y el motivo del cierre.");
   const tz = await timezone();
@@ -241,6 +277,7 @@ export async function addBusinessClosure(formData: FormData): Promise<void> {
 export async function deleteBusinessClosure(formData: FormData): Promise<void> {
   const { isManager, user } = await context();
   if (!isManager) throw new Error("Sin permiso para editar cierres.");
+  await assertActionSecurity(user, null);
   const id = String(formData.get("id") ?? "");
   if (!id) back(null, "Cierre no válido.");
   await deleteBusinessClosureWithAudit({ id, actorUserId: user.id });

@@ -538,11 +538,396 @@ test.describe("H4 — Seguridad, privacidad, clientes, notificaciones y CSV", ()
       await db.query('DELETE FROM "AnonymizationRecord" WHERE "customerId" = $1', [
         customerId,
       ]);
+      await db.query('DELETE FROM "Customer" WHERE "id" = $1', [customerId]);
+      await db.end();
+    }
+  });
+
+  test("H4 privacidad: rectificación, retención y retención legal exigen step-up", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const db: PgClient = new Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    const suffix = suffixOf();
+    const customerId = `e2e-h4-step-cus-${suffix}`;
+    const requestReason = `Solicitud step-up E2E ${suffix}`;
+    const policyName = `Retención step-up E2E ${suffix}`;
+    const updatedPolicyName = `${policyName} editada`;
+    const phone = uniquePhone("+3471");
+    let owner = "";
+    let requestId = "";
+    let policyId = "";
+    try {
+      const password = process.env.E2E_OWNER_PASSWORD;
+      if (!password) throw new Error("Falta E2E_OWNER_PASSWORD.");
+      await signInOwner(page);
+      owner = await ownerUserId(db);
+      await insertCustomerFixture(db, {
+        id: customerId,
+        firstName: "Original",
+        lastName: `E2E ${suffix}`,
+        phone,
+        email: `step-${suffix}@example.test`,
+      });
+
+      // La creación de la solicitud no exige step-up; se usa para probar el legal hold.
+      await page.goto("/dashboard/privacidad");
+      const createForm = page
+        .locator("form")
+        .filter({ has: page.getByRole("button", { name: "Crear solicitud administrativa", exact: true }) });
+      await createForm.getByLabel("Cliente (customerId)", { exact: true }).fill(customerId);
+      await createForm.getByLabel("Motivo", { exact: true }).fill(requestReason);
+      await createForm
+        .getByRole("button", { name: "Crear solicitud administrativa", exact: true })
+        .click();
+      await expect(
+        createForm.getByRole("status").filter({ hasText: "Solicitud de privacidad creada." }),
+      ).toBeVisible();
+      await expect
+        .poll(async () => {
+          const result = await db.query(
+            'SELECT "id" FROM "PrivacyRequest" WHERE "customerId" = $1 AND "reason" = $2 ORDER BY "createdAt" DESC LIMIT 1',
+            [customerId, requestReason],
+          );
+          requestId = typeof result.rows[0]?.id === "string" ? (result.rows[0].id as string) : "";
+          return requestId;
+        })
+        .not.toBe("");
+
+      // Sesión no fresca: todas las acciones críticas deben rechazarse sin mutar.
       await db.query(
-        'DELETE FROM "AuditEvent" WHERE "entityType" = \'Customer\' AND "entityId" = $1',
+        'UPDATE "Session" SET "lastActiveAt" = NOW() - INTERVAL \'2 hours\' WHERE "userId" = $1',
+        [owner],
+      );
+      await page.goto("/dashboard/privacidad");
+
+      const rectifyForm = page
+        .locator("form")
+        .filter({ has: page.getByRole("button", { name: "Aplicar rectificación verificada", exact: true }) });
+      await rectifyForm.getByLabel("Cliente (customerId)", { exact: true }).fill(customerId);
+      await rectifyForm.getByLabel("Nombre", { exact: true }).fill("Rectificado");
+      await rectifyForm
+        .getByLabel("Motivo de la rectificación", { exact: true })
+        .fill(`Rectificación E2E ${suffix}`);
+      await rectifyForm
+        .getByRole("button", { name: "Aplicar rectificación verificada", exact: true })
+        .click();
+      await expect(
+        rectifyForm.getByRole("alert").filter({ hasText: /verificar tu identidad/i }),
+      ).toBeVisible();
+      const untouched = await db.query(
+        'SELECT "firstName" FROM "Customer" WHERE "id" = $1',
         [customerId],
       );
+      expect(untouched.rows[0]?.firstName).toBe("Original");
+
+      const requestCard = () => page.locator("li").filter({ hasText: requestReason }).first();
+      await requestCard()
+        .getByLabel("Activar retención legal (motivo obligatorio)", { exact: true })
+        .fill("Conservación legal step-up E2E");
+      await requestCard()
+        .getByRole("button", { name: "Activar retención legal", exact: true })
+        .click();
+      await expect(
+        requestCard().getByRole("alert").filter({ hasText: /verificar tu identidad/i }),
+      ).toBeVisible();
+      const holdUntouched = await db.query(
+        'SELECT "legalHold" FROM "PrivacyRequest" WHERE "id" = $1',
+        [requestId],
+      );
+      expect(holdUntouched.rows[0]?.legalHold).toBe(false);
+
+      const policyForm = page
+        .locator("form")
+        .filter({ has: page.getByRole("button", { name: "Crear política de retención", exact: true }) });
+      await policyForm.getByLabel("Nombre", { exact: true }).fill(policyName);
+      await policyForm.getByRole("combobox", { name: "Ámbito", exact: true }).selectOption("privacy_request");
+      await policyForm.getByLabel("Días de retención", { exact: true }).fill("3650");
+      await policyForm
+        .getByRole("button", { name: "Crear política de retención", exact: true })
+        .click();
+      await expect(
+        policyForm.getByRole("alert").filter({ hasText: /verificar tu identidad/i }),
+      ).toBeVisible();
+      const stalePolicies = await db.query(
+        'SELECT "id" FROM "RetentionPolicy" WHERE "name" = $1',
+        [policyName],
+      );
+      expect(stalePolicies.rows.length).toBe(0);
+
+      // Reautenticación y reintento con sesión fresca.
+      await page.goto("/dashboard/seguridad");
+      const stepUp = page
+        .locator("section")
+        .filter({ hasText: "Confirmar identidad (reautenticación)" })
+        .first();
+      await stepUp.getByLabel("Contraseña actual", { exact: true }).fill(password);
+      await stepUp
+        .getByRole("button", { name: "Confirmar identidad", exact: true })
+        .click();
+      await expect(
+        stepUp.getByRole("status").filter({ hasText: /Identidad confirmada/i }),
+      ).toBeVisible();
+
+      await page.goto("/dashboard/privacidad");
+      const retryRectify = page
+        .locator("form")
+        .filter({ has: page.getByRole("button", { name: "Aplicar rectificación verificada", exact: true }) });
+      await retryRectify.getByLabel("Cliente (customerId)", { exact: true }).fill(customerId);
+      await retryRectify.getByLabel("Nombre", { exact: true }).fill("Rectificado");
+      await retryRectify
+        .getByLabel("Motivo de la rectificación", { exact: true })
+        .fill(`Rectificación E2E ${suffix}`);
+      await retryRectify
+        .getByRole("button", { name: "Aplicar rectificación verificada", exact: true })
+        .click();
+      await expect(
+        retryRectify.getByRole("status").filter({ hasText: /Datos rectificados/ }),
+      ).toBeVisible();
+      const rectified = await db.query(
+        'SELECT "firstName" FROM "Customer" WHERE "id" = $1',
+        [customerId],
+      );
+      expect(rectified.rows[0]?.firstName).toBe("Rectificado");
+
+      const retryRequestCard = () =>
+        page.locator("li").filter({ hasText: requestReason }).first();
+      await retryRequestCard()
+        .getByLabel("Activar retención legal (motivo obligatorio)", { exact: true })
+        .fill("Conservación legal step-up E2E");
+      await retryRequestCard()
+        .getByRole("button", { name: "Activar retención legal", exact: true })
+        .click();
+      await expect(
+        retryRequestCard()
+          .getByRole("status")
+          .filter({ hasText: "Retención legal activada." }),
+      ).toBeVisible();
+      const holdApplied = await db.query(
+        'SELECT "legalHold" FROM "PrivacyRequest" WHERE "id" = $1',
+        [requestId],
+      );
+      expect(holdApplied.rows[0]?.legalHold).toBe(true);
+
+      const retryPolicyForm = page
+        .locator("form")
+        .filter({ has: page.getByRole("button", { name: "Crear política de retención", exact: true }) });
+      await retryPolicyForm.getByLabel("Nombre", { exact: true }).fill(policyName);
+      await retryPolicyForm.getByRole("combobox", { name: "Ámbito", exact: true }).selectOption("privacy_request");
+      await retryPolicyForm.getByLabel("Días de retención", { exact: true }).fill("3650");
+      await retryPolicyForm
+        .getByRole("button", { name: "Crear política de retención", exact: true })
+        .click();
+      await expect(
+        retryPolicyForm.getByRole("status").filter({ hasText: "Política de retención creada." }),
+      ).toBeVisible();
+      const policyRow = await db.query(
+        'SELECT "id" FROM "RetentionPolicy" WHERE "name" = $1 ORDER BY "createdAt" DESC LIMIT 1',
+        [policyName],
+      );
+      policyId = typeof policyRow.rows[0]?.id === "string" ? (policyRow.rows[0].id as string) : "";
+      expect(policyId).not.toBe("");
+
+      const policyCard = () =>
+        page
+          .locator("li")
+          .filter({ has: page.locator(`input[name="policyId"][value="${policyId}"]`) })
+          .first();
+      await policyCard().locator('input[name="name"]').fill(updatedPolicyName);
+      await policyCard().getByRole("button", { name: "Guardar política", exact: true }).click();
+      await expect(
+        policyCard()
+          .getByRole("status")
+          .filter({ hasText: "Política de retención actualizada." }),
+      ).toBeVisible();
+      const updatedPolicy = await db.query(
+        'SELECT "name" FROM "RetentionPolicy" WHERE "id" = $1',
+        [policyId],
+      );
+      expect(updatedPolicy.rows[0]?.name).toBe(updatedPolicyName);
+
+      // La eliminación de política también exige sesión fresca.
+      await db.query(
+        'UPDATE "Session" SET "lastActiveAt" = NOW() - INTERVAL \'2 hours\' WHERE "userId" = $1',
+        [owner],
+      );
+      await policyCard().getByRole("button", { name: "Eliminar política", exact: true }).click();
+      await expect(
+        policyCard().getByRole("alert").filter({ hasText: /verificar tu identidad/i }),
+      ).toBeVisible();
+      const stillThere = await db.query(
+        'SELECT "id" FROM "RetentionPolicy" WHERE "id" = $1',
+        [policyId],
+      );
+      expect(stillThere.rows.length).toBe(1);
+
+      await page.goto("/dashboard/seguridad");
+      const secondStepUp = page
+        .locator("section")
+        .filter({ hasText: "Confirmar identidad (reautenticación)" })
+        .first();
+      await secondStepUp.getByLabel("Contraseña actual", { exact: true }).fill(password);
+      await secondStepUp
+        .getByRole("button", { name: "Confirmar identidad", exact: true })
+        .click();
+      await expect(
+        secondStepUp.getByRole("status").filter({ hasText: /Identidad confirmada/i }),
+      ).toBeVisible();
+
+      await page.goto("/dashboard/privacidad");
+      await policyCard()
+        .getByRole("button", { name: "Eliminar política", exact: true })
+        .click();
+      await expect(
+        policyCard()
+          .getByRole("status")
+          .filter({ hasText: "Política de retención eliminada." }),
+      ).toBeVisible();
+      const deletedPolicy = await db.query(
+        'SELECT "id" FROM "RetentionPolicy" WHERE "id" = $1',
+        [policyId],
+      );
+      expect(deletedPolicy.rows.length).toBe(0);
+    } finally {
+      if (owner) {
+        await db.query(
+          'UPDATE "Session" SET "lastActiveAt" = NOW() WHERE "userId" = $1',
+          [owner],
+        );
+      }
+      await db.query(
+        'DELETE FROM "RetentionRun" WHERE "policyId" = $1',
+        [policyId || ""],
+      );
+      await db.query(
+        'DELETE FROM "RetentionPolicy" WHERE "name" IN ($1, $2) OR "id" = $3',
+        [policyName, updatedPolicyName, policyId || ""],
+      );
+      // AuditEvent es append-only (trigger de BD): no se intenta borrar.
+      await db.query('DELETE FROM "PrivacyRequest" WHERE "customerId" = $1', [customerId]);
       await db.query('DELETE FROM "Customer" WHERE "id" = $1', [customerId]);
+      await db.end();
+    }
+  });
+
+  test("H4 seguridad: configuración y disponibilidad exigen sesión fresca", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const db: PgClient = new Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    const suffix = suffixOf();
+    const blockReason = `Bloqueo step-up E2E ${suffix}`;
+    const today = new Date().toISOString().slice(0, 10);
+    let owner = "";
+    let originalName: string | null = null;
+    try {
+      const password = process.env.E2E_OWNER_PASSWORD;
+      if (!password) throw new Error("Falta E2E_OWNER_PASSWORD.");
+      await signInOwner(page);
+      owner = await ownerUserId(db);
+      const settingsRow = await db.query(
+        'SELECT "name" FROM "BusinessSettings" WHERE "id" = 1',
+      );
+      originalName =
+        typeof settingsRow.rows[0]?.name === "string"
+          ? (settingsRow.rows[0].name as string)
+          : null;
+      if (!originalName) throw new Error("No se encontró BusinessSettings id=1.");
+      const updatedName = `${originalName} (E2E ${suffix})`.slice(0, 120);
+
+      await db.query(
+        'UPDATE "Session" SET "lastActiveAt" = NOW() - INTERVAL \'2 hours\' WHERE "userId" = $1',
+        [owner],
+      );
+
+      await page.goto("/dashboard/settings?tab=general");
+      await page.getByLabel("Nombre comercial", { exact: true }).fill(updatedName);
+      await page
+        .getByRole("button", { name: "Guardar información general", exact: true })
+        .click();
+      await expect(
+        page.getByRole("alert").filter({ hasText: /verificar tu identidad/i }),
+      ).toBeVisible();
+      const staleSettings = await db.query(
+        'SELECT "name" FROM "BusinessSettings" WHERE "id" = 1',
+      );
+      expect(staleSettings.rows[0]?.name).toBe(originalName);
+
+      const fillBlock = async () => {
+        const blockForm = page
+          .locator("form")
+          .filter({ has: page.getByRole("button", { name: "Bloquear franja", exact: true }) });
+        await blockForm.locator('input[name="reason"]').fill(blockReason);
+        await blockForm.locator('input[name="startDate"]').fill(today);
+        await blockForm.locator('input[name="startTime"]').fill("10:00");
+        await blockForm.locator('input[name="endDate"]').fill(today);
+        await blockForm.locator('input[name="endTime"]').fill("11:00");
+        await blockForm.getByRole("button", { name: "Bloquear franja", exact: true }).click();
+      };
+
+      await page.goto("/dashboard/availability");
+      await fillBlock();
+      await expect(
+        page.getByRole("alert").filter({ hasText: /verificar tu identidad/i }),
+      ).toBeVisible();
+      const staleBlocks = await db.query(
+        'SELECT "id" FROM "ManualBlock" WHERE "reason" = $1',
+        [blockReason],
+      );
+      expect(staleBlocks.rows.length).toBe(0);
+
+      await page.goto("/dashboard/seguridad");
+      const stepUp = page
+        .locator("section")
+        .filter({ hasText: "Confirmar identidad (reautenticación)" })
+        .first();
+      await stepUp.getByLabel("Contraseña actual", { exact: true }).fill(password);
+      await stepUp
+        .getByRole("button", { name: "Confirmar identidad", exact: true })
+        .click();
+      await expect(
+        stepUp.getByRole("status").filter({ hasText: /Identidad confirmada/i }),
+      ).toBeVisible();
+
+      await page.goto("/dashboard/settings?tab=general");
+      await page.getByLabel("Nombre comercial", { exact: true }).fill(updatedName);
+      await page
+        .getByRole("button", { name: "Guardar información general", exact: true })
+        .click();
+      await expect(
+        page.getByRole("status").filter({ hasText: "Cambios guardados." }),
+      ).toBeVisible();
+      const savedSettings = await db.query(
+        'SELECT "name" FROM "BusinessSettings" WHERE "id" = 1',
+      );
+      expect(savedSettings.rows[0]?.name).toBe(updatedName);
+
+      await page.goto("/dashboard/availability");
+      await fillBlock();
+      await expect(
+        page.getByRole("status").filter({ hasText: "Cambios guardados." }),
+      ).toBeVisible();
+      const createdBlocks = await db.query(
+        'SELECT "id" FROM "ManualBlock" WHERE "reason" = $1',
+        [blockReason],
+      );
+      expect(createdBlocks.rows.length).toBe(1);
+    } finally {
+      if (owner) {
+        await db.query(
+          'UPDATE "Session" SET "lastActiveAt" = NOW() WHERE "userId" = $1',
+          [owner],
+        );
+      }
+      if (originalName !== null) {
+        await db.query(
+          'UPDATE "BusinessSettings" SET "name" = $1 WHERE "id" = 1',
+          [originalName],
+        );
+      }
+      await db.query('DELETE FROM "ManualBlock" WHERE "reason" = $1', [blockReason]);
       await db.end();
     }
   });

@@ -205,6 +205,8 @@ export async function setPanelPrivacyLegalHoldAction(
 ): Promise<PanelPrivacyActionState> {
   const user = await requirePanelUser();
   if (!currentUserCan(user, "privacy.review")) return denied();
+  const stepUp = await requireStepUp();
+  if (stepUp) return stepUp;
   const legalHold = field(formData, "legalHold") !== "false";
   try {
     await setPanelPrivacyLegalHold({
@@ -293,6 +295,8 @@ export async function rectifyCustomerPrivacyAction(
 ): Promise<PanelPrivacyActionState> {
   const user = await requirePanelUser();
   if (!currentUserCan(user, "privacy.execute")) return denied();
+  const stepUp = await requireStepUp();
+  if (stepUp) return stepUp;
   const changes = parsePrivacyRectificationForm({
     firstName: field(formData, "firstName"),
     lastName: field(formData, "lastName"),
@@ -417,6 +421,8 @@ export async function createRetentionPolicyAction(
 ): Promise<PanelPrivacyActionState> {
   const user = await requirePanelUser();
   if (!currentUserCan(user, "privacy.retention")) return denied();
+  const stepUp = await requireStepUp();
+  if (stepUp) return stepUp;
   try {
     await createRetentionPolicyByAdmin({
       actorUserId: user.id,
@@ -443,6 +449,8 @@ export async function updateRetentionPolicyAction(
 ): Promise<PanelPrivacyActionState> {
   const user = await requirePanelUser();
   if (!currentUserCan(user, "privacy.retention")) return denied();
+  const stepUp = await requireStepUp();
+  if (stepUp) return stepUp;
   try {
     await updateRetentionPolicyByAdmin({
       actorUserId: user.id,
@@ -469,6 +477,8 @@ export async function deleteRetentionPolicyAction(
 ): Promise<PanelPrivacyActionState> {
   const user = await requirePanelUser();
   if (!currentUserCan(user, "privacy.retention")) return denied();
+  const stepUp = await requireStepUp();
+  if (stepUp) return stepUp;
   try {
     await deleteRetentionPolicyByAdmin({
       actorUserId: user.id,

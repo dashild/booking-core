@@ -547,6 +547,13 @@ export async function createAdminBooking(formData: FormData): Promise<void> {
   }
 
   const rawDate = String(formData.get("date") ?? "");
+  const security = await calendarSecurityGuard(user);
+  if (security) {
+    back(
+      /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : "",
+      security.message ?? "Confirma tu identidad para continuar.",
+    );
+  }
   if (isDemoMode()) {
     assertDemoDatabaseIsolation();
     const limited = await isDemoRateLimited(
@@ -566,6 +573,12 @@ export async function createAdminBooking(formData: FormData): Promise<void> {
     back(/^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : "", "Revisa los datos de la reserva.");
   }
   const input = parsed.data;
+  if (
+    (input.customerNotes || input.internalNotes) &&
+    !currentUserCan(user, "booking.edit_notes")
+  ) {
+    back(input.date, "No tienes permiso para editar las notas de la reserva.");
+  }
   const settings = await prisma.businessSettings.findUnique({
     where: { id: 1 },
     select: { timezone: true },
@@ -625,6 +638,13 @@ export async function createCustomerQuick(
   if (!currentUserCan(user, "customer.create")) {
     return { ok: false, message: "Sin permiso para crear clientes." };
   }
+  const security = await calendarSecurityGuard(user);
+  if (security) {
+    return {
+      ok: false,
+      message: security.message ?? "Confirma tu identidad para continuar.",
+    };
+  }
   if (isDemoMode()) {
     assertDemoDatabaseIsolation();
     const limited = await isDemoRateLimited(
@@ -650,6 +670,25 @@ export async function createCustomerQuick(
       ok: false,
       message: parsed.error.issues[0]?.message ?? "Revisa los datos del cliente.",
       fieldErrors,
+    };
+  }
+  if (!currentUserCan(user, "customer.edit_contact")) {
+    const message = "No tienes permiso para editar el contacto del cliente.";
+    return {
+      ok: false,
+      message,
+      fieldErrors: { phone: [message], email: [message] },
+    };
+  }
+  if (
+    parsed.data.internalNotes &&
+    !currentUserCan(user, "customer.edit_notes")
+  ) {
+    const message = "No tienes permiso para editar las notas internas.";
+    return {
+      ok: false,
+      message,
+      fieldErrors: { internalNotes: [message] },
     };
   }
   const phone = normalizePhone(parsed.data.phone);

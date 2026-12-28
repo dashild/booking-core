@@ -23,11 +23,13 @@ import {
   parseTimeInput,
 } from "../../domain/settings";
 import { currentUserCan } from "../../domain/rbac";
+import { StepUpRequiredError } from "../../domain/auth-security";
 import {
   addBusinessHourWithAudit,
   deleteBusinessHourWithAudit,
   saveBusinessSettingsWithAudit,
 } from "../../domain/settings-admin";
+import { assertPanelActionSecurity } from "../../lib/auth-security";
 import { assertDemoDatabaseIsolation, isDemoMode } from "../../lib/demo";
 import { prisma } from "../../lib/prisma";
 import {
@@ -66,6 +68,33 @@ async function guardDemoWrite(tab: string): Promise<void> {
   }
 }
 
+async function assertActionSecurity(
+  user: Awaited<ReturnType<typeof getCurrentUser>>,
+  tab: string,
+): Promise<void> {
+  try {
+    await assertPanelActionSecurity(user);
+  } catch (error) {
+    if (error instanceof StepUpRequiredError) {
+      back(tab, error.message);
+    }
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error as { code?: unknown }).code === "MFA_ENROLLMENT_REQUIRED"
+    ) {
+      back(tab, error.message);
+    }
+    console.error("No se pudo comprobar la seguridad de la sesión del panel", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    back(
+      tab,
+      "No se pudo verificar tu sesión. Vuelve a iniciar sesión o confirma tu identidad para continuar.",
+    );
+  }
+}
+
 async function saveSettings(
   data: Prisma.BusinessSettingsUncheckedUpdateInput,
   user: { id: string; role: string },
@@ -83,6 +112,7 @@ async function saveSettings(
 
 export async function updateGeneralSettings(formData: FormData): Promise<void> {
   const user = await requireOwner();
+  await assertActionSecurity(user, "general");
   await guardDemoWrite("general");
   const parsed = generalSettingsSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
@@ -94,6 +124,7 @@ export async function updateGeneralSettings(formData: FormData): Promise<void> {
 
 export async function updateLabels(formData: FormData): Promise<void> {
   const user = await requireOwner();
+  await assertActionSecurity(user, "labels");
   await guardDemoWrite("labels");
   const parsed = labelsSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
@@ -105,6 +136,7 @@ export async function updateLabels(formData: FormData): Promise<void> {
 
 export async function updateBookingSettings(formData: FormData): Promise<void> {
   const user = await requireOwner();
+  await assertActionSecurity(user, "booking");
   await guardDemoWrite("booking");
   const parsed = bookingSettingsSchema.safeParse({
     onlineBooking: checkboxValue(formData, "onlineBooking"),
@@ -142,6 +174,7 @@ export async function updateBookingSettings(formData: FormData): Promise<void> {
 
 export async function addBusinessHour(formData: FormData): Promise<void> {
   const user = await requireOwner();
+  await assertActionSecurity(user, "hours");
   await guardDemoWrite("hours");
   const dayOfWeek = Number(formData.get("dayOfWeek"));
   const opensMinute = parseTimeInput(formData.get("opensMinute"), false);
@@ -168,6 +201,7 @@ export async function addBusinessHour(formData: FormData): Promise<void> {
 
 export async function deleteBusinessHour(formData: FormData): Promise<void> {
   const user = await requireOwner();
+  await assertActionSecurity(user, "hours");
   await guardDemoWrite("hours");
   const id = formData.get("id");
   if (typeof id !== "string" || !id) back("hours", "Franja no válida.");
@@ -185,6 +219,7 @@ const panelAppearanceInputSchema = z.object({
 
 export async function updatePanelSettings(formData: FormData): Promise<void> {
   const user = await requireOwner();
+  await assertActionSecurity(user, "panel");
   await guardDemoWrite("panel");
   const parsed = panelAppearanceInputSchema.safeParse({
     themeMode: formData.get("themeMode") ?? "",
