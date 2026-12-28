@@ -2,14 +2,26 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/) y [Semantic Versioning](https://semver.org/). / Format based on Keep a Changelog and Semantic Versioning.
 
-> **Estado de publicación:** la versión actual de `package.json` es **`0.1.0`**, en árbol de trabajo **pre-release**. **No existe tag, release de GitHub/Netlify ni publicación 1.0**; las entradas describen el estado del repositorio a 2026-12-27. El lanzamiento 1.0 requiere los gates H7 (`BC-TEST-01`, `BC-REL-01`, `BC-PUB-01`) y aprobación expresa de Daljomar. Estado detallado por tarea: [TODO.md](TODO.md).
+> **Estado de publicación:** la versión actual de `package.json` es **`1.0.0-dev.1`** en desarrollo (actualizada el 2026-12-28, sin tag ni release). **No existe tag, release de GitHub/Netlify ni publicación 1.0**; el tag histórico `v0.1.0` se conserva intacto. El lanzamiento 1.0 requiere completar los bloques `BC-CIERRE-A…E`, los gates H7 (`BC-TEST-01`, `BC-REL-01`, `BC-PUB-01`) y aprobación expresa de Daljomar; **Dashild `0.1.0` estable** es requisito de comercialización. Estado detallado por tarea: [TODO.md](TODO.md).
 
-> **Nota de auditoría 1.1 (2026-12-28):** H1–H6 no se declaran cerrados; 18 tareas originales reabiertas y plan de cierre en TODO/roadmap. Decisión de dirección: sin compatibilidad/migración desde `v0.1.0`; modelo único como fuente de verdad; versión propuesta `1.0.0-dev.1` antes de RC (`v0.1.0` intacto). Las entradas siguientes conservan la evidencia histórica del estado previo.
+> **Nota de auditoría 1.1 (2026-12-28):** H1–H6 no se declaran cerrados; 18 tareas originales reabiertas y plan de cierre en TODO/roadmap. Decisión de dirección: sin compatibilidad/migración desde `v0.1.0`; modelo único como fuente de verdad; versión en desarrollo `1.0.0-dev.1` antes de RC (`v0.1.0` intacto). **Los bloques `BC-CIERRE-A…E` están en ejecución; el trabajo independiente de H7 está iniciado y H7 completo sigue pendiente.** Las entradas `0.1.0` siguientes (commits `b98ba35`/`d8d7fa4`, 2026-12-27) se conservan como evidencia histórica y no representan el estado vigente.
 
 
 ## Español
 
-### [0.1.0] — No publicado (commits `b98ba35`/`d8d7fa4`, 2026-12-27)
+### [1.0.0-dev.1] — No publicado / en desarrollo (2026-12-28)
+
+Versión de desarrollo fijada en `package.json` (commit `676ec61`); **sin tag ni release**, `v0.1.0` intacto. No hay nueva ejecución completa de suites registrada en esta pasada documental; la evidencia `alpha.28` de abajo es histórica.
+
+- **Versión y gobernanza:** `package.json` pasa a `1.0.0-dev.1` (commit `676ec61`, 2026-12-28; alineado en exportación/portabilidad y pruebas); se añade `DEVELOPMENT_RULES.md` como reglamento permanente obligatorio (commit `2b3f0de`).
+- **Dashild `0.1.0-alpha.29` integrado (commit `74d3ad1`, 2026-12-28):** `pnpm dashild upgrade --to 0.1.0-alpha.29`; corrige la regresión de tipos de `alpha.28` y el `tar` vulnerable de `create-dashild`; `dashild.json` `stackVersion` alpha.29, metadata Prisma regenerado; `pnpm dashild doctor` 0/0 en 6 recursos (según TODO.md); `pnpm-workspace.yaml` incluye alpha.29 en `minimumReleaseAgeExclude`; inventario de licencias y `THIRD_PARTY_NOTICES.md` regenerados (850 paquetes: 467 runtime/383 dev; 7 hallazgos `review`, 0 blocked/unknown).
+- **Skill oficial de Dashild:** `pnpm dashild skill install` (commit `74d3ad1`) instala la skill oficial en `.claude/skills/dashild` y `.opencode/skills/dashild` y añade el puntero en `AGENTS.md`.
+- **Skills de apoyo (commit `57654e3`):** instaladas `prisma-client-api`, `postgresql-table-design` y `vercel-react-best-practices` (además de `graphify` y la skill oficial de Dashild).
+- **Seguridad — step-up en anonimización (commit `e5c8c88`, 2026-12-28):** `anonymizeCustomerPrivacyAction` exige `requireStepUp()` antes de confirmar la anonimización; se añaden pruebas E2E en `tests/e2e/h4.spec.ts`. La revisión de seguridad de Sergio, los flujos nuevos de los bloques `BC-CIERRE-A…E` y la revalidación completa de suites siguen pendientes.
+- **Estado del plan:** bloques `BC-CIERRE-A…E` en ejecución; trabajo independiente de H7 iniciado; H7 completo (`BC-TEST-01`, `BC-REL-01`, `BC-PUB-01`) sigue pendiente y la reunión con Alex sigue pendiente. La instalación limpia y el backup/restore/rollback sobre el esquema definitivo único están pendientes en `BC-CIERRE-A` (no se declaran corregidos/validados aún). Pendientes externos mantenidos: staging Netlify/Neon/VPS productivo, RPO/RTO de staging, SMTP externo real, autenticador físico real, revisión legal/DJ y `LICENSE`/EULA definitivos, autoría/cesión de assets y revisión de los 7 hallazgos `review`.
+- **Evidencia histórica:** la verificación técnica `alpha.28` (unit 245/245, integración 134/134 en una pasada, E2E, builds, Docker local no staging) permanece registrada en la sección `0.1.0` (2026-12-27). La integración `alpha.29` y el step-up no tienen todavía una pasada completa de unit/integración/E2E registrada en documentación; **E2E y revalidación pendientes**; no se marcan gates H7 verdes.
+
+### [0.1.0] — No publicado (commits `b98ba35`/`d8d7fa4`, 2026-12-27) — histórico
 
 Release candidate interna en preparación; **no es una versión publicada**.
 
@@ -73,7 +85,19 @@ Release candidate interna en preparación; **no es una versión publicada**.
 
 ## English
 
-### [0.1.0] — Unreleased (commits `b98ba35`/`d8d7fa4`, 2026-12-27)
+### [1.0.0-dev.1] — Unreleased / in development (2026-12-28)
+
+Development version set in `package.json` (commit `676ec61`); **no tag or release**, `v0.1.0` intact. No new full suite run is recorded in this documentation pass; the `alpha.28` evidence below is historical.
+
+- **Version and governance:** `package.json` moves to `1.0.0-dev.1` (commit `676ec61`, 2026-12-28; aligned in export/portability and tests); `DEVELOPMENT_RULES.md` added as permanent mandatory rules (commit `2b3f0de`).
+- **Dashild `0.1.0-alpha.29` integrated (commit `74d3ad1`, 2026-12-28):** `pnpm dashild upgrade --to 0.1.0-alpha.29`; fixes the `alpha.28` type regression and the vulnerable `tar` in `create-dashild`; `dashild.json` `stackVersion` alpha.29, regenerated Prisma metadata; `pnpm dashild doctor` 0/0 on 6 resources (per TODO.md); `pnpm-workspace.yaml` includes alpha.29 in `minimumReleaseAgeExclude`; licence inventory and `THIRD_PARTY_NOTICES.md` regenerated (850 packages: 467 runtime/383 dev; 7 `review` findings, 0 blocked/unknown).
+- **Official Dashild skill:** `pnpm dashild skill install` (commit `74d3ad1`) installs the official skill into `.claude/skills/dashild` and `.opencode/skills/dashild` and adds the pointer in `AGENTS.md`.
+- **Supporting skills (commit `57654e3`):** `prisma-client-api`, `postgresql-table-design` and `vercel-react-best-practices` installed (alongside `graphify` and the official Dashild skill).
+- **Security — anonymisation step-up (commit `e5c8c88`, 2026-12-28):** `anonymizeCustomerPrivacyAction` requires `requireStepUp()` before confirming anonymisation; E2E tests added in `tests/e2e/h4.spec.ts`. Sergio's security review, new flows from `BC-CIERRE-A…E` and full suite revalidation remain pending.
+- **Plan status:** `BC-CIERRE-A…E` blocks in progress; independent H7 work started; full H7 (`BC-TEST-01`, `BC-REL-01`, `BC-PUB-01`) remains pending and the Alex meeting is still pending. Clean install and backup/restore/rollback on the definitive single schema are pending in `BC-CIERRE-A` (not declared fixed/validated yet). External pending items kept: Netlify/Neon/VPS production staging, staging RPO/RTO, real external SMTP, physical authenticator, legal/DJ review and definitive `LICENSE`/EULA, authorship/assignment and review of the 7 `review` findings.
+- **Historical evidence:** the `alpha.28` technical verification (unit 245/245, integration 134/134 in one pass, E2E, builds, local Docker not staging) remains recorded under the `0.1.0` section (2026-12-27). The `alpha.29` integration and step-up do not yet have a full unit/integration/E2E pass recorded in documentation; **E2E and revalidation pending**; no H7 gates are marked green.
+
+### [0.1.0] — Unreleased (commits `b98ba35`/`d8d7fa4`, 2026-12-27) — historical
 
 Internal release candidate in preparation; **not a published version**.
 
