@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
-import type { BookingStatus } from "@prisma/client";
-
 import { PublicFooter } from "../../../components/public/public-footer";
 import { PublicHeader } from "../../../components/public/public-header";
 import { ScrollToTop } from "../../../components/public/scroll-to-top";
+import { loadGuestBookingView } from "../../../components/public/guest-booking-view";
 import { dateInTimeZone } from "../../../domain/availability";
+import type { BookingDisplayStatus } from "../../../domain/booking-status-view";
 import { formatCalendarDate, formatTime } from "../../../domain/calendar";
 import { getBookingForGuestToken } from "../../../domain/guest-access";
 import { safeImageUrl } from "../../../lib/media-url";
@@ -73,12 +73,14 @@ export default async function GuestBookingAccessPage({
     );
   }
 
-  const day = dateInTimeZone(booking.startsAt, timezone);
-  const money = new Intl.NumberFormat(locale, { style: "currency", currency });
-  const active = booking.status === "pending" || booking.status === "confirmed";
+  const view = await loadGuestBookingView(booking);
+  const day = dateInTimeZone(view.startsAt, timezone);
+  const viewCurrency = view.currency || currency;
+  const money = new Intl.NumberFormat(locale, { style: "currency", currency: viewCurrency });
+  const active = view.status === "pending" || view.status === "confirmed";
   const error = first(query.error);
   const cancelled = query.cancelada === "1";
-  const statusLabels: Record<BookingStatus, string> = {
+  const statusLabels: Record<BookingDisplayStatus, string> = {
     pending: t("statuses.pending"),
     confirmed: t("statuses.confirmed"),
     in_progress: t("statuses.in_progress"),
@@ -135,19 +137,8 @@ export default async function GuestBookingAccessPage({
           <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
             {[
               [t("labels.customer"), `${booking.customer.firstName} ${booking.customer.lastName}`],
-              [t("labels.service"), booking.service.name],
-              [
-                t("labels.professional"),
-                booking.staff
-                  ? `${booking.staff.firstName} ${booking.staff.lastName}`
-                  : t("labels.unassignedProfessional"),
-              ],
-              [t("labels.status"), statusLabels[booking.status]],
-              [
-                t("labels.date"),
-                `${formatCalendarDate(day, locale, { weekday: "long" })} · ${formatTime(booking.startsAt, timezone, locale)}–${formatTime(booking.endsAt, timezone, locale)}`,
-              ],
-              [t("labels.estimatedPrice"), money.format(booking.priceCents / 100)],
+              [t("labels.status"), statusLabels[view.status]],
+              [t("labels.estimatedPrice"), money.format(view.priceCents / 100)],
             ].map(([label, value]) => (
               <div key={label} className="flex flex-col gap-0.5">
                 <dt className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">{label}</dt>
@@ -155,6 +146,57 @@ export default async function GuestBookingAccessPage({
               </div>
             ))}
           </dl>
+          {view.items.length > 0 ? (
+            <ul className="mt-5 flex flex-col gap-3 border-t border-[color:var(--tpl-border)] pt-4">
+              {view.items.map((item) => {
+                const itemDay = dateInTimeZone(item.startsAt, timezone);
+                return (
+                  <li key={item.id} className="flex flex-col gap-1">
+                    <p className="font-medium text-[color:var(--tpl-text)]">
+                      {item.serviceName}
+                    </p>
+                    <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+                      <div className="flex flex-col gap-0.5">
+                        <dt className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
+                          {t("labels.professional")}
+                        </dt>
+                        <dd className="font-medium text-[color:var(--tpl-text)]">
+                          {item.staffName ?? t("labels.unassignedProfessional")}
+                        </dd>
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <dt className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
+                          {t("labels.date")}
+                        </dt>
+                        <dd className="font-medium text-[color:var(--tpl-text)]">
+                          {formatCalendarDate(itemDay, locale, { weekday: "long" })} ·{" "}
+                          {formatTime(item.startsAt, timezone, locale)}–
+                          {formatTime(item.endsAt, timezone, locale)}
+                        </dd>
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <dt className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
+                          {t("labels.estimatedPrice")}
+                        </dt>
+                        <dd className="font-medium text-[color:var(--tpl-text)]">
+                          {new Intl.NumberFormat(locale, {
+                            style: "currency",
+                            currency: item.currency || viewCurrency,
+                          }).format(item.priceCents / 100)}
+                        </dd>
+                      </div>
+                    </dl>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-5 border-t border-[color:var(--tpl-border)] pt-4 text-[color:var(--tpl-muted)]">
+              {formatCalendarDate(day, locale, { weekday: "long" })} ·{" "}
+              {formatTime(view.startsAt, timezone, locale)}–
+              {formatTime(view.endsAt, timezone, locale)}
+            </p>
+          )}
           {booking.customerNotes ? (
             <div className="mt-5 border-t border-[color:var(--tpl-border)] pt-4 text-sm">
               <p className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">{t("labels.notes")}</p>

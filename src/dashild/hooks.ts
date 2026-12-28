@@ -152,15 +152,31 @@ export async function saveStaffBeforeSave(
   ) {
     return { ok: false, message: "No tienes permiso para gestionar el personal." };
   }
+  const permissions = user as unknown as { permissions?: readonly string[] };
   const contact = normalizeContact(values, { requirePhone: false });
   if ("fieldErrors" in contact) return contact;
   const next = contact.values;
   const client = db as PrismaClient;
   const headers = options.headers;
 
+  // Field permission: contact data of Staff is only visible/editable with
+  // staff.view_contact (UI filtering alone is not a server boundary).
+  if (
+    ("phone" in values || "email" in values) &&
+    !currentUserCan(permissions, "staff.view_contact")
+  ) {
+    const fieldErrors: Record<string, string[]> = {};
+    if ("phone" in values) {
+      fieldErrors.phone = ["No tienes permiso para editar el contacto del personal."];
+    }
+    if ("email" in values) {
+      fieldErrors.email = ["No tienes permiso para editar el contacto del personal."];
+    }
+    return { fieldErrors };
+  }
+
   const manageAccess =
     mode === "create" || Object.prototype.hasOwnProperty.call(values, "panelRole");
-  if (!manageAccess) return next;
 
   const existing = id
     ? await client.staff.findUnique({
@@ -170,6 +186,7 @@ export async function saveStaffBeforeSave(
           firstName: true,
           lastName: true,
           email: true,
+          panelRole: true,
           user: {
             select: { id: true, email: true, name: true, role: true },
           },
@@ -177,12 +194,17 @@ export async function saveStaffBeforeSave(
       })
     : null;
 
-  const parsedRole = await resolvePanelRole(client, next.panelRole);
-  if (!parsedRole.ok) {
-    return { fieldErrors: { panelRole: ["Rol de acceso no válido."] } };
+  let desiredRole: string | null;
+  if (manageAccess) {
+    const parsedRole = await resolvePanelRole(client, next.panelRole);
+    if (!parsedRole.ok) {
+      return { fieldErrors: { panelRole: ["Rol de acceso no válido."] } };
+    }
+    desiredRole = parsedRole.role;
+    next.panelRole = desiredRole;
+  } else {
+    desiredRole = existing?.panelRole ?? existing?.user?.role ?? null;
   }
-  const desiredRole = parsedRole.role;
-  next.panelRole = desiredRole;
 
   const name = fullName(
     next.firstName ?? existing?.firstName,
@@ -195,7 +217,8 @@ export async function saveStaffBeforeSave(
   const existingUser = existing?.user ?? null;
 
   const demoError = demoStaffChangeError({
-    isDemoAdminTarget: isDemoAdminEmail(existingUser?.email),
+    isDemoAdminTarget:
+      isDemoAdminEmail(existingUser?.email) || isDemoAdminEmail(staffEmail),
     desiredRole,
     staffEmail,
     active: next.active,
@@ -204,6 +227,8 @@ export async function saveStaffBeforeSave(
   if (demoError) {
     return { fieldErrors: { panelRole: [demoError] } };
   }
+
+  if (!manageAccess) return next;
 
   if (!desiredRole) {
     if (existingUser) {
@@ -477,14 +502,20 @@ export async function saveStaffBeforeSave(
  */
 export const writeHooks: WriteHooks<CurrentUser> = {
   Customer: {
-    beforeSave: async ({ values, mode, user }) => {
+    beforeSave: async ({ values, user }) => {
       const permissions = user as unknown as { permissions?: readonly string[] };
       const fieldErrors: Record<string, string[]> = {};
-      if ("email" in values && !currentUserCan(permissions, "customer.edit_contact")) {
-        fieldErrors.email = ["No tienes permiso para editar el contacto del cliente."];
+      // Customer.phone/email ya no existen: los contactos se gestionan en la
+      // tabla normalizada CustomerContact (extensión de Contactos del cliente).
+      if ("phone" in values) {
+        fieldErrors.phone = [
+          "El teléfono se gestiona en los contactos del cliente (CustomerContact).",
+        ];
       }
-      if ("phone" in values && !currentUserCan(permissions, "customer.edit_contact")) {
-        fieldErrors.phone = ["No tienes permiso para editar el contacto del cliente."];
+      if ("email" in values) {
+        fieldErrors.email = [
+          "El correo se gestiona en los contactos del cliente (CustomerContact).",
+        ];
       }
       if (
         "internalNotes" in values &&
@@ -493,9 +524,7 @@ export const writeHooks: WriteHooks<CurrentUser> = {
         fieldErrors.internalNotes = ["No tienes permiso para editar las notas internas."];
       }
       if (Object.keys(fieldErrors).length > 0) return { fieldErrors };
-      // DSH-A: en edición el payload es un patch; el teléfono solo se exige al
-      // crear o cuando se envía explícitamente.
-      return normalizeContact(values, { requirePhone: mode === "create" });
+      return values;
     },
   },
   Staff: {

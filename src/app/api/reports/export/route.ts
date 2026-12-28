@@ -5,7 +5,15 @@ import {
   ReportError,
   type ReportExportFormat,
 } from "../../../../domain/reports";
+import {
+  MfaEnrollmentRequiredError,
+  StepUpRequiredError,
+} from "../../../../domain/auth-security";
 import { PermissionDeniedError } from "../../../../domain/rbac";
+import {
+  assertMfaEnrollmentReady,
+  assertStepUpFromHeaders,
+} from "../../../../lib/auth-security";
 import { getCurrentUser } from "../../../../lib/session";
 
 export const dynamic = "force-dynamic";
@@ -52,6 +60,9 @@ function queryFilters(searchParams: URLSearchParams): Record<string, string> {
  *
  * GET /api/reports/export?report=<key>&format=csv|pdf&from=...&to=...
  * - Sesión Better Auth obligatoria; exige `report.view` + `report.export`.
+ * - Exportación crítica: exige MFA lista (si la política la activa) y sesión
+ *   fresca (step-up) mediante `assertMfaEnrollmentReady` +
+ *   `assertStepUpFromHeaders`, sin debilitar los permisos de dominio.
  * - Scope y permisos financieros se aplican en el dominio (`buildReportExport`).
  * - Sin archivos ni tokens temporales; respuesta en memoria con `no-store`.
  * - Errores JSON sanitizados (400/401/403/404/500) también con `no-store`.
@@ -66,6 +77,23 @@ export async function GET(request: NextRequest): Promise<Response> {
     }
     if (!user) {
       return jsonError("No autenticado.", 401);
+    }
+
+    try {
+      await assertMfaEnrollmentReady({
+        id: user.id,
+        role: user.role,
+        roles: user.roles,
+      });
+      await assertStepUpFromHeaders(request.headers);
+    } catch (error) {
+      if (
+        error instanceof StepUpRequiredError ||
+        error instanceof MfaEnrollmentRequiredError
+      ) {
+        return jsonError(error.message, 403);
+      }
+      throw error;
     }
 
     const searchParams = request.nextUrl.searchParams;

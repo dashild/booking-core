@@ -38,16 +38,14 @@ export async function GET(
     );
   }
   const permissions = new Set(user.permissions);
-  let allowed =
+  const allowed =
     permissions.has("booking.view_all") ||
     permissions.has("booking.view_others") ||
-    permissions.has("service.view") ||
     (permissions.has("booking.view") &&
       session.staff?.userId === user.id) ||
     session.enrollments.some(
       (enrollment) => enrollment.customer.userId === user.id,
     );
-  if (!allowed && permissions.has("availability.view")) allowed = true;
   if (!allowed) {
     return NextResponse.json(
       { ok: false, error: "No autorizado." },

@@ -1,19 +1,13 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import type { BookingStatus } from "@prisma/client";
 
 import { BookingStatusPill } from "./account-ui";
+import type {
+  CustomerBookingCardData,
+  CustomerBookingCardItem,
+} from "./booking-view";
 
-export interface CustomerBookingCardData {
-  id: string;
-  reference: string;
-  status: BookingStatus;
-  startsAt: Date;
-  endsAt: Date;
-  priceCents: number;
-  service: { name: string };
-  staff: { firstName: string; lastName: string } | null;
-}
+export type { CustomerBookingCardData, CustomerBookingCardItem };
 
 export function CustomerBookingCard({
   booking,
@@ -41,7 +35,19 @@ export function CustomerBookingCard({
     hour: "2-digit",
     minute: "2-digit",
   });
-  const money = new Intl.NumberFormat(locale, { style: "currency", currency });
+  const formatMoney = (amountCents: number, itemCurrency?: string) =>
+    new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: itemCurrency || booking.currency || currency,
+    }).format(amountCents / 100);
+
+  const serviceNames = Array.from(
+    new Set(booking.items.map((item) => item.serviceName).filter(Boolean)),
+  );
+  const heading =
+    serviceNames.length > 0 ? serviceNames.join(" · ") : "—";
+  const multiItem = booking.items.length > 1;
+
   return (
     <article className="flex flex-col gap-3 rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -50,35 +56,93 @@ export function CustomerBookingCard({
             {booking.reference}
           </p>
           <h3 className="mt-1 text-lg font-semibold text-[color:var(--tpl-text)]">
-            {booking.service.name}
+            {heading}
           </h3>
         </div>
         <BookingStatusPill status={booking.status} />
       </div>
-      <dl className="grid gap-1.5 text-sm text-[color:var(--tpl-muted)] sm:grid-cols-2">
-        <div>
-          <dt className="inline text-[color:var(--tpl-muted)]">{t("date")}: </dt>
-          <dd className="inline capitalize">{dateFormatter.format(booking.startsAt)}</dd>
-        </div>
-        <div>
-          <dt className="inline text-[color:var(--tpl-muted)]">{t("time")}: </dt>
-          <dd className="inline">
-            {timeFormatter.format(booking.startsAt)}–{timeFormatter.format(booking.endsAt)}
-          </dd>
-        </div>
-        <div>
-          <dt className="inline text-[color:var(--tpl-muted)]">{t("professional")}: </dt>
-          <dd className="inline">
-            {booking.staff
-              ? `${booking.staff.firstName} ${booking.staff.lastName}`
-              : t("unassigned")}
-          </dd>
-        </div>
-        <div>
-          <dt className="inline text-[color:var(--tpl-muted)]">{t("price")}: </dt>
-          <dd className="inline">{money.format(booking.priceCents / 100)}</dd>
-        </div>
-      </dl>
+
+      {multiItem ? (
+        <ul className="flex flex-col gap-2 text-sm">
+          {booking.items.map((item) => (
+            <li
+              key={item.id}
+              className="rounded-xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-card)] p-3"
+            >
+              <p className="font-semibold text-[color:var(--tpl-text)]">
+                {item.serviceName}
+              </p>
+              <dl className="mt-1 grid gap-1.5 text-[color:var(--tpl-muted)] sm:grid-cols-2">
+                <div>
+                  <dt className="inline">{t("date")}: </dt>
+                  <dd className="inline capitalize">
+                    {dateFormatter.format(item.startsAt)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="inline">{t("time")}: </dt>
+                  <dd className="inline">
+                    {timeFormatter.format(item.startsAt)}–
+                    {timeFormatter.format(item.endsAt)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="inline">{t("professional")}: </dt>
+                  <dd className="inline">
+                    {item.staffName ?? t("unassigned")}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="inline">{t("price")}: </dt>
+                  <dd className="inline">
+                    {formatMoney(item.priceCents, item.currency)}
+                  </dd>
+                </div>
+              </dl>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <dl className="grid gap-1.5 text-sm text-[color:var(--tpl-muted)] sm:grid-cols-2">
+          <div>
+            <dt className="inline text-[color:var(--tpl-muted)]">
+              {t("date")}:{" "}
+            </dt>
+            <dd className="inline capitalize">
+              {dateFormatter.format(booking.startsAt)}
+            </dd>
+          </div>
+          <div>
+            <dt className="inline text-[color:var(--tpl-muted)]">
+              {t("time")}:{" "}
+            </dt>
+            <dd className="inline">
+              {timeFormatter.format(booking.startsAt)}–
+              {timeFormatter.format(booking.endsAt)}
+            </dd>
+          </div>
+          <div>
+            <dt className="inline text-[color:var(--tpl-muted)]">
+              {t("professional")}:{" "}
+            </dt>
+            <dd className="inline">
+              {booking.items[0]?.staffName ?? t("unassigned")}
+            </dd>
+          </div>
+          <div>
+            <dt className="inline text-[color:var(--tpl-muted)]">
+              {t("price")}:{" "}
+            </dt>
+            <dd className="inline">
+              {formatMoney(
+                booking.items[0]?.priceCents ?? booking.priceCents,
+                booking.items[0]?.currency,
+              )}
+            </dd>
+          </div>
+        </dl>
+      )}
+
       <div>
         <Link
           href={`/cuenta/citas/${booking.id}`}

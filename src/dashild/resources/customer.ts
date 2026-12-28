@@ -11,17 +11,15 @@ export const customerResource = defineResource({
     icon: "users",
   },
   table: {
-    searchable: ["firstName", "lastName", "phone", "email"],
+    searchable: ["firstName", "lastName"],
     pageSize: 25,
     mobileCards: {
       primary: "firstName",
-      secondary: ["lastName", "phone", "email", "user", "onlineBookingBlocked", "active"],
+      secondary: ["lastName", "user", "onlineBookingBlocked", "active"],
     },
     columns: [
       { field: "firstName", label: "Nombre", sortable: true },
       { field: "lastName", label: "Apellidos", sortable: true },
-      { field: "phone", label: "Teléfono", sortable: true },
-      { field: "email", label: "Correo" },
       {
         field: "user",
         label: "Cuenta web",
@@ -338,14 +336,6 @@ export const customerResource = defineResource({
         label: "Apellidos",
         rules: { required: true, min: 1, max: 120, pattern: "\\S" },
       },
-      {
-        field: "phone",
-        type: "phone",
-        label: "Teléfono",
-        defaultCountry: "ES",
-        rules: { required: true },
-      },
-      { field: "email", type: "email", label: "Correo electrónico" },
       {
         field: "internalNotes",
         type: "textarea",

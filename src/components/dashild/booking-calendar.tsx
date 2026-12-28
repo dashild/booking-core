@@ -23,6 +23,7 @@ import { enUS, es } from "date-fns/locale";
 
 import { BOOKING_CALENDARS } from "../../domain/calendar-events";
 import type { CalendarStaffOption } from "../../domain/calendar-events";
+import type { BookingDisplayStatus } from "../../domain/booking-status-view";
 import type { CalendarView } from "../../domain/calendar";
 import { translateDomainMessage } from "../../i18n/translate-domain-error";
 import {
@@ -90,7 +91,7 @@ export interface CalendarEventRecord {
   customerName?: string;
   serviceName?: string;
   staffName?: string;
-  status?: string;
+  status?: BookingDisplayStatus;
   calendarId?: string;
   type?: string;
   bookingId?: string;

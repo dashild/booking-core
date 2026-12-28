@@ -1,7 +1,6 @@
 import { getTranslations } from "next-intl/server";
 
 import { definePage } from "@dashild/core";
-import type { BookingStatus } from "@prisma/client";
 
 import * as calendarActions from "../actions/calendar";
 import {
@@ -21,6 +20,7 @@ import {
   parseCalendarDate,
   parseCalendarView,
 } from "../../domain/calendar";
+import type { BookingDisplayStatus } from "../../domain/booking-status-view";
 import {
   BOOKING_CALENDARS,
   CALENDAR_KINDS,
@@ -81,7 +81,7 @@ function toBackendFilters(
     filters.status &&
     BOOKING_CALENDARS.some((calendar) => calendar.id === filters.status)
   ) {
-    result.status = filters.status as BookingStatus;
+    result.status = filters.status as BookingDisplayStatus;
   }
   if (filters.type && isCalendarKind(filters.type)) {
     result.type = filters.type;

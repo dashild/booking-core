@@ -15,7 +15,10 @@ import { createPublicBooking } from "./actions";
 import { dateInTimeZone } from "../../domain/availability";
 import { dayName, formatCalendarDate, formatTime, parseCalendarDate } from "../../domain/calendar";
 import { linkCustomerForVerifiedUser } from "../../domain/customer-accounts";
-import { isCustomerOnlineBlocked } from "../../domain/customer-contacts";
+import {
+  getPrimaryCustomerPhone,
+  isCustomerOnlineBlocked,
+} from "../../domain/customer-contacts";
 import { resolvePublicBookingCapabilities } from "../../domain/public-booking-extensions";
 import { getPublicAvailability } from "../../domain/public-availability";
 import { safeImageUrl } from "../../lib/media-url";
@@ -98,7 +101,7 @@ export default async function PublicBookingPage({
   const [settings, services, user] = await Promise.all([
     prisma.businessSettings.findUnique({ where: { id: 1 } }),
     prisma.service.findMany({
-      where: { active: true },
+      where: { active: true, archivedAt: null },
       orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
       select: { id: true, name: true, description: true, priceCents: true, durationMinutes: true },
     }),
@@ -125,7 +128,14 @@ export default async function PublicBookingPage({
       where: {
         active: true,
         publiclyBookable: true,
-        services: { some: { id: selectedService.id } },
+        archivedAt: null,
+        staffServices: {
+          some: {
+            serviceId: selectedService.id,
+            enabled: true,
+            archivedAt: null,
+          },
+        },
       },
       orderBy: [{ displayOrder: "asc" }, { firstName: "asc" }],
       select: { id: true, firstName: true, lastName: true },
@@ -174,14 +184,19 @@ export default async function PublicBookingPage({
         select: {
           firstName: true,
           lastName: true,
-          phone: true,
-          email: true,
           onlineBookingBlocked: true,
           onlineBookingBlockedUntil: true,
+          contacts: {
+            where: { isPrimary: true },
+            select: { type: true, value: true, isPrimary: true },
+          },
         },
       })
     : null;
   const onlineBlocked = linkedCustomer ? isCustomerOnlineBlocked(linkedCustomer) : false;
+  const linkedPhone = linkedCustomer
+    ? getPrimaryCustomerPhone(linkedCustomer.contacts)
+    : null;
   const queryFor = (overrides: Record<string, string | undefined>) => {
     const query = new URLSearchParams();
     const values: Record<string, string | undefined> = {
@@ -388,10 +403,10 @@ export default async function PublicBookingPage({
 
               {user && linkedCustomer ? (
                 <p className="text-sm">
-                  {linkedCustomer.phone
+                  {linkedPhone
                     ? t.rich("bookingAsWithPhone", {
                         name: `${linkedCustomer.firstName} ${linkedCustomer.lastName}`,
-                        phone: linkedCustomer.phone,
+                        phone: linkedPhone,
                         strong,
                       })
                     : t.rich("bookingAs", {

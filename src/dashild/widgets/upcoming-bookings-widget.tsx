@@ -1,6 +1,10 @@
 import type { PrismaClient } from "@prisma/client";
 import { defineWidget } from "@dashild/core";
 
+import {
+  deriveBookingDisplayStatus,
+  displayStatusWhere,
+} from "../../domain/booking-status-view";
 import { currentUserCan } from "../../domain/rbac";
 import { dashboardMessage, dashboardText } from "./dashboard-messages";
 import { loadDashboardMetrics } from "./metrics-context";
@@ -54,29 +58,139 @@ export const upcomingBookingsWidget = defineWidget({
       filters.serviceId.trim().length > 0
         ? filters.serviceId.trim().slice(0, 64)
         : null;
-    const rows = await client.booking.findMany({
+    const staffScopeFilter =
+      bundle.scope.kind === "staff"
+        ? bundle.scope.staffId
+        : filters.staffId
+          ? filters.staffId.trim().slice(0, 64)
+          : null;
+    const staffFilter = staffScopeFilter
+      ? {
+          OR: [
+            { items: { some: { staffId: staffScopeFilter } } },
+            {
+              allocations: {
+                some: { staffId: staffScopeFilter, releasedAt: null },
+              },
+            },
+            { envelope: { is: { staffId: staffScopeFilter } } },
+          ],
+        }
+      : {};
+    const mappedRows = await client.booking.findMany({
       where: {
-        startsAt: { gte: context.now },
-        status: { in: ["pending", "confirmed"] },
-        ...(bundle.scope.kind === "staff"
-          ? { staffId: bundle.scope.staffId }
-          : filters.staffId
-            ? { staffId: filters.staffId.trim().slice(0, 64) }
-            : {}),
-        ...(serviceId ? { serviceId } : {}),
+        AND: [
+          { OR: [displayStatusWhere("pending"), displayStatusWhere("confirmed")] },
+          {
+            items: {
+              some: {
+                fulfillment: { not: "cancelled" },
+                startsAt: { gte: context.now },
+              },
+            },
+          },
+          staffFilter,
+          ...(serviceId ? [{ items: { some: { serviceId } } }] : []),
+        ],
       },
-      orderBy: { startsAt: "asc" },
+      orderBy: [
+        { envelope: { envelopeFrom: "asc" } },
+        { createdAt: "asc" },
+        { id: "asc" },
+      ],
       take: 8,
       select: {
         id: true,
         reference: true,
-        startsAt: true,
-        status: true,
+        commercialStatus: true,
+        fulfillmentStatus: true,
         customer: { select: { id: true, firstName: true, lastName: true } },
-        service: { select: { id: true, name: true } },
-        staff: { select: { id: true, firstName: true, lastName: true } },
+        envelope: {
+          select: {
+            envelopeFrom: true,
+            staffId: true,
+            staff: { select: { id: true, firstName: true, lastName: true } },
+          },
+        },
+        items: {
+          orderBy: [{ order: "asc" }, { id: "asc" }],
+          select: {
+            order: true,
+            startsAt: true,
+            fulfillment: true,
+            serviceNameSnapshot: true,
+            staffId: true,
+            staffNameSnapshot: true,
+            service: { select: { name: true } },
+            staff: { select: { id: true, firstName: true, lastName: true } },
+          },
+        },
+        allocations: {
+          where: { releasedAt: null },
+          orderBy: { createdAt: "asc" },
+          select: {
+            staffId: true,
+            staff: { select: { id: true, firstName: true, lastName: true } },
+          },
+        },
       },
     });
+    const rows = mappedRows
+      .map((row) => {
+        const activeItems = row.items.filter(
+          (item) => item.fulfillment !== "cancelled",
+        );
+        const items = activeItems.length > 0 ? activeItems : row.items;
+        const first = items[0];
+        const serviceNames = [
+          ...new Set(
+            items
+              .map((item) =>
+                item.serviceNameSnapshot?.trim() || item.service.name,
+              )
+              .filter(Boolean),
+          ),
+        ];
+        const staffNames = [
+          ...new Set(
+            items
+              .map((item) =>
+                item.staffNameSnapshot?.trim()
+                  ? item.staffNameSnapshot.trim()
+                  : item.staff
+                    ? `${item.staff.firstName} ${item.staff.lastName}`.trim()
+                    : "",
+              )
+              .filter(Boolean),
+          ),
+        ];
+        const fallbackStaff =
+          row.envelope?.staff ?? row.allocations[0]?.staff ?? null;
+        const status = deriveBookingDisplayStatus({
+          commercialStatus: row.commercialStatus,
+          fulfillmentStatus: row.fulfillmentStatus,
+        });
+        return {
+          id: row.id,
+          reference: row.reference,
+          customer: row.customer
+            ? `${row.customer.firstName} ${row.customer.lastName}`
+            : "—",
+          service: serviceNames.length > 0 ? serviceNames.join(" + ") : "—",
+          staff:
+            staffNames.length > 0
+              ? staffNames.join(", ")
+              : fallbackStaff
+                ? `${fallbackStaff.firstName} ${fallbackStaff.lastName}`
+                : "—",
+          startsAtValue:
+            first?.startsAt ?? row.envelope?.envelopeFrom ?? new Date(0),
+          status,
+        };
+      })
+      .filter((row) => row.startsAtValue.getTime() >= context.now.getTime())
+      .sort((left, right) => left.startsAtValue.getTime() - right.startsAtValue.getTime())
+      .slice(0, 8);
 
     if (rows.length === 0) {
       return (
@@ -99,14 +213,10 @@ export const upcomingBookingsWidget = defineWidget({
     const items = rows.map((row) => ({
       id: row.id,
       reference: row.reference,
-      customer: row.customer
-        ? `${row.customer.firstName} ${row.customer.lastName}`
-        : "—",
-      service: row.service?.name ?? "—",
-      staff: row.staff
-        ? `${row.staff.firstName} ${row.staff.lastName}`
-        : "—",
-      startsAt: formatDateTime(row.startsAt, bundle.timezone, formatLocale),
+      customer: row.customer,
+      service: row.service,
+      staff: row.staff,
+      startsAt: formatDateTime(row.startsAtValue, bundle.timezone, formatLocale),
       status: statusLabel(row.status),
       rawStatus: row.status,
     }));

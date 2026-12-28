@@ -62,8 +62,6 @@ export const GENERIC_WRITE_FIELDS: Readonly<Record<string, ReadonlySet<string>>>
   Customer: new Set([
     "firstName",
     "lastName",
-    "phone",
-    "email",
     "internalNotes",
     "active",
   ]),
@@ -80,7 +78,6 @@ export const GENERIC_WRITE_FIELDS: Readonly<Record<string, ReadonlySet<string>>>
     "active",
     "publiclyBookable",
     "displayOrder",
-    "services",
   ]),
   Service: new Set([
     "name",
@@ -88,7 +85,7 @@ export const GENERIC_WRITE_FIELDS: Readonly<Record<string, ReadonlySet<string>>>
     "description",
     "priceCents",
     "durationMinutes",
-    "bufferMinutes",
+    "bufferAfterMinutes",
     "imageUrl",
     "color",
     "active",
@@ -101,9 +98,10 @@ export const GENERIC_WRITE_FIELDS: Readonly<Record<string, ReadonlySet<string>>>
  * dominio que deben exigir. Todo lo demás (user, relaciones de Booking o
  * cualquier relación de modelos de dominio) falla cerrado.
  */
-export const RELATION_WRITE_ALLOWLIST: ReadonlyMap<string, string> = new Map([
-  ["Staff:services", "staff.manage"],
-]);
+export const RELATION_WRITE_ALLOWLIST: ReadonlyMap<string, string> = new Map();
+// Nota: `Staff.services` se eliminó del esquema (autoridad única StaffService).
+// No hay relaciones editables por el adaptador genérico; los servicios del
+// profesional se gestionan con `saveStaffService`/`saveStaffServiceVariant`.
 
 export type GenericWriteGuardResult =
   | { ok: true }
@@ -149,17 +147,6 @@ export function validateGenericWrite(input: {
     }
     if (!allowed.has(field)) {
       fieldErrors[field] = ["Campo no permitido en la edición genérica."];
-      continue;
-    }
-    if (field === "services") {
-      if (
-        value !== null &&
-        value !== undefined &&
-        (!Array.isArray(value) ||
-          value.some((entry) => typeof entry !== "string"))
-      ) {
-        fieldErrors[field] = ["La relación de servicios debe ser una lista de ids."];
-      }
       continue;
     }
     // Rechaza nested writes/objetos relacionales: solo escalares simples.

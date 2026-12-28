@@ -8,6 +8,7 @@ import {
   type AccountVisibleField,
 } from "../../../components/account/customer-preferences-panel";
 import { ProfileForm } from "../../../components/account/profile-form";
+import { getPrimaryCustomerPhone } from "../../../domain/customer-contacts";
 import {
   getCustomerCustomFieldValues,
   getCustomerPreferences,
@@ -15,6 +16,7 @@ import {
   listCustomerConsents,
 } from "../../../domain/customer-extensions";
 import { getCustomerAccount } from "../../../lib/account";
+import { prisma } from "../../../lib/prisma";
 import {
   isEnglishLocale,
   readLocalizedText,
@@ -58,9 +60,10 @@ export default async function CustomerProfilePage() {
     securityAlerts: true,
   };
   let visibleFields: AccountVisibleField[] = [];
+  let primaryPhone = "";
 
   if (customer) {
-    const [definitions, customerConsents, customerPreferences, values] =
+    const [definitions, customerConsents, customerPreferences, values, contacts] =
       await Promise.all([
         listConsentDefinitions({ ensureDefaults: true, activeOnly: true }),
         listCustomerConsents({ customerId: customer.id }),
@@ -69,7 +72,12 @@ export default async function CustomerProfilePage() {
           customerId: customer.id,
           viewer: "customer",
         }),
+        prisma.customerContact.findMany({
+          where: { customerId: customer.id, isPrimary: true },
+          select: { type: true, value: true, isPrimary: true },
+        }),
       ]);
+    primaryPhone = getPrimaryCustomerPhone(contacts) ?? "";
     const preferEnglish = isEnglishLocale(user.locale);
     consentDefinitions = definitions.map((definition) => {
       const title = readLocalizedText(definition.title);
@@ -143,7 +151,7 @@ export default async function CustomerProfilePage() {
           <ProfileForm
             firstName={customer?.firstName ?? ""}
             lastName={customer?.lastName ?? ""}
-            phone={customer?.phone ?? ""}
+            phone={primaryPhone}
             email={user.email}
             completeProfile={!customer}
           />

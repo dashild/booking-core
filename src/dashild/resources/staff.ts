@@ -154,14 +154,6 @@ export const staffResource = defineResource({
         default: 0,
         rules: { required: true, min: 0, max: 10_000 },
       },
-      {
-        field: "services",
-        type: "relation",
-        relation: "services",
-        display: "name",
-        multiple: true,
-        label: "Servicios",
-      },
     ],
   },
 });

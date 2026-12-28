@@ -8,6 +8,7 @@ import {
   AccountNotice,
   BookingStatusPill,
 } from "../../../../components/account/account-ui";
+import { mapBookingCardData } from "../../../../components/account/booking-view";
 import { CancelBookingDialog } from "../../../../components/account/cancel-booking-dialog";
 import { RescheduleBookingForm } from "../../../../components/account/reschedule-booking-form";
 import {
@@ -55,13 +56,25 @@ export default async function CustomerBookingDetailPage({
     prisma.booking.findFirst({
       where: { id, customerId: customer.id },
       include: {
-        service: { select: { name: true, description: true } },
-        staff: { select: { firstName: true, lastName: true } },
+        envelope: { select: { envelopeFrom: true, envelopeUntil: true } },
         items: {
-          where: { order: 1 },
           orderBy: { order: "asc" },
-          select: { policySnapshot: true },
-          take: 1,
+          select: {
+            id: true,
+            order: true,
+            startsAt: true,
+            endsAt: true,
+            durationMinutes: true,
+            priceCents: true,
+            currency: true,
+            serviceNameSnapshot: true,
+            staffNameSnapshot: true,
+            fulfillment: true,
+            interruptionReason: true,
+            policySnapshot: true,
+            service: { select: { name: true, description: true } },
+            staff: { select: { firstName: true, lastName: true } },
+          },
         },
         events: { orderBy: [{ createdAt: "desc" }, { id: "desc" }] },
       },
@@ -73,7 +86,6 @@ export default async function CustomerBookingDetailPage({
   const timezone = settings?.timezone ?? "Europe/Madrid";
   const locale = settings?.locale ?? "es-ES";
   const currency = settings?.currency ?? "EUR";
-  const money = new Intl.NumberFormat(locale, { style: "currency", currency });
   const dateTimeFormatter = new Intl.DateTimeFormat(locale, {
     timeZone: timezone,
     day: "numeric",
@@ -83,13 +95,24 @@ export default async function CustomerBookingDetailPage({
     minute: "2-digit",
   });
   const now = new Date();
-  const bookingDate = dateInTimeZone(booking.startsAt, timezone);
+  const view = mapBookingCardData(booking, currency);
+  const viewCurrency = view.currency || currency;
+  const viewMoney = new Intl.NumberFormat(locale, { style: "currency", currency: viewCurrency });
+  const bookingDate = dateInTimeZone(view.startsAt, timezone);
   const dayLabel = `${formatCalendarDate(bookingDate, locale, { weekday: "long" })}`;
+  const serviceNames = Array.from(
+    new Set(view.items.map((item) => item.serviceName).filter(Boolean)),
+  );
+  const serviceHeading = serviceNames.length > 0 ? serviceNames.join(" · ") : "—";
   const storedPolicy =
     readBookingPolicySnapshot(booking.policySnapshot) ??
     readBookingPolicySnapshot(booking.items[0]?.policySnapshot);
   const actions = getCustomerBookingActions(
-    booking,
+    {
+      commercialStatus: booking.commercialStatus,
+      fulfillmentStatus: booking.fulfillmentStatus,
+      startsAt: view.startsAt,
+    },
     storedPolicy ?? {
       allowCancellation: settings?.allowCancellation ?? false,
       allowRescheduling: settings?.allowRescheduling ?? false,
@@ -113,7 +136,7 @@ export default async function CustomerBookingDetailPage({
       })
     : [];
   const rescheduleSlots = slots
-    .filter((slot) => slot.startsAt.getTime() !== booking.startsAt.getTime())
+    .filter((slot) => slot.startsAt.getTime() !== view.startsAt.getTime())
     .map((slot) => ({
       value: slot.startsAt.toISOString(),
       label: formatTime(slot.startsAt, timezone, locale),
@@ -132,7 +155,8 @@ export default async function CustomerBookingDetailPage({
     system: t("actors.system"),
   };
 
-  const activeStatus = booking.status === "pending" || booking.status === "confirmed";
+  const activeStatus = view.status === "pending" || view.status === "confirmed";
+  const interruptedItems = booking.items.filter((item) => item.interruptionReason);
 
   return (
     <>
@@ -151,10 +175,10 @@ export default async function CustomerBookingDetailPage({
                 {booking.reference}
               </p>
               <h1 className="tpl-display mt-1 text-5xl leading-none text-[color:var(--tpl-text)] sm:text-6xl">
-                {booking.service.name}
+                {serviceHeading}
               </h1>
             </div>
-            <BookingStatusPill status={booking.status} />
+            <BookingStatusPill status={view.status} />
           </div>
         </div>
 
@@ -174,28 +198,8 @@ export default async function CustomerBookingDetailPage({
           </h2>
           <dl className="mt-4 grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
             {[
-              [
-                labelsT("date"),
-                <span key="date" className="capitalize">
-                  {dayLabel}
-                </span>,
-              ],
-              [
-                labelsT("time"),
-                `${formatTime(booking.startsAt, timezone, locale)}–${formatTime(booking.endsAt, timezone, locale)}`,
-              ],
-              [
-                labelsT("professional"),
-                booking.staff
-                  ? `${booking.staff.firstName} ${booking.staff.lastName}`
-                  : cardT("unassigned"),
-              ],
-              [
-                labelsT("duration"),
-                `${booking.durationMinutes} min`,
-              ],
-              [labelsT("price"), money.format(booking.priceCents / 100)],
               [labelsT("reference"), booking.reference],
+              [labelsT("price"), viewMoney.format(view.priceCents / 100)],
             ].map(([label, value]) => (
               <div key={String(label)} className="flex flex-col gap-0.5">
                 <dt className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
@@ -205,6 +209,69 @@ export default async function CustomerBookingDetailPage({
               </div>
             ))}
           </dl>
+          {view.items.length > 0 ? (
+            <ul className="mt-4 flex flex-col gap-4">
+              {view.items.map((item) => {
+                const itemDay = dateInTimeZone(item.startsAt, timezone);
+                return (
+                  <li
+                    key={item.id}
+                    className="rounded-xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-card)] p-4 text-sm"
+                  >
+                    {view.items.length > 1 ? (
+                      <p className="mb-2 font-semibold text-[color:var(--tpl-text)]">
+                        {item.serviceName}
+                      </p>
+                    ) : null}
+                    <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                      {[
+                        [
+                          labelsT("date"),
+                          <span key="date" className="capitalize">
+                            {formatCalendarDate(itemDay, locale, { weekday: "long" })}
+                          </span>,
+                        ],
+                        [
+                          labelsT("time"),
+                          `${formatTime(item.startsAt, timezone, locale)}–${formatTime(item.endsAt, timezone, locale)}`,
+                        ],
+                        [
+                          labelsT("professional"),
+                          item.staffName ?? cardT("unassigned"),
+                        ],
+                        [
+                          labelsT("duration"),
+                          `${item.durationMinutes} min`,
+                        ],
+                        [
+                          labelsT("price"),
+                          new Intl.NumberFormat(locale, {
+                            style: "currency",
+                            currency: item.currency || viewCurrency,
+                          }).format(item.priceCents / 100),
+                        ],
+                      ].map(([label, value]) => (
+                        <div key={String(label)} className="flex flex-col gap-0.5">
+                          <dt className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
+                            {label}
+                          </dt>
+                          <dd className="font-medium text-[color:var(--tpl-text)]">
+                            {value}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-4 rounded-xl border border-dashed border-[color:var(--tpl-control-border)] p-4 text-sm text-[color:var(--tpl-muted)]">
+              <span className="capitalize">{dayLabel}</span> ·{" "}
+              {formatTime(view.startsAt, timezone, locale)}–
+              {formatTime(view.endsAt, timezone, locale)}
+            </p>
+          )}
           {booking.customerNotes ? (
             <div className="mt-5 border-t border-[color:var(--tpl-border)] pt-4 text-sm">
               <p className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
@@ -215,7 +282,7 @@ export default async function CustomerBookingDetailPage({
               </p>
             </div>
           ) : null}
-          {booking.status === "cancelled" && booking.cancellationReason ? (
+          {view.status === "cancelled" && booking.cancellationReason ? (
             <div className="mt-5 border-t border-[color:var(--tpl-border)] pt-4 text-sm">
               <p className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
                 {t("cancellationReason")}
@@ -223,12 +290,19 @@ export default async function CustomerBookingDetailPage({
               <p className="mt-1 text-[color:var(--tpl-muted)]">{booking.cancellationReason}</p>
             </div>
           ) : null}
-          {booking.status === "interrupted" && booking.interruptionReason ? (
+          {interruptedItems.length > 0 ? (
             <div className="mt-5 border-t border-[color:var(--tpl-border)] pt-4 text-sm">
               <p className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
                 {t("interruptionReason")}
               </p>
-              <p className="mt-1 text-[color:var(--tpl-muted)]">{booking.interruptionReason}</p>
+              {interruptedItems.map((item) => (
+                <p key={item.id} className="mt-1 text-[color:var(--tpl-muted)]">
+                  {view.items.length > 1
+                    ? `${item.serviceNameSnapshot}: `
+                    : null}
+                  {item.interruptionReason}
+                </p>
+              ))}
             </div>
           ) : null}
         </section>

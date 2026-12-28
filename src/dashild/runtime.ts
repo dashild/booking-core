@@ -35,6 +35,20 @@ const MODEL_BY_SLUG = new Map(
 );
 
 const FILTER_LABELS: Record<string, Record<string, string>> = {
+  commercialStatus: {
+    pending: "Pendiente",
+    confirmed: "Confirmada",
+    cancelled: "Cancelada",
+    expired: "Caducada",
+  },
+  fulfillmentStatus: {
+    scheduled: "Programada",
+    in_progress: "En curso",
+    completed: "Completada",
+    no_show: "No presentada",
+    interrupted: "Interrumpida",
+    cancelled: "Cancelada",
+  },
   status: {
     pending: "Pendiente",
     confirmed: "Confirmada",
@@ -87,28 +101,32 @@ async function genericSnapshot(
   if (model === "Staff") {
     const row = await prisma.staff.findUnique({
       where: { id },
-      include: { services: { select: { id: true } } },
+      include: { staffServices: { select: { serviceId: true } } },
     });
     if (!row) return null;
-    const { services, ...rest } = row;
+    const { staffServices, ...rest } = row;
     return {
       id: row.id,
       values: {
         ...rest,
-        serviceIds: services.map((entry) => entry.id).sort(),
+        serviceIds: staffServices.map((entry) => entry.serviceId).sort(),
         hasPhone: Boolean(row.phone),
         hasEmail: Boolean(row.email),
       },
     };
   }
-  const row = await prisma.customer.findUnique({ where: { id } });
+  const row = await prisma.customer.findUnique({
+    where: { id },
+    include: { contacts: { select: { type: true } } },
+  });
   if (!row) return null;
+  const { contacts, ...rest } = row;
   return {
     id: row.id,
     values: {
-      ...row,
-      hasPhone: Boolean(row.phone),
-      hasEmail: Boolean(row.email),
+      ...rest,
+      hasPhone: contacts.some((contact) => contact.type === "phone"),
+      hasEmail: contacts.some((contact) => contact.type === "email"),
       hasInternalNotes: Boolean(row.internalNotes),
     },
   };
@@ -282,33 +300,10 @@ function guardRuntime(
         user,
       });
       if (!guard.ok) return guard;
-      const auditable =
-        model === "Staff" && input.relation === "services"
-          ? ("Staff" as const)
-          : null;
-      const before = auditable
-        ? await genericSnapshot(auditable, input.parentId).catch(() => null)
-        : null;
-      const result = await base.relationAction(input, user);
-      if (result.ok && auditable) {
-        try {
-          const after = await genericSnapshot(auditable, input.parentId);
-          await recordGenericAudit({
-            model: auditable,
-            before,
-            after,
-            created: false,
-            user,
-          });
-        } catch (error) {
-          console.error("No se pudo registrar la auditoría de la relación", {
-            model,
-            relation: input.relation,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-      }
-      return result;
+      // Las relaciones editables por el adaptador genérico están vacías:
+      // Staff.services se sustituyó por StaffService. Si en el futuro se
+      // permite alguna, debe auditarse aquí antes de devolver el resultado.
+      return base.relationAction(input, user);
     },
     async relationMutation() {
       return {

@@ -25,7 +25,11 @@ import {
   InvitationError,
   acceptCustomerInvitation,
 } from "../../domain/customer-invitations";
-import { syncPrimaryContacts } from "../../domain/customer-contacts";
+import {
+  getPrimaryCustomerEmail,
+  getPrimaryCustomerPhone,
+  syncPrimaryContacts,
+} from "../../domain/customer-contacts";
 import {
   CUSTOMER_CLAIM_OTP_TTL_MS,
   CustomerIdentityError,
@@ -184,8 +188,6 @@ export async function registerCustomerAction(
         data: {
           firstName: input.firstName,
           lastName: input.lastName,
-          phone,
-          email,
           userId,
         },
         select: { id: true },
@@ -347,12 +349,20 @@ export async function updateCustomerProfileAction(
           id: true,
           firstName: true,
           lastName: true,
-          phone: true,
-          email: true,
           identityStatus: true,
+          contacts: {
+            where: { isPrimary: true },
+            select: { type: true, value: true, isPrimary: true },
+          },
         },
       });
       const email = user.email.toLowerCase();
+      const previousPhone = existing
+        ? getPrimaryCustomerPhone(existing.contacts)
+        : null;
+      const previousEmail = existing
+        ? getPrimaryCustomerEmail(existing.contacts)
+        : null;
       let customerId: string;
       if (existing) {
         customerId = existing.id;
@@ -361,8 +371,6 @@ export async function updateCustomerProfileAction(
           data: {
             firstName: parsed.data.firstName,
             lastName: parsed.data.lastName,
-            phone,
-            email,
           },
         });
       } else {
@@ -370,8 +378,6 @@ export async function updateCustomerProfileAction(
           data: {
             firstName: parsed.data.firstName,
             lastName: parsed.data.lastName,
-            phone,
-            email,
             userId: user.id,
             identityStatus: "verified",
           },
@@ -391,8 +397,8 @@ export async function updateCustomerProfileAction(
           ? {
               firstName: existing.firstName,
               lastName: existing.lastName,
-              phone: existing.phone,
-              email: existing.email,
+              phone: previousPhone,
+              email: previousEmail,
             }
           : null,
         {
@@ -410,8 +416,8 @@ export async function updateCustomerProfileAction(
         reason: "Perfil actualizado por el cliente",
         oldValues: existing
           ? {
-              hasPhone: Boolean(existing.phone),
-              hasEmail: Boolean(existing.email),
+              hasPhone: Boolean(previousPhone),
+              hasEmail: Boolean(previousEmail),
               identityStatus: existing.identityStatus,
             }
           : null,

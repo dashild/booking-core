@@ -81,7 +81,17 @@ export const policies = definePolicies<AppUser>({
           return {};
         }
         if (allow(ctx, "booking.view")) {
-          return { staff: { userId: ctx.user.id } };
+          return {
+            OR: [
+              { items: { some: { staff: { userId: ctx.user.id } } } },
+              {
+                allocations: {
+                  some: { staff: { userId: ctx.user.id }, releasedAt: null },
+                },
+              },
+              { envelope: { is: { staff: { userId: ctx.user.id } } } },
+            ],
+          };
         }
         return null;
       },

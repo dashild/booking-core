@@ -1,6 +1,6 @@
-import type { BookingStatus } from "@prisma/client";
 import { useLocale, useTranslations } from "next-intl";
 
+import type { BookingDisplayStatus } from "../../domain/booking-status-view";
 import { translateDomainMessage } from "../../i18n/translate-domain-error";
 
 export const accountInputClass =
@@ -43,7 +43,7 @@ export function AccountNotice({
   );
 }
 
-const statusTones: Record<BookingStatus, string> = {
+const statusTones: Record<BookingDisplayStatus, string> = {
   pending: "border-[color:var(--tpl-warning-border)] bg-[color:var(--tpl-warning-bg)] text-[color:var(--tpl-warning)]",
   confirmed: "border-[color:var(--tpl-primary-border)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-accent)]",
   in_progress: "border-[color:var(--tpl-info-border)] bg-[color:var(--tpl-info-bg)] text-[color:var(--tpl-info)]",
@@ -54,7 +54,7 @@ const statusTones: Record<BookingStatus, string> = {
   expired: "border-[color:var(--tpl-border-strong)] bg-[color:var(--tpl-card)] text-[color:var(--tpl-muted)]",
 };
 
-export function BookingStatusPill({ status }: { status: BookingStatus }) {
+export function BookingStatusPill({ status }: { status: BookingDisplayStatus }) {
   const t = useTranslations("common.bookingStatus");
   return (
     <span

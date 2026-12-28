@@ -346,7 +346,7 @@ export const serviceResource = defineResource({
         rules: { required: true, min: 0, max: 100_000 },
       },
       { field: "durationMinutes", type: "number", label: "Duración (min)", rules: { required: true, min: 1, max: 1440 } },
-      { field: "bufferMinutes", type: "number", label: "Margen posterior (min)", default: 0, rules: { required: true, min: 0, max: 1440 } },
+      { field: "bufferAfterMinutes", type: "number", label: "Margen posterior (min)", default: 0, rules: { required: true, min: 0, max: 1440 } },
       {
         field: "imageUrl",
         type: "url",

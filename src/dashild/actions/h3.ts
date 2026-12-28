@@ -164,7 +164,7 @@ export const h3BookingActions: Record<string, ActionHandler<CurrentUser>> = {
       });
       return {
         ok: true,
-        message: `Condiciones actualizadas: ${updated.startsAt.toLocaleString("es-ES")}, ${updated.durationMinutes} min, ${(updated.priceCents / 100).toFixed(2)} €.`,
+        message: `Condiciones actualizadas (${updated.reference}): ${(updated.priceCents / 100).toFixed(2)} ${updated.currency}.`,
       };
     } catch (error) {
       return errorResponse(error, "No se pudieron cambiar las condiciones de la reserva.");

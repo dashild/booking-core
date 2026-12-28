@@ -28,6 +28,8 @@ import {
   CustomerBlockError,
   blockCustomerOnline,
   detectCustomerDuplicates,
+  getPrimaryCustomerEmail,
+  getPrimaryCustomerPhone,
   unblockCustomerOnline,
 } from "../../domain/customer-contacts";
 import { currentUserCan, PermissionDeniedError } from "../../domain/rbac";
@@ -406,10 +408,15 @@ export const customerAccountActions: Record<string, ActionHandler<CurrentUser>> 
       const client = db ? clientFrom(db) : prisma;
       const customer = await client.customer.findUnique({
         where: { id },
-        select: { phone: true, email: true },
+        select: {
+          contacts: {
+            where: { isPrimary: true },
+            select: { type: true, value: true, isPrimary: true },
+          },
+        },
       });
-      phone = customer?.phone ?? null;
-      email = customer?.email ?? null;
+      phone = getPrimaryCustomerPhone(customer?.contacts);
+      email = getPrimaryCustomerEmail(customer?.contacts);
     }
     if (!phone && !email) {
       return {

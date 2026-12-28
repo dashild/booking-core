@@ -2,13 +2,14 @@ import { Temporal } from "@js-temporal/polyfill";
 import { z } from "zod";
 
 import type { ActionHandler, CurrentUser } from "@dashild/core";
-import type { BookingStatus, PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "@prisma/client";
 
 import {
   auditRoleFromUser,
 } from "../../domain/audit";
 import { localTimeToInstant } from "../../domain/availability";
 import { BookingError } from "../../domain/bookings";
+import type { BookingDisplayStatus } from "../../domain/booking-status-view";
 import {
   cancelBookingAsAdmin,
   completeBooking,
@@ -39,7 +40,7 @@ const bookingStatuses = [
   "no_show",
   "interrupted",
   "expired",
-] as const satisfies readonly BookingStatus[];
+] as const satisfies readonly BookingDisplayStatus[];
 
 function reasonFromValues(values: Record<string, unknown> | undefined): string | null {
   if (typeof values?.cancellationReason === "string" && values.cancellationReason.trim()) {

@@ -5,6 +5,12 @@ import { redirect } from "next/navigation";
 import { AccountNav } from "../../components/account/account-nav";
 import { AccountNotice } from "../../components/account/account-ui";
 import { CustomerBookingCard } from "../../components/account/booking-card";
+import { mapBookingCardData } from "../../components/account/booking-view";
+import {
+  ACTIVE_BOOKING_DISPLAY_STATUSES,
+  displayStatusWhere,
+} from "../../domain/booking-status-view";
+import { getPrimaryCustomerPhone } from "../../domain/customer-contacts";
 import { getCustomerAccount } from "../../lib/account";
 import { prisma } from "../../lib/prisma";
 
@@ -36,19 +42,50 @@ export default async function CustomerHomePage({
   const locale = settings?.locale ?? "es-ES";
   const currency = settings?.currency ?? "EUR";
   const now = new Date();
-  const upcoming = await prisma.booking.findMany({
-    where: {
-      customerId: customer.id,
-      startsAt: { gte: now },
-      status: { in: ["pending", "confirmed", "in_progress"] },
-    },
-    orderBy: { startsAt: "asc" },
-    take: 3,
-    include: {
-      service: { select: { name: true } },
-      staff: { select: { firstName: true, lastName: true } },
-    },
-  });
+  const [primaryContacts, activeBookings] = await Promise.all([
+    prisma.customerContact.findMany({
+      where: { customerId: customer.id, isPrimary: true },
+      select: { type: true, value: true, isPrimary: true },
+    }),
+    prisma.booking.findMany({
+      where: {
+        customerId: customer.id,
+        OR: ACTIVE_BOOKING_DISPLAY_STATUSES.map(displayStatusWhere),
+      },
+      select: {
+        id: true,
+        reference: true,
+        commercialStatus: true,
+        fulfillmentStatus: true,
+        priceCents: true,
+        currency: true,
+        envelope: { select: { envelopeFrom: true, envelopeUntil: true } },
+        items: {
+          orderBy: { order: "asc" },
+          select: {
+            id: true,
+            order: true,
+            startsAt: true,
+            endsAt: true,
+            durationMinutes: true,
+            priceCents: true,
+            currency: true,
+            serviceNameSnapshot: true,
+            staffNameSnapshot: true,
+            fulfillment: true,
+            service: { select: { name: true } },
+            staff: { select: { firstName: true, lastName: true } },
+          },
+        },
+      },
+    }),
+  ]);
+  const primaryPhone = getPrimaryCustomerPhone(primaryContacts);
+  const upcoming = activeBookings
+    .map((booking) => mapBookingCardData(booking, currency))
+    .filter((booking) => booking.startsAt.getTime() >= now.getTime())
+    .sort((left, right) => left.startsAt.getTime() - right.startsAt.getTime())
+    .slice(0, 3);
 
   return (
     <>
@@ -130,7 +167,7 @@ export default async function CustomerHomePage({
             <p className="mt-2 text-sm text-[color:var(--tpl-muted)]">
               {customer.firstName} {customer.lastName}
               <br />
-              {customer.phone}
+              {primaryPhone}
               <br />
               {user.email}
             </p>

@@ -4,7 +4,9 @@ import { redirect } from "next/navigation";
 
 import { AccountNav } from "../../../components/account/account-nav";
 import { CustomerBookingCard } from "../../../components/account/booking-card";
+import { mapBookingCardData } from "../../../components/account/booking-view";
 import { LocaleSelector } from "../../../components/i18n/locale-selector";
+import { isActiveDisplayStatus } from "../../../domain/booking-status-view";
 import { getCustomerAccount } from "../../../lib/account";
 import { prisma } from "../../../lib/prisma";
 
@@ -22,10 +24,32 @@ export default async function CustomerBookingsPage() {
     }),
     prisma.booking.findMany({
       where: { customerId: customer.id },
-      orderBy: { startsAt: "desc" },
-      include: {
-        service: { select: { name: true } },
-        staff: { select: { firstName: true, lastName: true } },
+      orderBy: [{ createdAt: "desc" }],
+      select: {
+        id: true,
+        reference: true,
+        commercialStatus: true,
+        fulfillmentStatus: true,
+        priceCents: true,
+        currency: true,
+        envelope: { select: { envelopeFrom: true, envelopeUntil: true } },
+        items: {
+          orderBy: { order: "asc" },
+          select: {
+            id: true,
+            order: true,
+            startsAt: true,
+            endsAt: true,
+            durationMinutes: true,
+            priceCents: true,
+            currency: true,
+            serviceNameSnapshot: true,
+            staffNameSnapshot: true,
+            fulfillment: true,
+            service: { select: { name: true } },
+            staff: { select: { firstName: true, lastName: true } },
+          },
+        },
       },
     }),
   ]);
@@ -33,14 +57,19 @@ export default async function CustomerBookingsPage() {
   const locale = settings?.locale ?? "es-ES";
   const currency = settings?.currency ?? "EUR";
   const now = new Date();
-  const upcoming = bookings
+  const bookingViews = bookings
+    .map((booking) => mapBookingCardData(booking, currency))
+    .sort((left, right) => right.startsAt.getTime() - left.startsAt.getTime());
+  const upcoming = bookingViews
     .filter(
       (booking) =>
         booking.startsAt.getTime() >= now.getTime() &&
-        (booking.status === "pending" || booking.status === "confirmed" || booking.status === "in_progress"),
+        isActiveDisplayStatus(booking.status),
     )
     .reverse();
-  const history = bookings.filter((booking) => !upcoming.some((entry) => entry.id === booking.id));
+  const history = bookingViews.filter(
+    (booking) => !upcoming.some((entry) => entry.id === booking.id),
+  );
 
   return (
     <>

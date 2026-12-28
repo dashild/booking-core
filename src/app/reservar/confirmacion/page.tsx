@@ -4,12 +4,13 @@ import { getTranslations } from "next-intl/server";
 import { PublicHeader } from "../../../components/public/public-header";
 import { PublicFooter } from "../../../components/public/public-footer";
 import { ScrollToTop } from "../../../components/public/scroll-to-top";
+import { loadGuestBookingView } from "../../../components/public/guest-booking-view";
 import { formatCalendarDate, formatTime } from "../../../domain/calendar";
 import { dateInTimeZone } from "../../../domain/availability";
+import type { BookingDisplayStatus } from "../../../domain/booking-status-view";
 import { getBookingForGuestToken } from "../../../domain/guest-access";
 import { safeImageUrl } from "../../../lib/media-url";
 import { prisma } from "../../../lib/prisma";
-import type { BookingStatus } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -59,16 +60,18 @@ export default async function ConfirmationPage({
     );
   }
 
+  const view = await loadGuestBookingView(booking);
   const timezone = settings?.timezone ?? "Europe/Madrid";
   const locale = settings?.locale ?? "es-ES";
-  const currency = settings?.currency ?? "EUR";
-  const day = dateInTimeZone(booking.startsAt, timezone);
+  const currency = view.currency || settings?.currency || "EUR";
+  const day = dateInTimeZone(view.startsAt, timezone);
   const money = new Intl.NumberFormat(locale, { style: "currency", currency });
+  const status = view.status;
   const confirmed =
-    booking.status !== "pending" &&
-    booking.status !== "cancelled" &&
-    booking.status !== "expired";
-  const statusLabels: Record<BookingStatus, string> = {
+    status !== "pending" &&
+    status !== "cancelled" &&
+    status !== "expired";
+  const statusLabels: Record<BookingDisplayStatus, string> = {
     pending: t("statuses.pending"),
     confirmed: t("statuses.confirmed"),
     in_progress: t("statuses.in_progress"),
@@ -114,33 +117,21 @@ export default async function ConfirmationPage({
             </div>
             <span
               className={`rounded-full border px-3 py-1 text-xs font-semibold ${
-                booking.status === "cancelled"
+                status === "cancelled"
                   ? "border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] text-[color:var(--tpl-danger)]"
                   : confirmed
                     ? "border-[color:var(--tpl-primary-border)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-accent)]"
                     : "border-[color:var(--tpl-warning-border)] bg-[color:var(--tpl-warning-bg)] text-[color:var(--tpl-warning)]"
               }`}
             >
-              {statusLabels[booking.status] ?? booking.status}
+              {statusLabels[status] ?? status}
             </span>
           </div>
 
           <dl className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
             {[
               [t("customer"), `${booking.customer.firstName} ${booking.customer.lastName}`],
-              [t("service"), booking.service.name],
-              [
-                t("professional"),
-                booking.staff
-                  ? `${booking.staff.firstName} ${booking.staff.lastName}`
-                  : t("unassignedProfessional"),
-              ],
-              [t("duration"), t("durationMinutes", { minutes: booking.durationMinutes })],
-              [
-                t("date"),
-                `${formatCalendarDate(day, locale, { weekday: "long" })} · ${formatTime(booking.startsAt, timezone, locale)}–${formatTime(booking.endsAt, timezone, locale)}`,
-              ],
-              [t("estimatedPrice"), money.format(booking.priceCents / 100)],
+              [t("estimatedPrice"), money.format(view.priceCents / 100)],
             ].map(([label, value]) => (
               <div key={label} className="flex flex-col gap-0.5">
                 <dt className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
@@ -150,6 +141,56 @@ export default async function ConfirmationPage({
               </div>
             ))}
           </dl>
+
+          {view.items.length > 0 ? (
+            <ul className="mt-4 flex flex-col gap-3 border-t border-[color:var(--tpl-border)] pt-4">
+              {view.items.map((item) => {
+                const itemDay = dateInTimeZone(item.startsAt, timezone);
+                const itemMoney = new Intl.NumberFormat(locale, {
+                  style: "currency",
+                  currency: item.currency || currency,
+                });
+                return (
+                  <li key={item.id} className="flex flex-col gap-2">
+                    <p className="font-semibold text-[color:var(--tpl-text)]">
+                      {item.serviceName} · {itemMoney.format(item.priceCents / 100)}
+                    </p>
+                    <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                      {[
+                        [
+                          t("professional"),
+                          item.staffName ?? t("unassignedProfessional"),
+                        ],
+                        [
+                          t("duration"),
+                          t("durationMinutes", { minutes: item.durationMinutes }),
+                        ],
+                        [
+                          t("date"),
+                          `${formatCalendarDate(itemDay, locale, { weekday: "long" })} · ${formatTime(item.startsAt, timezone, locale)}–${formatTime(item.endsAt, timezone, locale)}`,
+                        ],
+                      ].map(([label, value]) => (
+                        <div key={label} className="flex flex-col gap-0.5">
+                          <dt className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
+                            {label}
+                          </dt>
+                          <dd className="font-medium text-[color:var(--tpl-text)]">
+                            {value}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-4 border-t border-[color:var(--tpl-border)] pt-4 text-sm text-[color:var(--tpl-muted)]">
+              {formatCalendarDate(day, locale, { weekday: "long" })} ·{" "}
+              {formatTime(view.startsAt, timezone, locale)}–
+              {formatTime(view.endsAt, timezone, locale)}
+            </p>
+          )}
         </section>
 
         {settings?.confirmationMessage ? (
@@ -159,11 +200,11 @@ export default async function ConfirmationPage({
         ) : null}
 
         <p className="text-sm text-[color:var(--tpl-muted)]">
-          {booking.status === "pending" &&
+          {status === "pending" &&
           booking.guestVerificationRequired &&
           !booking.guestEmailVerifiedAt
             ? t("verifyEmailHint")
-            : booking.status === "pending"
+            : status === "pending"
               ? t("pendingReviewHint")
               : t("saveReferenceHint")}
         </p>

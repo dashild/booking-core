@@ -21,7 +21,22 @@ export async function GET(
     select: {
       id: true,
       customer: { select: { userId: true } },
-      staff: { select: { userId: true } },
+      items: {
+        select: {
+          staff: { select: { userId: true } },
+        },
+      },
+      allocations: {
+        where: { releasedAt: null },
+        select: {
+          staff: { select: { userId: true } },
+        },
+      },
+      envelope: {
+        select: {
+          staff: { select: { userId: true } },
+        },
+      },
     },
   });
   if (!booking) {
@@ -42,7 +57,9 @@ export async function GET(
       allowed = true;
     } else if (
       permissions.has("booking.view") &&
-      booking.staff?.userId === user.id
+      (booking.items.some((item) => item.staff?.userId === user.id) ||
+        booking.allocations.some((allocation) => allocation.staff.userId === user.id) ||
+        booking.envelope?.staff?.userId === user.id)
     ) {
       allowed = true;
     } else if (booking.customer.userId === user.id) {

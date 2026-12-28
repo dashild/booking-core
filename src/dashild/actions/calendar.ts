@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { AUDIT_EVENT_TYPES, auditActorFromUser, writeAuditEvent } from "../../domain/audit";
+import { auditActorFromUser } from "../../domain/audit";
 import { StepUpRequiredError } from "../../domain/auth-security";
 import {
   changeCalendarBookingResource as changeCalendarBookingResourceUseCase,
@@ -28,7 +28,7 @@ import type {
 } from "../../domain/calendar-events";
 import { BookingError, createBooking } from "../../domain/bookings";
 import { localTimeToInstant } from "../../domain/availability";
-import { syncPrimaryContacts } from "../../domain/customer-contacts";
+import { createCustomerWithContacts } from "../../domain/customer-contacts";
 import { normalizeOptionalEmail, normalizePhone } from "../../domain/phone";
 import { PermissionDeniedError, currentUserCan } from "../../domain/rbac";
 import { parseTimeInput } from "../../domain/settings";
@@ -274,11 +274,15 @@ async function assertCanMutateBooking(
     where: { id: bookingId },
     select: {
       id: true,
-      staffId: true,
       items: {
         where: { fulfillment: { not: "cancelled" } },
         select: { staffId: true },
       },
+      allocations: {
+        where: { releasedAt: null },
+        select: { staffId: true },
+      },
+      envelope: { select: { staffId: true } },
     },
   });
   if (!booking) {
@@ -289,8 +293,9 @@ async function assertCanMutateBooking(
     select: { id: true },
   });
   const staffIds = [
-    booking.staffId,
+    booking.envelope?.staffId ?? null,
     ...booking.items.map((item) => item.staffId),
+    ...booking.allocations.map((allocation) => allocation.staffId),
   ].filter((value): value is string => Boolean(value));
   if (!ownStaff || !staffIds.includes(ownStaff.id)) {
     return {
@@ -702,32 +707,18 @@ export async function createCustomerQuick(
   const email = normalizeOptionalEmail(parsed.data.email ?? "") as string | null;
   try {
     const customer = await prisma.$transaction(async (tx) => {
-      const created = await tx.customer.create({
-        data: {
-          firstName: parsed.data.firstName,
-          lastName: parsed.data.lastName,
-          phone,
-          email,
-          internalNotes: parsed.data.internalNotes || null,
-        },
+      const created = await createCustomerWithContacts(tx, {
+        firstName: parsed.data.firstName,
+        lastName: parsed.data.lastName,
+        phone,
+        email,
+        internalNotes: parsed.data.internalNotes || null,
+        actor: auditActorFromUser(user, { channel: "panel" }),
+      });
+      return tx.customer.findUniqueOrThrow({
+        where: { id: created.id },
         select: { id: true, firstName: true, lastName: true },
       });
-      await syncPrimaryContacts(tx, created.id, { phone, email });
-      await writeAuditEvent(tx, {
-        eventType: AUDIT_EVENT_TYPES.customerCreated,
-        entityType: "Customer",
-        entityId: created.id,
-        actor: auditActorFromUser(user, { channel: "panel" }),
-        newValues: {
-          active: true,
-          onlineBookingBlocked: false,
-          hasPhone: Boolean(phone),
-          hasEmail: Boolean(email),
-          hasInternalNotes: Boolean(parsed.data.internalNotes),
-        },
-        customerVisible: false,
-      });
-      return created;
     });
     revalidatePath("/dashboard/customers");
     return { ok: true, customer };
