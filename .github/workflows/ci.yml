@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -53,6 +54,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Verificar coherencia de versión y metadatos de release
+        run: pnpm release:verify
       - run: pnpm prisma migrate deploy
       - run: pnpm db:verify
       - run: pnpm owner:create
@@ -71,8 +74,16 @@ jobs:
       - run: pnpm dashild doctor
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test:unit
-      - run: pnpm test:integration
+      - name: Preparar carpeta de evidencias de pruebas
+        run: mkdir -p ci-logs
+      - name: Pruebas unitarias
+        run: |
+          set -o pipefail
+          pnpm test:unit 2>&1 | tee ci-logs/unit.log
+      - name: Pruebas de integración
+        run: |
+          set -o pipefail
+          pnpm test:integration 2>&1 | tee ci-logs/integration.log
       - run: pnpm audit --prod --audit-level high
       - name: Inventario de licencias (bloquea solo blocked/unknown)
         run: |
@@ -125,12 +136,31 @@ jobs:
           done
           cat /tmp/booking-ci-server.log
           exit 1
-      - run: pnpm test:e2e
-      - run: pnpm test:e2e:cross-browser
+      - name: Preparar carpeta de evidencias E2E
+        run: mkdir -p ci-logs
+      - name: Pruebas E2E
+        run: |
+          set -o pipefail
+          pnpm test:e2e 2>&1 | tee ci-logs/e2e.log
+      - name: Pruebas E2E cross-browser
+        run: |
+          set -o pipefail
+          pnpm test:e2e:cross-browser 2>&1 | tee ci-logs/e2e-cross-browser.log
       - name: Logs del servidor si falla
         if: failure()
         run: |
           test -f /tmp/booking-ci-server.log && tail -200 /tmp/booking-ci-server.log || true
+      - name: Publicar evidencias de pruebas
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ci-test-logs
+          path: |
+            ci-logs/unit.log
+            ci-logs/integration.log
+            ci-logs/e2e.log
+            ci-logs/e2e-cross-browser.log
+          if-no-files-found: warn
 
   template-centro-build:
     name: Build plantilla Centro de estética

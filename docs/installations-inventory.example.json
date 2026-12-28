@@ -12,7 +12,7 @@
         "provider": "docker-vps",
         "region": "eu-west",
         "appVersion": "1.0.0-dev.1",
-        "dashildVersion": "0.1.0-alpha.27",
+        "dashildVersion": "0.1.0-alpha.29",
         "templateSlug": "norte-barberia",
         "schemaVersion": 1,
         "latestMigration": "20261227100000_h6_template_slug",

@@ -9,6 +9,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
     "db:verify": "tsx scripts/verify-migration.ts",
+    "release:verify": "tsx scripts/verify-release-consistency.ts",
     "owner:create": "tsx scripts/create-owner.ts",
     "business:export": "tsx scripts/export-business.ts",
     "business:import": "tsx scripts/import-business.ts",
