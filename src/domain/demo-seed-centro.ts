@@ -1,14 +1,21 @@
-import type { BookingStatus, Prisma, ResourceKind } from "@prisma/client";
+import type { BookingSource, Prisma, ResourceKind } from "@prisma/client";
 import { Temporal } from "@js-temporal/polyfill";
 
 import { dateInTimeZone, localTimeToInstant } from "./availability";
-import { bookingStatusesFor } from "./booking-foundation";
+import type { BookingDisplayStatus } from "./booking-status-view";
+import { computeGroupSessionPrice } from "./group-sessions";
 import { ensureDefaultConsentDefinitions } from "./customer-extensions";
 import {
   DEMO_TIMEZONE,
   nextDateMatching,
   nextOpenDates,
 } from "./demo-seed-common";
+import {
+  createSeedQuoteBookingInTx,
+  createSeedResourceOnlyBookingInTx,
+  replaceSeedStaffServices,
+  upsertSeedCustomerWithPrimaryContacts,
+} from "./demo-seed-norte";
 import { planSeriesOccurrences } from "./series";
 
 const centroSettingsData = {
@@ -287,7 +294,6 @@ export async function seedCentroEsteticaData(
       bufferAfterMinutes: number;
     }
   >();
-  const serviceIdToSlug = new Map<string, string>();
   for (const service of serviceData) {
     const saved = await tx.service.upsert({
       where: { slug: service.slug },
@@ -296,8 +302,8 @@ export async function seedCentroEsteticaData(
         description: service.description,
         durationMinutes: service.durationMinutes,
         priceCents: service.priceCents,
-        bufferMinutes: service.bufferAfterMinutes,
         bufferBeforeMinutes: service.bufferBeforeMinutes,
+        bufferAfterMinutes: service.bufferAfterMinutes,
         color: service.color,
         displayOrder: service.displayOrder,
         active: true,
@@ -314,8 +320,8 @@ export async function seedCentroEsteticaData(
         description: service.description,
         durationMinutes: service.durationMinutes,
         priceCents: service.priceCents,
-        bufferMinutes: service.bufferAfterMinutes,
         bufferBeforeMinutes: service.bufferBeforeMinutes,
+        bufferAfterMinutes: service.bufferAfterMinutes,
         color: service.color,
         displayOrder: service.displayOrder,
         active: true,
@@ -330,7 +336,7 @@ export async function seedCentroEsteticaData(
         durationMinutes: true,
         priceCents: true,
         bufferBeforeMinutes: true,
-        bufferMinutes: true,
+        bufferAfterMinutes: true,
       },
     });
     services.set(service.slug, {
@@ -339,9 +345,8 @@ export async function seedCentroEsteticaData(
       durationMinutes: saved.durationMinutes,
       priceCents: saved.priceCents,
       bufferBeforeMinutes: saved.bufferBeforeMinutes,
-      bufferAfterMinutes: saved.bufferMinutes,
+      bufferAfterMinutes: saved.bufferAfterMinutes,
     });
-    serviceIdToSlug.set(saved.id, service.slug);
   }
   const serviceIds = [...services.values()].map((service) => service.id);
 
@@ -639,9 +644,6 @@ export async function seedCentroEsteticaData(
   const staffByIndex: Array<{ id: string; firstName: string; lastName: string }> = [];
   const staffIds = centroStaffData.map((member) => member.id);
   for (const [index, member] of centroStaffData.entries()) {
-    const staffServiceIds = member.serviceSlugs.map(
-      (slug) => services.get(slug)!.id,
-    );
     const data = {
       firstName: member.firstName,
       lastName: member.lastName,
@@ -658,45 +660,22 @@ export async function seedCentroEsteticaData(
     };
     const saved = await tx.staff.upsert({
       where: { id: member.id },
-      update: {
-        ...data,
-        services: { set: staffServiceIds.map((id) => ({ id })) },
-      },
-      create: {
-        id: member.id,
-        ...data,
-        services: { connect: staffServiceIds.map((id) => ({ id })) },
-      },
+      update: data,
+      create: { id: member.id, ...data },
       select: { id: true, firstName: true, lastName: true },
     });
     staffByIndex.push(saved);
-    const staffServiceRows = await tx.staffService.findMany({
-      where: { staffId: saved.id, serviceId: { in: staffServiceIds } },
-      select: { id: true, serviceId: true },
+    // StaffService/StaffServiceVariant explícitos vía upserts canónicos de
+    // catalog-admin; sin `staff.services` legacy.
+    await replaceSeedStaffServices(tx, {
+      staffId: saved.id,
+      services: member.serviceSlugs.map((slug) => ({
+        serviceId: services.get(slug)!.id,
+        variantIds: variantData
+          .filter((entry) => entry.serviceSlug === slug)
+          .map((entry) => variants.get(`${slug}:${entry.slug}`)!.id),
+      })),
     });
-    const staffServiceRowIds = staffServiceRows.map((row) => row.id);
-    if (staffServiceRowIds.length > 0) {
-      await tx.staffServiceVariant.deleteMany({
-        where: { staffServiceId: { in: staffServiceRowIds } },
-      });
-    }
-    for (const staffService of staffServiceRows) {
-      const serviceSlug = serviceIdToSlug.get(staffService.serviceId);
-      if (!serviceSlug) continue;
-      for (const variant of variantData.filter(
-        (entry) => entry.serviceSlug === serviceSlug,
-      )) {
-        await tx.staffServiceVariant.create({
-          data: {
-            staffServiceId: staffService.id,
-            variantId: variants.get(`${serviceSlug}:${variant.slug}`)!.id,
-            enabled: true,
-            createdAt: nowDate,
-            updatedAt: nowDate,
-          },
-        });
-      }
-    }
   }
   await tx.staffHour.deleteMany({ where: { staffId: { in: staffIds } } });
   await tx.staffHour.createMany({
@@ -750,7 +729,9 @@ export async function seedCentroEsteticaData(
     ],
   });
 
-  // Clientes ficticios con contactos, consentimientos y preferencias.
+  // Clientes ficticios con contactos primarios (CustomerContact es la única
+  // autoridad de contacto; no se escriben columnas phone/email en Customer),
+  // consentimientos y preferencias.
   const customers: Array<{ id: string; firstName: string; lastName: string }> = [];
   for (const [index, [firstName, lastName]] of centroCustomerNames.entries()) {
     const id = `demo-customer-centro-${index + 1}`;
@@ -758,71 +739,38 @@ export async function seedCentroEsteticaData(
     const email =
       index % 4 === 3 ? null : `cliente${index + 1}@centroestetica.test`;
     const notes = "Cliente ficticio de demostración (Centro de estética).";
-    const customer = await tx.customer.upsert({
-      where: { id },
-      update: {
-        firstName,
-        lastName,
-        phone,
-        email,
-        internalNotes: notes,
-        active: true,
-        onlineBookingBlocked: false,
-        onlineBookingBlockedUntil: null,
-        onlineBookingBlockReason: null,
-        onlineBookingBlockedAt: null,
-        onlineBookingBlockedById: null,
-      },
-      create: {
-        id,
-        firstName,
-        lastName,
-        phone,
-        email,
-        internalNotes: notes,
-        active: true,
-      },
-      select: { id: true, firstName: true, lastName: true },
+    const customer = await upsertSeedCustomerWithPrimaryContacts(tx, {
+      id,
+      firstName,
+      lastName,
+      phone,
+      email,
+      internalNotes: notes,
+      phoneVerifiedAt: index % 2 === 0 ? nowDate : null,
+      emailVerifiedAt: index % 3 === 0 ? nowDate : null,
+      verificationSource: "panel",
+      resetOnlineBlock: true,
     });
     customers.push(customer);
-    await tx.customerContact.deleteMany({ where: { customerId: customer.id } });
-    await tx.customerContact.create({
-      data: {
-        customerId: customer.id,
-        type: "phone",
-        value: phone,
-        isPrimary: true,
-        verifiedAt: index % 2 === 0 ? nowDate : null,
-        verificationSource: index % 2 === 0 ? "panel" : null,
-        createdAt: nowDate,
-        updatedAt: nowDate,
-      },
-    });
-    if (email) {
-      await tx.customerContact.create({
-        data: {
-          customerId: customer.id,
-          type: "email",
-          value: email,
-          isPrimary: true,
-          verifiedAt: index % 3 === 0 ? nowDate : null,
-          verificationSource: index % 3 === 0 ? "panel" : null,
-          createdAt: nowDate,
-          updatedAt: nowDate,
-        },
-      });
-    }
     if (index === 0) {
-      await tx.customerContact.create({
-        data: {
+      await tx.customerContact.upsert({
+        where: {
+          customerId_type_value: {
+            customerId: customer.id,
+            type: "phone",
+            value: "+34000000999",
+          },
+        },
+        update: {
+          isPrimary: false,
+          verifiedAt: null,
+          verificationSource: null,
+        },
+        create: {
           customerId: customer.id,
           type: "phone",
           value: "+34000000999",
           isPrimary: false,
-          verifiedAt: null,
-          verificationSource: null,
-          createdAt: nowDate,
-          updatedAt: nowDate,
         },
       });
     }
@@ -1003,67 +951,13 @@ export async function seedCentroEsteticaData(
     return plans[dayIndex % plans.length]!;
   };
 
-  const resourceAllocationsFor = (
-    serviceSlug: string,
-    sequence: number,
-  ): Array<{ kind: ResourceKind; resourceId: string; quantity: number }> => {
-    switch (serviceSlug) {
-      case "limpieza-facial":
-        return [
-          {
-            kind: "exclusive",
-            resourceId:
-              resources.get(
-                sequence % 2 === 1 ? "cabina-facial-1" : "cabina-facial-2",
-              )!.id,
-            quantity: 1,
-          },
-          {
-            kind: "shared",
-            resourceId: resources.get("lampara-led")!.id,
-            quantity: 1,
-          },
-        ];
-      case "manicura":
-      case "depilacion":
-        return [
-          {
-            kind: "shared",
-            resourceId: resources.get("lavabo")!.id,
-            quantity: 1,
-          },
-        ];
-      case "masaje-relajante":
-        return [
-          {
-            kind: "exclusive",
-            resourceId: resources.get("camilla-masaje")!.id,
-            quantity: 1,
-          },
-        ];
-      case "alquiler-cabina":
-        return [
-          {
-            kind: "exclusive",
-            resourceId:
-              resources.get(
-                sequence % 2 === 0 ? "cabina-facial-1" : "cabina-facial-2",
-              )!.id,
-            quantity: 1,
-          },
-        ];
-      default:
-        return [];
-    }
-  };
-
   let bookingCounter = 0;
   const createCentroBooking = async (options: {
     reference?: string;
     date: string;
     minuteOfDay: number;
-    status: BookingStatus;
-    source: "online" | "manual" | "phone" | "whatsapp" | "walk_in";
+    status: BookingDisplayStatus;
+    source: BookingSource;
     staffIndex: number | null;
     serviceSlug: string;
     variantSlug?: string | null;
@@ -1076,224 +970,56 @@ export async function seedCentroEsteticaData(
     const variant = options.variantSlug
       ? variants.get(`${options.serviceSlug}:${options.variantSlug}`) ?? null
       : null;
-    const staff =
-      options.staffIndex === null
-        ? null
-        : staffByIndex[options.staffIndex]!;
-    const durationMinutes =
-      variant?.durationMinutes ?? service.durationMinutes;
-    const priceCents = variant?.priceCents ?? service.priceCents;
-    const bufferBeforeMinutes =
-      variant?.bufferBeforeMinutes ?? service.bufferBeforeMinutes;
-    const bufferAfterMinutes =
-      variant?.bufferAfterMinutes ?? service.bufferAfterMinutes;
+    const sequence = ++bookingCounter;
+    const reference =
+      options.reference ?? `DEMO-BK-CT-${String(sequence).padStart(3, "0")}`;
     const startsAt = localTimeToInstant(
       options.date,
       options.minuteOfDay,
       timezone,
     );
-    const endsAt = new Date(startsAt.getTime() + durationMinutes * 60_000);
-    const envelopeFrom = new Date(
-      startsAt.getTime() - bufferBeforeMinutes * 60_000,
-    );
-    const occupiedUntil = new Date(
-      endsAt.getTime() + bufferAfterMinutes * 60_000,
-    );
-    const { commercialStatus, fulfillmentStatus } = bookingStatusesFor(
-      options.status,
-    );
-    const cancelled = options.status === "cancelled";
-    const cancelledAt = cancelled
-      ? new Date(startsAt.getTime() - 86_400_000)
-      : null;
-    const eventCreatedAt = new Date(startsAt.getTime() - 2 * 86_400_000);
-    const policySnapshot = {
-      allowCancellation: true,
-      allowRescheduling: true,
-      cancellationMinutes: 1440,
-      reschedulingMinutes: 1440,
-    };
-    const events: Prisma.BookingEventCreateWithoutBookingInput[] = [
-      {
-        type: "created",
-        actor: options.source === "online" ? "customer" : "admin",
-        toStartsAt: startsAt,
-        reason: "Reserva de demostración",
-        createdAt: eventCreatedAt,
-      },
-    ];
-    if (cancelled) {
-      events.push({
-        type: "cancelled",
-        actor: "customer",
-        fromStartsAt: startsAt,
-        reason: "Cancelada por el cliente (demostración)",
-        createdAt: cancelledAt!,
-      });
-    } else if (options.status !== "pending") {
-      events.push({
-        type: "confirmed",
-        actor: "admin",
-        toStartsAt: startsAt,
-        reason: "Confirmación de demostración",
-        createdAt: new Date(startsAt.getTime() - 86_400_000),
-      });
-    }
-    const sequence = ++bookingCounter;
-    const reference =
-      options.reference ?? `DEMO-BK-CT-${String(sequence).padStart(3, "0")}`;
-    const customer = customers[options.customerIndex]!;
-
-    const booking = await tx.booking.create({
-      data: {
+    if (options.staffIndex === null) {
+      // Reserva sin profesional: caso canónico resource-only en transacción.
+      await createSeedResourceOnlyBookingInTx(tx, {
         reference,
-        customerId: customer.id,
-        staffId: staff?.id ?? null,
+        customerId: customers[options.customerIndex]!.id,
         serviceId: service.id,
+        variantId: variant?.id ?? null,
         startsAt,
-        endsAt,
-        occupiedUntil,
-        durationMinutes,
-        priceCents,
-        bufferMinutes: bufferAfterMinutes,
         status: options.status,
         source: options.source,
         customerNotes: options.notes ?? null,
-        cancellationReason: cancelled
-          ? "Cancelada por el cliente (demostración)"
-          : null,
-        cancelledAt,
-        pendingExpiresAt:
-          options.status === "pending"
-            ? new Date(nowDate.getTime() + 30 * 60_000)
-            : null,
-        commercialStatus,
-        fulfillmentStatus,
-        snapshotStatus: "complete",
-        currency: "EUR",
-        policySnapshot: policySnapshot as Prisma.InputJsonValue,
-        seriesId: options.seriesId ?? null,
-        occurrenceKey: options.occurrenceKey ?? null,
-        version: 1,
-        events: { create: events },
-      },
-      select: { id: true },
-    });
-
-    const item = await tx.bookingItem.create({
-      data: {
-        bookingId: booking.id,
-        serviceId: service.id,
-        variantId: variant?.id ?? null,
-        staffId: staff?.id ?? null,
-        order: 1,
-        startsAt,
-        endsAt,
-        originalStartsAt: startsAt,
-        originalEndsAt: endsAt,
-        actualStartedAt:
-          options.status === "completed" || options.status === "in_progress"
-            ? startsAt
-            : null,
-        actualEndedAt: options.status === "completed" ? endsAt : null,
-        durationMinutes,
-        bufferBeforeMinutes,
-        bufferAfterMinutes,
-        gapMinutes: 0,
-        priceCents,
-        currency: "EUR",
-        serviceNameSnapshot: variant
-          ? `${service.name} · ${variant.name}`
-          : service.name,
-        staffNameSnapshot: staff
-          ? `${staff.firstName} ${staff.lastName}`
-          : null,
-        policySnapshot: policySnapshot as Prisma.InputJsonValue,
-        snapshotStatus: "complete",
-        fulfillment: fulfillmentStatus,
-        cancelledAt: cancelled ? cancelledAt! : null,
-        cancellationReason: cancelled
-          ? "Cancelada por el cliente (demostración)"
-          : null,
-        version: 1,
-        createdAt: eventCreatedAt,
-        updatedAt: eventCreatedAt,
-      },
-      select: { id: true },
-    });
-
-    await tx.bookingEnvelope.create({
-      data: {
-        bookingId: booking.id,
-        envelopeFrom,
-        envelopeUntil: occupiedUntil,
-        gapMinutes: 0,
-        snapshotStatus: "complete",
-        createdAt: eventCreatedAt,
-        updatedAt: eventCreatedAt,
-      },
-    });
-
-    if (staff) {
-      await tx.staffAllocation.create({
-        data: {
-          bookingId: booking.id,
-          bookingItemId: item.id,
-          staffId: staff.id,
-          occupiedFrom: envelopeFrom,
-          occupiedUntil,
-          releasedAt: cancelled ? cancelledAt! : null,
-          releaseReason: cancelled ? "Cancelada (demostración)" : null,
-          createdAt: eventCreatedAt,
-          updatedAt: eventCreatedAt,
-        },
+        now: nowDate,
       });
+      return;
     }
-
-    for (const allocation of resourceAllocationsFor(
-      options.serviceSlug,
-      sequence,
-    )) {
-      if (allocation.kind === "exclusive") {
-        await tx.resourceExclusiveAllocation.create({
-          data: {
-            resourceId: allocation.resourceId,
-            bookingId: booking.id,
-            bookingItemId: item.id,
-            occupiedFrom: envelopeFrom,
-            occupiedUntil,
-            releasedAt: cancelled ? cancelledAt! : null,
-            releaseReason: cancelled ? "Cancelada (demostración)" : null,
-            createdAt: eventCreatedAt,
-            updatedAt: eventCreatedAt,
-          },
-        });
-      } else {
-        await tx.resourceSharedUsage.create({
-          data: {
-            resourceId: allocation.resourceId,
-            bookingId: booking.id,
-            bookingItemId: item.id,
-            startsAt: envelopeFrom,
-            endsAt: occupiedUntil,
-            quantity: allocation.quantity,
-            releasedAt: cancelled ? cancelledAt! : null,
-            releaseReason: cancelled ? "Cancelada (demostración)" : null,
-            createdAt: eventCreatedAt,
-            updatedAt: eventCreatedAt,
-          },
-        });
-      }
-    }
-
-    return booking;
+    const staff = staffByIndex[options.staffIndex]!;
+    await createSeedQuoteBookingInTx(tx, {
+      reference,
+      customerId: customers[options.customerIndex]!.id,
+      staffId: staff.id,
+      startsAt,
+      status: options.status,
+      source: options.source,
+      items: [
+        {
+          serviceId: service.id,
+          variantId: variant?.id ?? null,
+        },
+      ],
+      customerNotes: options.notes ?? null,
+      seriesId: options.seriesId ?? null,
+      occurrenceKey: options.occurrenceKey ?? null,
+      timezone,
+      now: nowDate,
+    });
   };
 
   // Reservas pasadas (completadas, canceladas y no-show).
   for (const [dayIndex, day] of pastDays.entries()) {
     const times = timesFor(dayIndex, day, true);
     for (let slot = 0; slot < 2; slot += 1) {
-      const status: BookingStatus =
+      const status: BookingDisplayStatus =
         slot === 0
           ? "completed"
           : dayIndex === 2
@@ -1331,7 +1057,7 @@ export async function seedCentroEsteticaData(
   for (const [dayIndex, day] of futureDays.entries()) {
     const times = timesFor(dayIndex, day, false);
     for (let slot = 0; slot < 2; slot += 1) {
-      const status: BookingStatus =
+      const status: BookingDisplayStatus =
         slot === 0
           ? "confirmed"
           : dayIndex === 0
@@ -1380,6 +1106,9 @@ export async function seedCentroEsteticaData(
   });
 
   // Serie recurrente materializada (cada 2 semanas, 3 ocurrencias confirmadas).
+  // `createSeries` abre su propia transacción y exige actor con permiso; se
+  // usa su planificador canónico `planSeriesOccurrences` y el helper de seed
+  // para cada ocurrencia dentro de esta misma transacción.
   const seriesStart = nextDateMatching(today, openDays, 14);
   const seriesPlan = planSeriesOccurrences({
     frequency: "biweekly",
@@ -1448,7 +1177,25 @@ export async function seedCentroEsteticaData(
     });
   }
 
-  // Sesiones grupales con plazas y estados de inscripción.
+  // Reserva multi-item con pack fijo prorrateable y variantes.
+  const packBookingDay = nextDateMatching(today, weekdayOpenDays, 12);
+  await createSeedQuoteBookingInTx(tx, {
+    reference: "DEMO-BK-CT-PACK",
+    customerId: customers[9]!.id,
+    staffId: staffByIndex[1]!.id,
+    startsAt: localTimeToInstant(packBookingDay, 10 * 60, timezone),
+    status: "confirmed",
+    source: "online",
+    packId: pack.id,
+    customerNotes: "Pack facial + manicura (demostración).",
+    timezone,
+    now: nowDate,
+  });
+
+  // Sesiones grupales con plazas y estados de inscripción. Los casos públicos
+  // (`createGroupSession`/`enrollGroupSession`) abren su propia transacción y
+  // exigen un actor con permiso; el seed corre dentro de `tx` y sin usuarios,
+  // por lo que se usan helpers transaccionales con las mismas invariantes.
   const session1Day = nextDateMatching(today, weekdayOpenDays, 10);
   const session2Day = nextDateMatching(today, weekdayOpenDays, 17);
   const taller = services.get("taller-automaquillaje")!;
@@ -1502,12 +1249,17 @@ export async function seedCentroEsteticaData(
     customerIndex: number;
     status: "confirmed" | "pending";
     seatsCount: number;
-    totalPriceCents: number;
     seatStartNumber: number;
     holdExpiresAt?: Date | null;
     notes?: string | null;
     participantNames?: Array<string | null>;
   }) => {
+    const sessionPriceCents = input.sessionId === session1Id ? 2500 : 3000;
+    const totalPriceCents = computeGroupSessionPrice({
+      priceMode: "per_place",
+      priceCents: sessionPriceCents,
+      seatsCount: input.seatsCount,
+    });
     await tx.groupSessionEnrollment.create({
       data: {
         id: input.id,
@@ -1515,7 +1267,7 @@ export async function seedCentroEsteticaData(
         customerId: customers[input.customerIndex]!.id,
         status: input.status,
         seatsCount: input.seatsCount,
-        totalPriceCents: input.totalPriceCents,
+        totalPriceCents,
         holdExpiresAt: input.holdExpiresAt ?? null,
         notes: input.notes ?? null,
         createdAt: nowDate,
@@ -1543,7 +1295,6 @@ export async function seedCentroEsteticaData(
     customerIndex: 0,
     status: "confirmed",
     seatsCount: 1,
-    totalPriceCents: 2500,
     seatStartNumber: 1,
   });
   await createEnrollment({
@@ -1552,7 +1303,6 @@ export async function seedCentroEsteticaData(
     customerIndex: 1,
     status: "confirmed",
     seatsCount: 2,
-    totalPriceCents: 5000,
     seatStartNumber: 2,
     participantNames: ["Acompañante ficticia 1", null],
     notes: "Inscripción ficticia de dos plazas.",
@@ -1563,7 +1313,6 @@ export async function seedCentroEsteticaData(
     customerIndex: 2,
     status: "pending",
     seatsCount: 1,
-    totalPriceCents: 2500,
     seatStartNumber: 4,
     holdExpiresAt: new Date(nowDate.getTime() + 30 * 60_000),
     notes: "Plaza retenida pendiente de confirmación (demostración).",
@@ -1574,7 +1323,6 @@ export async function seedCentroEsteticaData(
     customerIndex: 3,
     status: "confirmed",
     seatsCount: 2,
-    totalPriceCents: 6000,
     seatStartNumber: 1,
   });
   await createEnrollment({
@@ -1583,17 +1331,24 @@ export async function seedCentroEsteticaData(
     customerIndex: 4,
     status: "confirmed",
     seatsCount: 1,
-    totalPriceCents: 3000,
     seatStartNumber: 3,
   });
 
   // Lista de espera: servicio con oferta activa, sesión completa y recurso invitado.
+  // Helpers transaccionales de seed: los casos públicos de waitlist abren su
+  // propia transacción y no verían los datos aún no confirmados de `tx`.
+  const createSeedWaitlistEntry = (
+    args: { data: Prisma.WaitlistEntryUncheckedCreateInput },
+  ) => tx.waitlistEntry.create({ data: args.data });
+  const createSeedWaitlistOffer = (
+    args: { data: Prisma.WaitlistOfferUncheckedCreateInput },
+  ) => tx.waitlistOffer.create({ data: args.data });
   const preferredFrom = new Date(`${futureDays[0] ?? today.toString()}T00:00:00.000Z`);
   const preferredTo = new Date(
     `${futureDays[futureDays.length - 1] ?? today.toString()}T00:00:00.000Z`,
   );
   const offerExpiresAt = new Date(nowDate.getTime() + 30 * 60_000);
-  await tx.waitlistEntry.create({
+  await createSeedWaitlistEntry({
     data: {
       id: "demo-centro-waitlist-1",
       customerId: customers[5]!.id,
@@ -1608,7 +1363,7 @@ export async function seedCentroEsteticaData(
       updatedAt: nowDate,
     },
   });
-  await tx.waitlistEntry.create({
+  await createSeedWaitlistEntry({
     data: {
       id: "demo-centro-waitlist-2",
       customerId: customers[6]!.id,
@@ -1627,7 +1382,7 @@ export async function seedCentroEsteticaData(
       updatedAt: nowDate,
     },
   });
-  await tx.waitlistEntry.create({
+  await createSeedWaitlistEntry({
     data: {
       id: "demo-centro-waitlist-3",
       guestName: "Persona Invitada",
@@ -1649,7 +1404,7 @@ export async function seedCentroEsteticaData(
   const offerDate = futureDays[1] ?? futureDays[0] ?? today.toString();
   const offerStartsAt = localTimeToInstant(offerDate, 12 * 60, timezone);
   const offerEndsAt = new Date(offerStartsAt.getTime() + 45 * 60_000);
-  await tx.waitlistOffer.create({
+  await createSeedWaitlistOffer({
     data: {
       id: "demo-centro-waitlist-offer-1",
       entryId: "demo-centro-waitlist-2",

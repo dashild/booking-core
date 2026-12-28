@@ -1,32 +1,19 @@
-import type {
-  BookingCommercialStatus,
-  BookingFulfillmentStatus,
-  BookingStatus,
-  Prisma,
-} from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 
-export function bookingStatusesFor(status: BookingStatus): {
-  commercialStatus: BookingCommercialStatus;
-  fulfillmentStatus: BookingFulfillmentStatus;
-} {
-  switch (status) {
-    case "pending":
-      return { commercialStatus: "pending", fulfillmentStatus: "scheduled" };
-    case "confirmed":
-      return { commercialStatus: "confirmed", fulfillmentStatus: "scheduled" };
-    case "in_progress":
-      return { commercialStatus: "confirmed", fulfillmentStatus: "in_progress" };
-    case "completed":
-      return { commercialStatus: "confirmed", fulfillmentStatus: "completed" };
-    case "no_show":
-      return { commercialStatus: "confirmed", fulfillmentStatus: "no_show" };
-    case "interrupted":
-      return { commercialStatus: "confirmed", fulfillmentStatus: "interrupted" };
-    case "cancelled":
-      return { commercialStatus: "cancelled", fulfillmentStatus: "cancelled" };
-    case "expired":
-      return { commercialStatus: "expired", fulfillmentStatus: "cancelled" };
-  }
+import {
+  statePairForDisplayStatus,
+  type BookingDisplayStatus,
+  type BookingStatePair,
+} from "./booking-status-view";
+
+/**
+ * Pareja persistida (`commercialStatus`, `fulfillmentStatus`) correspondiente a
+ * un estado de presentación. Sustituye al antiguo enum `BookingStatus`.
+ */
+export function bookingStatusesFor(
+  status: BookingDisplayStatus,
+): BookingStatePair {
+  return statePairForDisplayStatus(status);
 }
 
 export async function createBookingFoundation(
@@ -37,7 +24,6 @@ export async function createBookingFoundation(
       id: string;
       name: string;
       durationMinutes: number;
-      bufferMinutes: number;
       priceCents: number;
     };
     staff: { id: string; firstName: string; lastName: string };
@@ -50,12 +36,12 @@ export async function createBookingFoundation(
     bufferAfterMinutes: number;
     gapMinutes: number;
     currency: string;
-    policySnapshot?: Prisma.InputJsonValue | null;
-    status: BookingStatus;
+    policySnapshot: Prisma.InputJsonValue;
+    status: BookingDisplayStatus;
     now: Date;
   },
 ): Promise<{ itemId: string; allocationId: string; envelopeId: string }> {
-  const { fulfillmentStatus } = bookingStatusesFor(input.status);
+  const { fulfillmentStatus } = statePairForDisplayStatus(input.status);
   const item = await tx.bookingItem.create({
     data: {
       bookingId: input.bookingId,
@@ -72,10 +58,9 @@ export async function createBookingFoundation(
       gapMinutes: input.gapMinutes,
       priceCents: input.service.priceCents,
       currency: input.currency,
-      ...(input.policySnapshot ? { policySnapshot: input.policySnapshot } : {}),
+      policySnapshot: input.policySnapshot,
       serviceNameSnapshot: input.service.name,
       staffNameSnapshot: `${input.staff.firstName} ${input.staff.lastName}`.trim(),
-      snapshotStatus: "complete",
       fulfillment: fulfillmentStatus,
       createdAt: input.now,
       updatedAt: input.now,
@@ -97,10 +82,10 @@ export async function createBookingFoundation(
   const envelope = await tx.bookingEnvelope.create({
     data: {
       bookingId: input.bookingId,
+      staffId: input.staff.id,
       envelopeFrom: input.occupiedFrom,
       envelopeUntil: input.occupiedUntil,
       gapMinutes: input.gapMinutes,
-      snapshotStatus: "complete",
       createdAt: input.now,
       updatedAt: input.now,
     },
@@ -126,7 +111,10 @@ export async function updateBookingFoundationTime(
   },
 ): Promise<void> {
   await tx.bookingItem.updateMany({
-    where: { bookingId: input.bookingId, order: 1 },
+    where: {
+      bookingId: input.bookingId,
+      fulfillment: { not: "cancelled" },
+    },
     data: {
       startsAt: input.startsAt,
       endsAt: input.endsAt,
@@ -153,18 +141,38 @@ export async function applyBookingFoundationStatus(
   tx: Prisma.TransactionClient,
   input: {
     bookingId: string;
-    status: BookingStatus;
+    status: BookingDisplayStatus;
     now: Date;
     reason?: string | null;
   },
 ): Promise<void> {
-  const { fulfillmentStatus } = bookingStatusesFor(input.status);
+  const pair = statePairForDisplayStatus(input.status);
   const releases =
     input.status === "cancelled" || input.status === "expired";
-  await tx.bookingItem.updateMany({
-    where: { bookingId: input.bookingId },
+  await tx.booking.update({
+    where: { id: input.bookingId },
     data: {
-      fulfillment: fulfillmentStatus,
+      commercialStatus: pair.commercialStatus,
+      fulfillmentStatus: pair.fulfillmentStatus,
+      version: { increment: 1 },
+      ...(releases
+        ? {
+            cancelledAt: input.now,
+            cancellationReason:
+              input.reason?.trim().slice(0, 1000) ||
+              (input.status === "expired" ? "expired" : "cancelled"),
+          }
+        : {}),
+      ...(input.status === "expired" ? { expiredAt: input.now } : {}),
+    },
+  });
+  await tx.bookingItem.updateMany({
+    where: {
+      bookingId: input.bookingId,
+      fulfillment: { not: "cancelled" },
+    },
+    data: {
+      fulfillment: pair.fulfillmentStatus,
       ...(releases
         ? {
             cancelledAt: input.now,

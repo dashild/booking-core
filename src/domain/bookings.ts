@@ -13,6 +13,7 @@ import {
   bookingStatusesFor,
   createBookingFoundation,
 } from "./booking-foundation";
+import type { BookingDisplayStatus } from "./booking-status-view";
 import {
   assertEmailNotBlockedForOnlineBooking,
   isCustomerOnlineBlocked,
@@ -83,7 +84,6 @@ export async function calculateSlotsForStaff(
     service: {
       id: string;
       durationMinutes: number;
-      bufferMinutes?: number;
       bufferBeforeMinutes?: number;
       bufferAfterMinutes?: number;
     };
@@ -189,6 +189,12 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
       if (input.source === "online" && !effective.bookableOnline) {
         throw new BookingError("El servicio no está disponible para reservas online.", "unavailable");
       }
+      if (input.source === "online" && !staff.publiclyBookable) {
+        throw new BookingError(
+          "El profesional no está disponible para reservas online.",
+          "unavailable",
+        );
+      }
       const customer = await tx.customer.findUnique({ where: { id: input.customerId } });
       if (!customer || !customer.active) throw new BookingError("El cliente no está activo.", "invalid");
       if (input.source === "online" && isCustomerOnlineBlocked(customer, now)) {
@@ -199,14 +205,15 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
       }
       if (input.source === "online") {
         // Defensa en profundidad: una ficha nueva de invitado no debe saltarse
-        // el bloqueo online de otra ficha activa con el mismo correo.
+        // el bloqueo online de otra ficha activa con el mismo correo. Los
+        // contactos viven solo en CustomerContact (Customer.phone/email no
+        // existen en el modelo definitivo).
         const emailContacts = await tx.customerContact.findMany({
           where: { customerId: customer.id, type: "email" },
           select: { value: true },
         });
         for (const email of [
-          customer.email,
-          ...emailContacts.map((contact) => contact.value),
+          ...new Set(emailContacts.map((contact) => contact.value)),
         ]) {
           await assertEmailNotBlockedForOnlineBooking(tx, email, now);
         }
@@ -219,7 +226,6 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
         service: {
           id: service.id,
           durationMinutes: effective.durationMinutes,
-          bufferMinutes: effective.bufferAfterMinutes,
           bufferBeforeMinutes: effective.bufferBeforeMinutes,
           bufferAfterMinutes: effective.bufferAfterMinutes,
         },
@@ -238,11 +244,11 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
         throw new BookingError("La franja seleccionada ya no está disponible.", "unavailable");
       }
 
-      const bookingStatus = input.guestVerificationRequired
-        ? ("pending" as const)
+      const bookingStatus: BookingDisplayStatus = input.guestVerificationRequired
+        ? "pending"
         : settings?.autoConfirm
-          ? ("confirmed" as const)
-          : ("pending" as const);
+          ? "confirmed"
+          : "pending";
       const statuses = bookingStatusesFor(bookingStatus);
       const currency = settings?.currency ?? "EUR";
       const gapMinutes = availabilitySettings.gapMinutes;
@@ -287,23 +293,12 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
         data: {
           reference: `BK-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`,
           customerId: input.customerId,
-          staffId: input.staffId,
-          serviceId: input.serviceId,
-          startsAt: slot.startsAt,
-          endsAt: slot.endsAt,
-          occupiedUntil: slot.occupiedUntil,
-          durationMinutes: effective.durationMinutes,
           priceCents: effective.priceCents,
-          bufferMinutes: effective.bufferAfterMinutes + gapMinutes,
-          status: bookingStatus,
           commercialStatus: statuses.commercialStatus,
           fulfillmentStatus: statuses.fulfillmentStatus,
-          snapshotStatus: "complete",
           currency,
           policySnapshot: policySnapshot as unknown as Prisma.InputJsonValue,
           pendingExpiresAt,
-          actualStartedAt: null,
-          actualEndedAt: null,
           version: 1,
           idempotencyKey: idempotencyKey ?? undefined,
           guestVerificationRequired: input.guestVerificationRequired ?? false,
@@ -319,7 +314,6 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
           id: service.id,
           name: service.name,
           durationMinutes: effective.durationMinutes,
-          bufferMinutes: effective.bufferAfterMinutes,
           priceCents: effective.priceCents,
         },
         staff: {
@@ -363,7 +357,7 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
           type: "created",
           actor: input.actor?.type ?? "system",
           actorUserId: actorUserId,
-          toStartsAt: created.startsAt,
+          toStartsAt: slot.startsAt,
           reason: createdReason,
         },
       });
@@ -375,20 +369,21 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
         actor: auditActor,
         reason: createdReason,
         newValues: {
-          status: created.status,
+          status: bookingStatus,
           commercialStatus: created.commercialStatus,
           fulfillmentStatus: created.fulfillmentStatus,
-          startsAt: created.startsAt,
-          endsAt: created.endsAt,
-          occupiedUntil: created.occupiedUntil,
-          durationMinutes: created.durationMinutes,
+          startsAt: slot.startsAt,
+          endsAt: slot.endsAt,
+          occupiedUntil: slot.occupiedUntil,
+          durationMinutes: effective.durationMinutes,
           priceCents: created.priceCents,
-          bufferMinutes: created.bufferMinutes,
+          bufferAfterMinutes: effective.bufferAfterMinutes,
+          gapMinutes,
           version: created.version,
           currency: created.currency,
-          staffId: created.staffId,
-          serviceId: created.serviceId,
-          customerId: created.customerId,
+          staffId: input.staffId,
+          serviceId: input.serviceId,
+          customerId: input.customerId,
           source: created.source,
         },
         customerVisible: true,

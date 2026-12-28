@@ -378,6 +378,9 @@ async function availableForSlot(
     return Math.max(0, resource.capacity - peak);
   }
   if (slot.staffId) {
+    // Ocupación = StaffAllocation activas + BookingGap no liberados; sin
+    // consultas legacy ni doble conteo (un item cancelado libera allocation y
+    // solo puede dejar gap en un hueco interno distinto).
     const busy =
       (await tx.staffAllocation.count({
         where: {
@@ -387,12 +390,12 @@ async function availableForSlot(
           occupiedUntil: { gt: slot.startsAt },
         },
       })) +
-      (await tx.booking.count({
+      (await tx.bookingGap.count({
         where: {
           staffId: slot.staffId,
-          status: { notIn: ["cancelled", "expired"] },
+          releasedAt: null,
           startsAt: { lt: slot.endsAt },
-          occupiedUntil: { gt: slot.startsAt },
+          endsAt: { gt: slot.startsAt },
         },
       }));
     return busy > 0 ? 0 : 1;

@@ -1,6 +1,10 @@
 import { redirect } from "next/navigation";
 
 import { linkCustomerForVerifiedUser } from "../domain/customer-accounts";
+import {
+  getPrimaryCustomerEmail,
+  getPrimaryCustomerPhone,
+} from "../domain/customer-contacts";
 import { prisma } from "./prisma";
 import { getCurrentUser } from "./session";
 
@@ -18,34 +22,41 @@ export async function requireCustomerUser(nextPath = "/cuenta") {
   return user;
 }
 
+const customerAccountSelect = {
+  id: true,
+  firstName: true,
+  lastName: true,
+  active: true,
+  createdAt: true,
+  contacts: {
+    where: { isPrimary: true },
+    select: { type: true, value: true, isPrimary: true },
+  },
+} as const;
+
+async function loadCustomerAccount(userId: string) {
+  const customer = await prisma.customer.findUnique({
+    where: { userId },
+    select: customerAccountSelect,
+  });
+  if (!customer) return null;
+  return {
+    id: customer.id,
+    firstName: customer.firstName,
+    lastName: customer.lastName,
+    phone: getPrimaryCustomerPhone(customer.contacts),
+    email: getPrimaryCustomerEmail(customer.contacts),
+    active: customer.active,
+    createdAt: customer.createdAt,
+  };
+}
+
 export async function getCustomerAccount(nextPath = "/cuenta") {
   const user = await requireCustomerUser(nextPath);
-  let customer = await prisma.customer.findUnique({
-    where: { userId: user.id },
-    select: {
-      id: true,
-      firstName: true,
-      lastName: true,
-      phone: true,
-      email: true,
-      active: true,
-      createdAt: true,
-    },
-  });
+  let customer = await loadCustomerAccount(user.id);
   if (!customer) {
     await linkCustomerForVerifiedUser(user.id);
-    customer = await prisma.customer.findUnique({
-      where: { userId: user.id },
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        phone: true,
-        email: true,
-        active: true,
-        createdAt: true,
-      },
-    });
+    customer = await loadCustomerAccount(user.id);
   }
   return { user, customer };
 }

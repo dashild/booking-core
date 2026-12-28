@@ -2,6 +2,10 @@ import { createHash, randomBytes } from "node:crypto";
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 
+import {
+  getPrimaryCustomerEmail,
+  getPrimaryCustomerPhone,
+} from "../domain/customer-contacts";
 import { prisma } from "./prisma";
 
 type DbClient = Prisma.TransactionClient | PrismaClient;
@@ -162,6 +166,10 @@ export async function revokePrivacyExportTokensForCustomer(
  * `Series.internalNotes`) ni PII de terceros (beneficiarios, participantes de
  * plazas, otras fichas o cuentas). No incluye secretos, sesiones, tokens ni
  * hashes de verificación.
+ *
+ * Formato v2 (modelo único): los contactos primarios se resuelven desde
+ * `CustomerContact`; las reservas exportan `items` con sus snapshots,
+ * `envelope`, `allocations` y `gaps` en lugar de columnas legacy eliminadas.
  */
 export async function buildCustomerPrivacyExport(
   customerId: string,
@@ -175,8 +183,6 @@ export async function buildCustomerPrivacyExport(
       id: true,
       firstName: true,
       lastName: true,
-      phone: true,
-      email: true,
       active: true,
       identityStatus: true,
       onlineBookingBlocked: true,
@@ -259,52 +265,89 @@ export async function buildCustomerPrivacyExport(
         },
       },
       bookings: {
-        orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           id: true,
           reference: true,
-          status: true,
           commercialStatus: true,
           fulfillmentStatus: true,
           source: true,
-          startsAt: true,
-          endsAt: true,
-          occupiedUntil: true,
-          durationMinutes: true,
           priceCents: true,
-          bufferMinutes: true,
           currency: true,
+          policySnapshot: true,
           customerNotes: true,
           cancellationReason: true,
           cancelledAt: true,
           guestVerificationRequired: true,
           guestEmailVerifiedAt: true,
           guestVerificationExpiresAt: true,
-          actualStartedAt: true,
-          actualEndedAt: true,
-          interruptedAt: true,
-          interruptionReason: true,
           createdAt: true,
           updatedAt: true,
-          service: { select: { id: true, name: true } },
-          staff: { select: { id: true, firstName: true, lastName: true } },
           items: {
             orderBy: [{ order: "asc" }],
             select: {
               id: true,
               order: true,
               serviceId: true,
-              serviceNameSnapshot: true,
+              variantId: true,
               staffId: true,
+              serviceNameSnapshot: true,
               staffNameSnapshot: true,
               startsAt: true,
               endsAt: true,
+              originalStartsAt: true,
+              originalEndsAt: true,
+              actualStartedAt: true,
+              actualEndedAt: true,
+              interruptedAt: true,
+              interruptionReason: true,
               durationMinutes: true,
+              bufferBeforeMinutes: true,
+              bufferAfterMinutes: true,
+              gapMinutes: true,
               priceCents: true,
               currency: true,
+              policySnapshot: true,
               fulfillment: true,
               cancelledAt: true,
               cancellationReason: true,
+              createdAt: true,
+              updatedAt: true,
+            },
+          },
+          envelope: {
+            select: {
+              staffId: true,
+              envelopeFrom: true,
+              envelopeUntil: true,
+              gapMinutes: true,
+              createdAt: true,
+              updatedAt: true,
+            },
+          },
+          allocations: {
+            orderBy: [{ occupiedFrom: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              bookingItemId: true,
+              staffId: true,
+              occupiedFrom: true,
+              occupiedUntil: true,
+              releasedAt: true,
+              releaseReason: true,
+              createdAt: true,
+              updatedAt: true,
+            },
+          },
+          gaps: {
+            orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              staffId: true,
+              startsAt: true,
+              endsAt: true,
+              releasedAt: true,
+              reason: true,
               createdAt: true,
               updatedAt: true,
             },
@@ -435,16 +478,19 @@ export async function buildCustomerPrivacyExport(
   // `Booking.internalNotes`, `Series.internalNotes`, `BookingBeneficiary`
   // (PII de terceros), `GroupSessionSeat.participantName`, `onlineBookingBlockReason`,
   // bloqueos internos y cualquier token/hash de verificación.
+  const primaryPhone = getPrimaryCustomerPhone(customer.contacts);
+  const primaryEmail = getPrimaryCustomerEmail(customer.contacts);
+
   return {
     format: "booking-core-customer-privacy-export",
-    version: 1,
+    version: 2,
     generatedAt: now.toISOString(),
     customer: {
       id: customer.id,
       firstName: customer.firstName,
       lastName: customer.lastName,
-      phone: customer.phone,
-      email: customer.email,
+      phone: primaryPhone,
+      email: primaryEmail,
       active: customer.active,
       identityStatus: customer.identityStatus,
       onlineBookingBlocked: customer.onlineBookingBlocked,

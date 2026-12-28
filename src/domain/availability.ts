@@ -7,7 +7,6 @@ export type { WeeklyRange };
 export interface ServiceSnapshot {
   id: string;
   durationMinutes: number;
-  bufferMinutes?: number;
   bufferBeforeMinutes?: number;
   bufferAfterMinutes?: number;
 }
@@ -24,7 +23,6 @@ export interface StaffSchedule {
   /** Effective service values for this staff member (catalog overrides). */
   service?: {
     durationMinutes: number;
-    bufferMinutes?: number;
     bufferBeforeMinutes?: number;
     bufferAfterMinutes?: number;
   };
@@ -51,9 +49,10 @@ export interface AvailabilityInput {
   businessHours: WeeklyRange[];
   settings: AvailabilitySettings;
   now: Date;
-  bookings: Array<OccupiedInterval & { staffId: string | null; status: string }>;
+  /** Allocations activas del staff (`releasedAt IS NULL`). */
   allocations?: Array<OccupiedInterval & { staffId: string }>;
-  envelopes?: Array<OccupiedInterval & { staffId: string }>;
+  /** Gaps internos no liberados del staff (`releasedAt IS NULL`). */
+  gaps?: Array<OccupiedInterval & { staffId: string }>;
   holds?: Array<OccupiedInterval & { staffId: string | null }>;
   absences: Array<OccupiedInterval & { staffId: string }>;
   blocks: Array<OccupiedInterval & { staffId: string | null }>;
@@ -73,7 +72,6 @@ export interface Slot {
 }
 
 export function serviceBuffers(service: {
-  bufferMinutes?: number | null;
   bufferBeforeMinutes?: number | null;
   bufferAfterMinutes?: number | null;
 }): {
@@ -82,8 +80,7 @@ export function serviceBuffers(service: {
 } {
   return {
     bufferBeforeMinutes: service.bufferBeforeMinutes ?? 0,
-    bufferAfterMinutes:
-      service.bufferAfterMinutes ?? service.bufferMinutes ?? 0,
+    bufferAfterMinutes: service.bufferAfterMinutes ?? 0,
   };
 }
 
@@ -133,23 +130,16 @@ export function calculateAvailability(input: AvailabilityInput): Slot[] {
     if (windows.length === 0) continue;
 
     const occupied: Array<{ start: number; end: number }> = [];
-    for (const booking of input.bookings) {
-      if (
-        booking.staffId === member.id &&
-        booking.status !== "cancelled" &&
-        booking.status !== "expired"
-      ) {
-        occupied.push({ start: booking.startsAt.getTime(), end: booking.endsAt.getTime() });
-      }
-    }
+    // Ocupación del profesional = StaffAllocation activas + BookingGap no
+    // liberados. El BookingEnvelope es envolvente de lectura y no bloquea.
     for (const allocation of input.allocations ?? []) {
       if (allocation.staffId === member.id) {
         occupied.push({ start: allocation.startsAt.getTime(), end: allocation.endsAt.getTime() });
       }
     }
-    for (const envelope of input.envelopes ?? []) {
-      if (envelope.staffId === member.id) {
-        occupied.push({ start: envelope.startsAt.getTime(), end: envelope.endsAt.getTime() });
+    for (const gap of input.gaps ?? []) {
+      if (gap.staffId === member.id) {
+        occupied.push({ start: gap.startsAt.getTime(), end: gap.endsAt.getTime() });
       }
     }
     for (const hold of input.holds ?? []) {

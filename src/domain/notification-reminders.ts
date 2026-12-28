@@ -75,6 +75,13 @@ export function isReminderDue(input: {
   return true;
 }
 
+/**
+ * Clave de dedupe del recordatorio. `booking.startsAt` es el instante
+ * efectivo de la reserva que calcula el llamador a partir del primer item
+ * activo (o del envelope como respaldo), porque `Booking` ya no almacena
+ * `startsAt`. Se conserva la forma histórica del recordatorio de 30 min
+ * (`<id>:reminder:<iso>`) para no duplicar mensajes ya encolados.
+ */
 export function reminderDedupeKey(
   booking: { id: string; startsAt: Date },
   offsetMinutes: number,

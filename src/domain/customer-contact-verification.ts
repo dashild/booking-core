@@ -152,9 +152,9 @@ async function authorizeContact(
 
 /**
  * Añade un contacto secundario normalizado. Mantiene un único primario por
- * tipo y sincroniza `Customer.phone/email` (el trigger de BD espeja el
- * primario en `CustomerContact`). Si el nuevo contacto será primario y ya hay
- * uno verificado, exige evidencia explícita para no degradar la verificación.
+ * tipo en `CustomerContact`, única autoridad de contacto del cliente (no hay
+ * caché legacy en `Customer`). Si el nuevo contacto será primario y ya hay uno
+ * verificado, exige evidencia explícita para no degradar la verificación.
  */
 export async function addCustomerContact(input: {
   actor?: CustomerExtensionActor | AuditActorInput | null;
@@ -231,13 +231,6 @@ export async function addCustomerContact(input: {
         isPrimary: makePrimary,
       },
     });
-    if (makePrimary) {
-      await tx.customer.update({
-        where: { id: customer.id },
-        data:
-          input.type === "phone" ? { phone: value } : { email: value },
-      });
-    }
     await writeAuditEvent(tx, {
       eventType: AUDIT_EVENT_TYPES.customerContactAdded,
       entityType: "Customer",
@@ -260,8 +253,8 @@ export async function addCustomerContact(input: {
 
 /**
  * Edita un contacto: normaliza el valor, invalida verificaciones pendientes,
- * limpia `verifiedAt` si cambia el valor y conserva la sincronización con el
- * primario. No permite quitar el primario sin designar otro.
+ * limpia `verifiedAt` si cambia el valor y conserva el único primario por tipo.
+ * No permite quitar el primario sin designar otro.
  */
 export async function updateCustomerContact(input: {
   actor?: CustomerExtensionActor | AuditActorInput | null;
@@ -347,27 +340,12 @@ export async function updateCustomerContact(input: {
         where: { id: contact.id },
         data: { isPrimary: true },
       });
-      await tx.customer.update({
-        where: { id: contact.customerId },
-        data:
-          contact.type === "phone"
-            ? { phone: nextValue }
-            : { email: nextValue },
-      });
       changedFields.push("isPrimary");
     } else if (input.isPrimary === false && contact.isPrimary) {
       throw new CustomerExtensionError(
         "No se puede quitar el contacto primario sin designar otro contacto primario.",
         "primary_required",
       );
-    } else if (contact.isPrimary && valueChanged) {
-      await tx.customer.update({
-        where: { id: contact.customerId },
-        data:
-          contact.type === "phone"
-            ? { phone: nextValue }
-            : { email: nextValue },
-      });
     }
     const updated = await tx.customerContact.findUniqueOrThrow({
       where: { id: contact.id },
@@ -481,13 +459,6 @@ export async function setPrimaryCustomerContact(input: {
     await tx.customerContact.update({
       where: { id: contact.id },
       data: { isPrimary: true },
-    });
-    await tx.customer.update({
-      where: { id: contact.customerId },
-      data:
-        contact.type === "phone"
-          ? { phone: contact.value }
-          : { email: contact.value },
     });
     const updated = await tx.customerContact.findUniqueOrThrow({
       where: { id: contact.id },

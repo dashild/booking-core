@@ -1,8 +1,24 @@
 import { Temporal } from "@js-temporal/polyfill";
-import type { Prisma } from "@prisma/client";
+import type { BookingSource, Prisma } from "@prisma/client";
 
 import { dateInTimeZone, localTimeToInstant } from "./availability";
+import {
+  applyBookingFoundationStatus,
+  bookingStatusesFor,
+} from "./booking-foundation";
+import { buildBookingQuote } from "./booking-quote";
+import type { BookingDisplayStatus } from "./booking-status-view";
+import {
+  upsertStaffService,
+  upsertStaffServiceVariant,
+} from "./catalog-admin";
+import { syncPrimaryContacts } from "./customer-contacts";
 import { DEMO_TIMEZONE } from "./demo-seed-common";
+import {
+  allocateResourcesForBookingItem,
+  createResourceOnlyBookingInTx,
+  releaseResourcesForBooking,
+} from "./resources";
 
 const demoServiceSlugs = [
   "corte-de-cabello",
@@ -61,6 +77,399 @@ const settingsData = {
     service: "Servicio",
   },
 } as const;
+
+export interface SeedQuoteBookingInput {
+  reference: string;
+  customerId: string;
+  staffId: string;
+  startsAt: Date;
+  status: BookingDisplayStatus;
+  source: BookingSource;
+  customerNotes?: string | null;
+  internalNotes?: string | null;
+  packId?: string | null;
+  items?: ReadonlyArray<{
+    serviceId: string;
+    variantId?: string | null;
+    quantity?: number;
+  }>;
+  seriesId?: string | null;
+  occurrenceKey?: string | null;
+  timezone: string;
+  now: Date;
+}
+
+/**
+ * Helper transaccional de seed para reservas con profesional.
+ *
+ * No llama al caso de uso público (`createBooking`/`confirmBookingQuote`)
+ * porque el seed se ejecuta dentro de una única transacción (`tx`), necesita
+ * referencias deterministas `DEMO-BK-*` para la limpieza acotada y debe
+ * representar estados históricos (`completed`, `no_show`, `cancelled`) y
+ * fechas pasadas que los flujos públicos rechazan. Sí reutiliza las piezas
+ * canónicas de dominio: `buildBookingQuote` (líneas, precios, pack, variantes,
+ * política y secuencia), `bookingStatusesFor` (pareja de estados válida),
+ * `allocateResourcesForBookingItem`/`releaseResourcesForBooking` y
+ * `applyBookingFoundationStatus` para el caso resource-only. Persiste
+ * `Booking` + `BookingItem` + `BookingEnvelope` + `StaffAllocation` con
+ * snapshots completos y sin columnas legacy.
+ */
+export async function createSeedQuoteBookingInTx(
+  tx: Prisma.TransactionClient,
+  input: SeedQuoteBookingInput,
+): Promise<{ id: string }> {
+  const quote = await buildBookingQuote(tx, {
+    customerId: input.customerId,
+    staffId: input.staffId,
+    ...(input.packId
+      ? { packId: input.packId }
+      : {
+          items: (input.items ?? []).map((item) => ({
+            serviceId: item.serviceId,
+            variantId: item.variantId ?? null,
+            quantity: item.quantity ?? 1,
+          })),
+        }),
+    startsAt: input.startsAt.toISOString(),
+    source: input.source,
+    customerNotes: input.customerNotes ?? null,
+    internalNotes: input.internalNotes ?? null,
+  });
+  const statuses = bookingStatusesFor(input.status);
+  const cancelled = input.status === "cancelled" || input.status === "expired";
+  const startsAt = new Date(quote.startsAt);
+  const eventCreatedAt = new Date(startsAt.getTime() - 2 * 86_400_000);
+  const cancelledAt = cancelled
+    ? new Date(startsAt.getTime() - 86_400_000)
+    : null;
+  const cancellationReason = cancelled
+    ? "Cancelada por el cliente (demostración)"
+    : null;
+
+  const booking = await tx.booking.create({
+    data: {
+      reference: input.reference,
+      customerId: input.customerId,
+      priceCents: cancelled ? 0 : quote.priceCents,
+      source: input.source,
+      customerNotes: input.customerNotes ?? null,
+      internalNotes: input.internalNotes ?? null,
+      cancellationReason,
+      cancelledAt,
+      pendingExpiresAt:
+        input.status === "pending"
+          ? new Date(input.now.getTime() + 30 * 60_000)
+          : null,
+      commercialStatus: statuses.commercialStatus,
+      fulfillmentStatus: statuses.fulfillmentStatus,
+      currency: quote.currency,
+      policySnapshot: quote.policy as unknown as Prisma.InputJsonValue,
+      packId: quote.packId,
+      seriesId: input.seriesId ?? null,
+      occurrenceKey: input.occurrenceKey ?? null,
+      quoteHash: quote.quoteHash,
+      quoteVersion: quote.version,
+      version: 1,
+      createdAt: input.now,
+      updatedAt: input.now,
+    },
+    select: { id: true },
+  });
+
+  const events: Prisma.BookingEventCreateManyInput[] = [
+    {
+      bookingId: booking.id,
+      type: "created",
+      actor: input.source === "online" ? "customer" : "admin",
+      toStartsAt: startsAt,
+      reason: "Reserva de demostración",
+      createdAt: eventCreatedAt,
+    },
+  ];
+  if (cancelled) {
+    events.push({
+      bookingId: booking.id,
+      type: "cancelled",
+      actor: "customer",
+      fromStartsAt: startsAt,
+      reason: cancellationReason!,
+      createdAt: cancelledAt!,
+    });
+  } else if (input.status !== "pending") {
+    events.push({
+      bookingId: booking.id,
+      type: "confirmed",
+      actor: "admin",
+      toStartsAt: startsAt,
+      reason: "Confirmación de demostración",
+      createdAt: new Date(startsAt.getTime() - 86_400_000),
+    });
+  }
+  await tx.bookingEvent.createMany({ data: events });
+
+  for (const line of quote.lines) {
+    const lineStartsAt = new Date(line.startsAt);
+    const lineEndsAt = new Date(line.endsAt);
+    const item = await tx.bookingItem.create({
+      data: {
+        bookingId: booking.id,
+        serviceId: line.serviceId,
+        variantId: line.variantId,
+        staffId: quote.staffId,
+        order: line.order,
+        startsAt: lineStartsAt,
+        endsAt: lineEndsAt,
+        originalStartsAt: lineStartsAt,
+        originalEndsAt: lineEndsAt,
+        actualStartedAt:
+          !cancelled &&
+          (input.status === "completed" || input.status === "in_progress")
+            ? lineStartsAt
+            : null,
+        actualEndedAt:
+          !cancelled && input.status === "completed" ? lineEndsAt : null,
+        durationMinutes: line.durationMinutes,
+        bufferBeforeMinutes: line.bufferBeforeMinutes,
+        bufferAfterMinutes: line.bufferAfterMinutes,
+        gapMinutes: line.gapMinutes,
+        priceCents: line.priceCents,
+        currency: line.currency,
+        serviceNameSnapshot: line.serviceName,
+        staffNameSnapshot: quote.staffName,
+        policySnapshot: quote.policy as unknown as Prisma.InputJsonValue,
+        fulfillment: cancelled ? "cancelled" : statuses.fulfillmentStatus,
+        cancelledAt,
+        cancellationReason,
+        version: 1,
+        createdAt: input.now,
+        updatedAt: input.now,
+      },
+      select: { id: true },
+    });
+
+    await tx.staffAllocation.create({
+      data: {
+        bookingId: booking.id,
+        bookingItemId: item.id,
+        staffId: quote.staffId,
+        occupiedFrom: new Date(line.occupiedFrom),
+        occupiedUntil: new Date(line.allocationUntil),
+        releasedAt: cancelledAt,
+        releaseReason: cancelled ? "Cancelada (demostración)" : null,
+        createdAt: input.now,
+        updatedAt: input.now,
+      },
+    });
+
+    await allocateResourcesForBookingItem(tx, {
+      bookingId: booking.id,
+      bookingItemId: item.id,
+      serviceId: line.serviceId,
+      variantId: line.variantId,
+      occupiedFrom: new Date(line.occupiedFrom),
+      occupiedUntil: new Date(line.allocationUntil),
+      timezone: input.timezone,
+    });
+    if (cancelled) {
+      await releaseResourcesForBooking(tx, {
+        bookingId: booking.id,
+        bookingItemId: item.id,
+        now: cancelledAt ?? input.now,
+        reason: "Cancelada (demostración)",
+      });
+    }
+  }
+
+  await tx.bookingEnvelope.create({
+    data: {
+      bookingId: booking.id,
+      staffId: quote.staffId,
+      envelopeFrom: new Date(quote.lines[0]!.occupiedFrom),
+      envelopeUntil: new Date(quote.occupiedUntil),
+      gapMinutes: quote.gapMinutes,
+      createdAt: input.now,
+      updatedAt: input.now,
+    },
+  });
+
+  return { id: booking.id };
+}
+
+export interface SeedResourceOnlyBookingInput {
+  reference: string;
+  customerId: string;
+  serviceId: string;
+  variantId?: string | null;
+  startsAt: Date;
+  status: BookingDisplayStatus;
+  source: BookingSource;
+  customerNotes?: string | null;
+  internalNotes?: string | null;
+  now: Date;
+}
+
+/**
+ * Helper de seed para reservas resource-only: delega la creación y la
+ * asignación de recursos en `createResourceOnlyBookingInTx` (caso canónico en
+ * transacción) y solo ajusta lo que el flujo público no permite: referencia
+ * demo determinista y estado final explícito cuando el negocio no tiene
+ * `autoConfirm`. Documentado como adaptación de seed, no sustituye el flujo
+ * público.
+ */
+export async function createSeedResourceOnlyBookingInTx(
+  tx: Prisma.TransactionClient,
+  input: SeedResourceOnlyBookingInput,
+): Promise<{ id: string }> {
+  const created = await createResourceOnlyBookingInTx(tx, {
+    customerId: input.customerId,
+    serviceId: input.serviceId,
+    variantId: input.variantId ?? null,
+    startsAt: input.startsAt,
+    source: input.source,
+    customerNotes: input.customerNotes ?? null,
+    internalNotes: input.internalNotes ?? null,
+    now: input.now,
+  });
+  if (input.status === "pending") {
+    await tx.booking.update({
+      where: { id: created.id },
+      data: { reference: input.reference },
+    });
+    return { id: created.id };
+  }
+  const cancelled = input.status === "cancelled" || input.status === "expired";
+  await applyBookingFoundationStatus(tx, {
+    bookingId: created.id,
+    status: input.status,
+    now: input.now,
+    reason: cancelled ? "Cancelada por el cliente (demostración)" : null,
+  });
+  await tx.booking.update({
+    where: { id: created.id },
+    data: {
+      reference: input.reference,
+      pendingExpiresAt: null,
+    },
+  });
+  if (cancelled) {
+    await releaseResourcesForBooking(tx, {
+      bookingId: created.id,
+      now: input.now,
+      reason: "Cancelada (demostración)",
+    });
+  } else {
+    await tx.bookingEvent.create({
+      data: {
+        bookingId: created.id,
+        type: "confirmed",
+        actor: "admin",
+        toStartsAt: input.startsAt,
+        reason: "Confirmación de demostración",
+        createdAt: new Date(input.startsAt.getTime() - 86_400_000),
+      },
+    });
+  }
+  return { id: created.id };
+}
+
+export async function upsertSeedCustomerWithPrimaryContacts(
+  tx: Prisma.TransactionClient,
+  input: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    phone: string;
+    email?: string | null;
+    internalNotes?: string | null;
+    phoneVerifiedAt?: Date | null;
+    emailVerifiedAt?: Date | null;
+    verificationSource?: string | null;
+    resetOnlineBlock?: boolean;
+  },
+): Promise<{ id: string; firstName: string; lastName: string }> {
+  const customer = await tx.customer.upsert({
+    where: { id: input.id },
+    update: {
+      firstName: input.firstName,
+      lastName: input.lastName,
+      internalNotes: input.internalNotes ?? null,
+      active: true,
+      ...(input.resetOnlineBlock
+        ? {
+            onlineBookingBlocked: false,
+            onlineBookingBlockedUntil: null,
+            onlineBookingBlockReason: null,
+            onlineBookingBlockedAt: null,
+            onlineBookingBlockedById: null,
+          }
+        : {}),
+    },
+    create: {
+      id: input.id,
+      firstName: input.firstName,
+      lastName: input.lastName,
+      internalNotes: input.internalNotes ?? null,
+      active: true,
+    },
+    select: { id: true, firstName: true, lastName: true },
+  });
+  // `CustomerContact` es la única autoridad de contacto: nunca se escriben
+  // columnas phone/email en Customer.
+  await syncPrimaryContacts(tx, customer.id, {
+    phone: input.phone,
+    email: input.email ?? null,
+  });
+  const phoneVerifiedAt = input.phoneVerifiedAt ?? null;
+  const emailVerifiedAt = input.emailVerifiedAt ?? null;
+  const verificationSource = input.verificationSource ?? "panel";
+  await tx.customerContact.updateMany({
+    where: { customerId: customer.id, type: "phone", isPrimary: true },
+    data: {
+      verifiedAt: phoneVerifiedAt,
+      verificationSource: phoneVerifiedAt ? verificationSource : null,
+    },
+  });
+  await tx.customerContact.updateMany({
+    where: { customerId: customer.id, type: "email", isPrimary: true },
+    data: {
+      verifiedAt: emailVerifiedAt,
+      verificationSource: emailVerifiedAt ? verificationSource : null,
+    },
+  });
+  return customer;
+}
+
+/**
+ * Reemplaza de forma idempotente las relaciones `StaffService` (y, si se
+ * indican, `StaffServiceVariant`) de un profesional demo usando los upserts
+ * canónicos de `catalog-admin`, sin `staff.services` legacy.
+ */
+export async function replaceSeedStaffServices(
+  tx: Prisma.TransactionClient,
+  input: {
+    staffId: string;
+    services: ReadonlyArray<{
+      serviceId: string;
+      variantIds?: readonly string[];
+    }>;
+  },
+): Promise<void> {
+  await tx.staffService.deleteMany({ where: { staffId: input.staffId } });
+  for (const service of input.services) {
+    const staffService = await upsertStaffService(tx, {
+      staffId: input.staffId,
+      serviceId: service.serviceId,
+      enabled: true,
+    });
+    for (const variantId of service.variantIds ?? []) {
+      await upsertStaffServiceVariant(tx, {
+        staffServiceId: staffService.id,
+        variantId,
+        enabled: true,
+      });
+    }
+  }
+}
 
 export async function seedNorteBarberiaData(
   tx: Prisma.TransactionClient,
@@ -150,7 +559,12 @@ export async function seedNorteBarberiaData(
 
   const services = new Map<
     string,
-    { id: string; durationMinutes: number; priceCents: number; bufferMinutes: number }
+    {
+      id: string;
+      durationMinutes: number;
+      priceCents: number;
+      bufferAfterMinutes: number;
+    }
   >();
   for (const service of serviceData) {
     const saved = await tx.service.upsert({
@@ -160,10 +574,12 @@ export async function seedNorteBarberiaData(
         description: service.description,
         durationMinutes: service.durationMinutes,
         priceCents: service.priceCents,
-        bufferMinutes: 0,
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 0,
         color: service.color,
         displayOrder: service.displayOrder,
         active: true,
+        archivedAt: null,
       },
       create: {
         name: service.name,
@@ -171,10 +587,17 @@ export async function seedNorteBarberiaData(
         description: service.description,
         durationMinutes: service.durationMinutes,
         priceCents: service.priceCents,
-        bufferMinutes: 0,
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 0,
         color: service.color,
         displayOrder: service.displayOrder,
         active: true,
+      },
+      select: {
+        id: true,
+        durationMinutes: true,
+        priceCents: true,
+        bufferAfterMinutes: true,
       },
     });
     services.set(service.slug, saved);
@@ -216,7 +639,6 @@ export async function seedNorteBarberiaData(
     },
   ];
   for (const [index, member] of staffData.entries()) {
-    const serviceIds = member.slugs.map((slug) => services.get(slug)!.id);
     const data = {
       firstName: member.firstName,
       lastName: member.lastName,
@@ -229,18 +651,18 @@ export async function seedNorteBarberiaData(
       displayOrder: index,
       active: true,
       publiclyBookable: true,
+      archivedAt: null,
     };
     await tx.staff.upsert({
       where: { id: member.id },
-      update: {
-        ...data,
-        services: { set: serviceIds.map((id) => ({ id })) },
-      },
-      create: {
-        id: member.id,
-        ...data,
-        services: { connect: serviceIds.map((id) => ({ id })) },
-      },
+      update: data,
+      create: { id: member.id, ...data },
+    });
+    await replaceSeedStaffServices(tx, {
+      staffId: member.id,
+      services: member.slugs.map((slug) => ({
+        serviceId: services.get(slug)!.id,
+      })),
     });
   }
 
@@ -254,32 +676,31 @@ export async function seedNorteBarberiaData(
   for (const [index, [firstName, lastName]] of customerNames.entries()) {
     const id = `demo-customer-${index + 1}`;
     const phone = `+34${String(index + 1).padStart(9, "0")}`;
-    const customer = await tx.customer.upsert({
-      where: { id },
-      update: {
-        firstName,
-        lastName,
-        phone,
-        email: index % 3 === 0 ? `cliente${index + 1}@nortebarberia.test` : null,
-        internalNotes:
-          index === 0 ? "Cliente ficticio de demostración." : undefined,
-        active: true,
-      },
-      create: {
-        id,
-        firstName,
-        lastName,
-        phone,
-        email: index % 3 === 0 ? `cliente${index + 1}@nortebarberia.test` : null,
-        internalNotes: index === 0 ? "Cliente ficticio de demostración." : null,
-        active: true,
-      },
-      select: { id: true, firstName: true, lastName: true },
+    const customer = await upsertSeedCustomerWithPrimaryContacts(tx, {
+      id,
+      firstName,
+      lastName,
+      phone,
+      email: index % 3 === 0 ? `cliente${index + 1}@nortebarberia.test` : null,
+      internalNotes: index === 0 ? "Cliente ficticio de demostración." : null,
     });
     customers.push(customer);
   }
+  const northCustomerIds = customers.map((customer) => customer.id);
 
-  await tx.booking.deleteMany({ where: { reference: { startsWith: "DEMO-BK-" } } });
+  await tx.booking.deleteMany({
+    where: {
+      OR: [
+        { customerId: { in: northCustomerIds } },
+        {
+          AND: [
+            { reference: { startsWith: "DEMO-BK-" } },
+            { NOT: { reference: { startsWith: "DEMO-BK-CT-" } } },
+          ],
+        },
+      ],
+    },
+  });
   await tx.staffAbsence.deleteMany({ where: { notes: "Vacaciones de demostración" } });
   await tx.manualBlock.deleteMany({ where: { reason: "Formación de demostración" } });
 
@@ -323,7 +744,7 @@ export async function seedNorteBarberiaData(
     },
   });
 
-  const staffServices: Record<number, readonly string[]> = {
+  const staffServiceSlugs: Record<number, readonly string[]> = {
     0: demoServiceSlugs,
     1: ["corte-de-cabello", "degradado-fade", "arreglo-de-barba", "corte-y-barba"],
     2: ["corte-de-cabello", "arreglo-de-barba", "corte-y-barba", "afeitado-clasico"],
@@ -368,63 +789,32 @@ export async function seedNorteBarberiaData(
   const createDemoBooking = async (options: {
     date: string;
     minuteOfDay: number;
-    status: "pending" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show";
-    source: "manual" | "online" | "phone" | "whatsapp" | "walk_in";
+    status: BookingDisplayStatus;
+    source: BookingSource;
     staffIndex: number;
     serviceSlug: string;
     customerIndex: number;
     notes?: string | null;
   }) => {
     const service = services.get(options.serviceSlug)!;
-    const startsAt = localTimeToInstant(
-      options.date,
-      options.minuteOfDay,
+    await createSeedQuoteBookingInTx(tx, {
+      reference: `DEMO-BK-${String(bookingNumber++).padStart(3, "0")}`,
+      customerId: customers[options.customerIndex]!.id,
+      staffId: staffPool[options.staffIndex]!,
+      startsAt: localTimeToInstant(options.date, options.minuteOfDay, timezone),
+      status: options.status,
+      source: options.source,
+      items: [{ serviceId: service.id }],
+      customerNotes: options.notes ?? null,
       timezone,
-    );
-    const endsAt = new Date(startsAt.getTime() + service.durationMinutes * 60_000);
-    const occupiedUntil = new Date(
-      endsAt.getTime() + service.bufferMinutes * 60_000,
-    );
-    await tx.booking.create({
-      data: {
-        reference: `DEMO-BK-${String(bookingNumber++).padStart(3, "0")}`,
-        customerId: customers[options.customerIndex].id,
-        staffId: staffPool[options.staffIndex],
-        serviceId: service.id,
-        startsAt,
-        endsAt,
-        occupiedUntil,
-        durationMinutes: service.durationMinutes,
-        priceCents: service.priceCents,
-        bufferMinutes: service.bufferMinutes,
-        status: options.status,
-        source: options.source,
-        customerNotes: options.notes ?? null,
-        cancellationReason:
-          options.status === "cancelled"
-            ? "Cancelada por el cliente (demostración)"
-            : null,
-        cancelledAt:
-          options.status === "cancelled"
-            ? new Date(startsAt.getTime() - 86_400_000)
-            : null,
-        events: {
-          create: {
-            type: "created",
-            actor: "system",
-            toStartsAt: startsAt,
-            reason: "Reserva de demostración",
-            createdAt: new Date(startsAt.getTime() - 2 * 86_400_000),
-          },
-        },
-      },
+      now,
     });
   };
 
   for (const [dayIndex, day] of pastDays.entries()) {
     const times = pastTimesFor(dayIndex, day);
     for (let slot = 0; slot < 2; slot += 1) {
-      const status =
+      const status: BookingDisplayStatus =
         slot === 0
           ? "completed"
           : dayIndex === 2
@@ -433,15 +823,15 @@ export async function seedNorteBarberiaData(
               ? "no_show"
               : "completed";
       const staffIndex = (dayIndex + slot) % 3;
-      const servicesForStaff = staffServices[staffIndex];
+      const servicesForStaff = staffServiceSlugs[staffIndex]!;
       await createDemoBooking({
         date: day,
-        minuteOfDay: times[slot] ?? times[0] + slot * 30,
+        minuteOfDay: times[slot] ?? times[0]! + slot * 30,
         status,
         source: slot === 0 ? "online" : dayIndex % 2 === 0 ? "phone" : "whatsapp",
         staffIndex,
         serviceSlug:
-          servicesForStaff[(dayIndex + slot) % servicesForStaff.length],
+          servicesForStaff[(dayIndex + slot) % servicesForStaff.length]!,
         customerIndex: (dayIndex * 2 + slot) % customers.length,
         notes:
           slot === 0 && dayIndex === 0
@@ -453,7 +843,7 @@ export async function seedNorteBarberiaData(
   for (const [dayIndex, day] of futureDays.entries()) {
     const times = futureTimesFor(dayIndex, day);
     for (let slot = 0; slot < 3; slot += 1) {
-      const status =
+      const status: BookingDisplayStatus =
         slot === 0
           ? "confirmed"
           : slot === 1
@@ -464,10 +854,10 @@ export async function seedNorteBarberiaData(
                 ? "confirmed"
                 : "pending";
       const staffIndex = (dayIndex + slot) % 3;
-      const servicesForStaff = staffServices[staffIndex];
+      const servicesForStaff = staffServiceSlugs[staffIndex]!;
       await createDemoBooking({
         date: day,
-        minuteOfDay: times[slot] ?? times[0] + slot * 45,
+        minuteOfDay: times[slot] ?? times[0]! + slot * 45,
         status,
         source:
           slot === 0
@@ -481,7 +871,7 @@ export async function seedNorteBarberiaData(
                 : "manual",
         staffIndex,
         serviceSlug:
-          servicesForStaff[(dayIndex * 2 + slot) % servicesForStaff.length],
+          servicesForStaff[(dayIndex * 2 + slot) % servicesForStaff.length]!,
         customerIndex: (dayIndex * 3 + slot + 5) % customers.length,
         notes:
           dayIndex === 0 && slot === 0

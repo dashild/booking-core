@@ -41,7 +41,7 @@ export async function getPublicAvailability(input: PublicAvailabilityInput): Pro
     select: {
       id: true,
       durationMinutes: true,
-      bufferMinutes: true,
+      bufferAfterMinutes: true,
       bufferBeforeMinutes: true,
     },
   });
@@ -64,7 +64,7 @@ export async function getPublicAvailability(input: PublicAvailabilityInput): Pro
     serviceId: service.id,
     service: {
       durationMinutes: service.durationMinutes,
-      bufferMinutes: service.bufferMinutes,
+      bufferAfterMinutes: service.bufferAfterMinutes,
       bufferBeforeMinutes: service.bufferBeforeMinutes,
     },
     staffIds: staff.map((member) => member.id),

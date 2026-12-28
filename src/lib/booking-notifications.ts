@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { BookingNotificationKind, BookingStatus, Prisma } from "@prisma/client";
+import type { BookingNotificationKind, Prisma } from "@prisma/client";
 
 import {
   DEFAULT_LEASE_MS,
@@ -26,6 +26,11 @@ import {
   reminderDedupeKey,
   REMINDER_CATCHUP_WINDOW_MS,
 } from "../domain/notification-reminders";
+import {
+  deriveBookingDisplayStatus,
+  type BookingDisplayStatus,
+} from "../domain/booking-status-view";
+import { getPrimaryCustomerEmail } from "../domain/customer-contacts";
 import { sendEmail } from "./email";
 import {
   createInternalNotification,
@@ -35,22 +40,66 @@ import { prisma } from "./prisma";
 
 export * from "../domain/notification-reminders";
 
+const BOOKING_EMAIL_INCLUDE = {
+  customer: {
+    select: {
+      firstName: true,
+      lastName: true,
+      locale: true,
+      userId: true,
+      contacts: {
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        select: {
+          type: true,
+          value: true,
+          isPrimary: true,
+          verifiedAt: true,
+        },
+      },
+      user: { select: { email: true, locale: true } },
+      preference: { select: { locale: true } },
+    },
+  },
+  items: {
+    orderBy: [{ order: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      order: true,
+      startsAt: true,
+      endsAt: true,
+      durationMinutes: true,
+      priceCents: true,
+      currency: true,
+      fulfillment: true,
+      serviceId: true,
+      staffId: true,
+      serviceNameSnapshot: true,
+      staffNameSnapshot: true,
+      service: { select: { name: true } },
+      staff: { select: { firstName: true, lastName: true, userId: true } },
+      variant: { select: { name: true } },
+    },
+  },
+  envelope: {
+    select: {
+      envelopeFrom: true,
+      envelopeUntil: true,
+      staffId: true,
+      staff: { select: { firstName: true, lastName: true, userId: true } },
+    },
+  },
+  allocations: {
+    where: { releasedAt: null },
+    orderBy: { createdAt: "asc" },
+    select: {
+      staffId: true,
+      staff: { select: { firstName: true, lastName: true, userId: true } },
+    },
+  },
+} satisfies Prisma.BookingInclude;
+
 type BookingForEmail = Prisma.BookingGetPayload<{
-  include: {
-    customer: {
-      select: {
-        firstName: true;
-        lastName: true;
-        email: true;
-        locale: true;
-        userId: true;
-        user: { select: { email: true; locale: true } };
-        preference: { select: { locale: true } };
-      };
-    };
-    service: { select: { name: true } };
-    staff: { select: { firstName: true; lastName: true; userId: true } };
-  };
+  include: typeof BOOKING_EMAIL_INCLUDE;
 }>;
 
 type BusinessForEmail = {
@@ -67,26 +116,113 @@ type BusinessForEmail = {
   currency: string;
 } | null;
 
-const STATUS_EMAILS: Partial<Record<BookingStatus, BookingNotificationKind>> = {
+const STATUS_EMAILS: Partial<Record<BookingDisplayStatus, BookingNotificationKind>> = {
   confirmed: "booking_confirmed",
   cancelled: "booking_cancelled",
 };
 
-const BOOKING_EMAIL_INCLUDE = {
-  customer: {
-    select: {
-      firstName: true,
-      lastName: true,
-      email: true,
-      locale: true,
-      userId: true,
-      user: { select: { email: true, locale: true } },
-      preference: { select: { locale: true } },
-    },
-  },
-  service: { select: { name: true } },
-  staff: { select: { firstName: true, lastName: true, userId: true } },
-} satisfies Prisma.BookingInclude;
+function activeEmailItems(booking: BookingForEmail) {
+  const active = booking.items.filter((item) => item.fulfillment !== "cancelled");
+  return active.length > 0 ? active : booking.items;
+}
+
+function effectiveBookingStart(booking: BookingForEmail): Date {
+  const first = activeEmailItems(booking)[0];
+  return first?.startsAt ?? booking.envelope?.envelopeFrom ?? booking.createdAt;
+}
+
+function effectiveBookingEnd(booking: BookingForEmail): Date {
+  const items = activeEmailItems(booking);
+  const last = items[items.length - 1];
+  return last?.endsAt ?? booking.envelope?.envelopeUntil ?? effectiveBookingStart(booking);
+}
+
+function effectiveDurationMinutes(booking: BookingForEmail): number {
+  const total = activeEmailItems(booking).reduce(
+    (sum, item) => sum + item.durationMinutes,
+    0,
+  );
+  if (total > 0) return total;
+  return Math.max(
+    0,
+    Math.round(
+      (effectiveBookingEnd(booking).getTime() - effectiveBookingStart(booking).getTime()) /
+        60_000,
+    ),
+  );
+}
+
+function bookingServiceName(booking: BookingForEmail): string {
+  const names = [
+    ...new Set(
+      activeEmailItems(booking)
+        .map((item) =>
+          item.serviceNameSnapshot?.trim()
+            ? item.serviceNameSnapshot.trim()
+            : item.variant
+              ? `${item.service.name} · ${item.variant.name}`
+              : item.service.name,
+        )
+        .filter(Boolean),
+    ),
+  ];
+  return names.length > 0 ? names.join(" + ") : "—";
+}
+
+function bookingStaffNames(booking: BookingForEmail): string[] {
+  const names = [
+    ...new Set(
+      activeEmailItems(booking)
+        .map((item) => {
+          if (item.staffNameSnapshot?.trim()) return item.staffNameSnapshot.trim();
+          if (item.staff) {
+            return `${item.staff.firstName} ${item.staff.lastName}`.trim();
+          }
+          return "";
+        })
+        .filter(Boolean),
+    ),
+  ];
+  if (names.length > 0) return names;
+  const fallback = booking.envelope?.staff ?? booking.allocations[0]?.staff ?? null;
+  return fallback ? [`${fallback.firstName} ${fallback.lastName}`.trim()] : [];
+}
+
+function bookingStaffUserIds(booking: BookingForEmail): string[] {
+  const ids = new Set<string>();
+  for (const item of activeEmailItems(booking)) {
+    if (item.staff?.userId) ids.add(item.staff.userId);
+  }
+  for (const allocation of booking.allocations) {
+    if (allocation.staff.userId) ids.add(allocation.staff.userId);
+  }
+  if (booking.envelope?.staff?.userId) ids.add(booking.envelope.staff.userId);
+  return [...ids];
+}
+
+function bookingPrimaryStaffId(booking: BookingForEmail): string | null {
+  const item = activeEmailItems(booking).find((entry) => entry.staffId);
+  return (
+    item?.staffId ??
+    booking.envelope?.staffId ??
+    booking.allocations[0]?.staffId ??
+    null
+  );
+}
+
+/**
+ * Email principal del cliente desde `CustomerContact` (autoridad única vía
+ * helper de dominio) con respaldo en el correo de la cuenta Better Auth.
+ */
+function primaryCustomerEmail(
+  customer: BookingForEmail["customer"],
+): string | null {
+  const email =
+    getPrimaryCustomerEmail(customer.contacts)?.trim() ||
+    customer.user?.email?.trim() ||
+    "";
+  return email ? email.toLowerCase() : null;
+}
 
 async function alertFailedNotification(
   notification: {
@@ -142,9 +278,7 @@ async function alertFailedNotification(
 }
 
 function recipientFor(booking: BookingForEmail): string | null {
-  const email =
-    booking.customer.email?.trim() || booking.customer.user?.email?.trim() || "";
-  return email ? email.toLowerCase() : null;
+  return primaryCustomerEmail(booking.customer);
 }
 
 function formatDetails(
@@ -154,21 +288,23 @@ function formatDetails(
 ) {
   const timezone = settings?.timezone ?? "Europe/Madrid";
   const intlLocale = locale === "en" ? "en-US" : "es-ES";
-  const currency = settings?.currency ?? "EUR";
+  const currency = booking.currency || settings?.currency || "EUR";
+  const startsAt = effectiveBookingStart(booking);
+  const endsAt = effectiveBookingEnd(booking);
   const date = new Intl.DateTimeFormat(intlLocale, {
     timeZone: timezone,
     weekday: "long",
     day: "numeric",
     month: "long",
     year: "numeric",
-  }).format(booking.startsAt);
+  }).format(startsAt);
   const time = new Intl.DateTimeFormat(intlLocale, {
     timeZone: timezone,
     hour: "2-digit",
     minute: "2-digit",
   });
-  const startTime = time.format(booking.startsAt);
-  const endTime = time.format(booking.endsAt);
+  const startTime = time.format(startsAt);
+  const endTime = time.format(endsAt);
   const price = new Intl.NumberFormat(intlLocale, {
     style: "currency",
     currency,
@@ -197,7 +333,13 @@ function templateKeyFor(
   kind: BookingNotificationKind,
   booking: BookingForEmail,
 ): string {
-  if (kind === "booking_created" && booking.status === "confirmed") {
+  if (
+    kind === "booking_created" &&
+    deriveBookingDisplayStatus({
+      commercialStatus: booking.commercialStatus,
+      fulfillmentStatus: booking.fulfillmentStatus,
+    }) === "confirmed"
+  ) {
     return "booking_confirmed";
   }
   return kind;
@@ -214,8 +356,13 @@ async function buildContent(
   const formatted = formatDetails(booking, settings, locale);
   const reference = booking.reference;
   const customerName = `${booking.customer.firstName} ${booking.customer.lastName}`.trim();
+  const staffNameList = bookingStaffNames(booking);
   const staffName =
-    `${booking.staff?.firstName ?? (locale === "en" ? "Unassigned" : "Sin profesional")} ${booking.staff?.lastName ?? ""}`.trim();
+    staffNameList.length > 0
+      ? staffNameList.join(", ")
+      : locale === "en"
+        ? "Unassigned"
+        : "Sin profesional";
 
   const template = await getNotificationTemplate(
     templateKeyFor(kind, booking),
@@ -225,7 +372,7 @@ async function buildContent(
   );
   const variables = {
     customerName,
-    serviceName: booking.service.name,
+    serviceName: bookingServiceName(booking),
     staffName,
     businessName: formatted.businessName,
     date: formatted.date,
@@ -233,7 +380,7 @@ async function buildContent(
     startTime: formatted.startTime,
     reference,
     price: formatted.price,
-    duration: String(booking.durationMinutes),
+    duration: String(effectiveDurationMinutes(booking)),
     reason: extra.reason?.trim() ?? "",
     address: formatted.address,
     phone: formatted.phone,
@@ -255,7 +402,10 @@ function dedupeKeyFor(
   offsetMinutes?: number,
 ): string {
   if (kind === "booking_reminder") {
-    return reminderDedupeKey(booking, offsetMinutes ?? 30);
+    return reminderDedupeKey(
+      { id: booking.id, startsAt: effectiveBookingStart(booking) },
+      offsetMinutes ?? 30,
+    );
   }
   if (kind === "booking_modified") {
     return `${booking.id}:modified:${suffix ?? randomUUID()}`;
@@ -359,21 +509,35 @@ async function createBookingInternalNotifications(
   }
 
   const formatted = formatDetails(booking, settings, locale);
-  const serviceName = booking.service.name;
+  const serviceName = bookingServiceName(booking);
   const when = `${formatted.date} ${formatted.timeRange}`;
   const suffixPart =
     kind === "booking_modified"
       ? `:${input.suffix ?? booking.updatedAt.toISOString()}`
       : "";
+  const displayStatus = deriveBookingDisplayStatus({
+    commercialStatus: booking.commercialStatus,
+    fulfillmentStatus: booking.fulfillmentStatus,
+  });
+  const firstActiveItem = activeEmailItems(booking)[0] ?? null;
+  const metadataServiceId = firstActiveItem?.serviceId ?? null;
+  const metadataStaffId = bookingPrimaryStaffId(booking);
+  const metadataStartsAt = effectiveBookingStart(booking).toISOString();
 
   if (STAFF_INTERNAL_NOTIFICATION_KINDS.includes(kind)) {
     const recipients: Array<{ userId: string; locale: string | null }> = [];
-    if (booking.staff?.userId) {
-      const staffUser = await db.user.findUnique({
-        where: { id: booking.staff.userId },
+    const staffUserIds = bookingStaffUserIds(booking);
+    if (staffUserIds.length > 0) {
+      const staffUsers = await db.user.findMany({
+        where: { id: { in: staffUserIds } },
         select: { id: true, locale: true },
       });
-      if (staffUser) recipients.push({ userId: staffUser.id, locale: staffUser.locale });
+      recipients.push(
+        ...staffUsers.map((staffUser) => ({
+          userId: staffUser.id,
+          locale: staffUser.locale,
+        })),
+      );
     } else {
       const owners = await db.user.findMany({
         where: { role: "owner" },
@@ -406,10 +570,10 @@ async function createBookingInternalNotifications(
           body: copy.body,
           metadata: {
             bookingReference: booking.reference,
-            bookingStatus: booking.status,
-            serviceId: booking.serviceId,
-            staffId: booking.staffId ?? null,
-            startsAt: booking.startsAt.toISOString(),
+            bookingStatus: displayStatus,
+            serviceId: metadataServiceId,
+            staffId: metadataStaffId,
+            startsAt: metadataStartsAt,
           },
           dedupeKey,
           createdAt: now,
@@ -433,7 +597,7 @@ async function createBookingInternalNotifications(
   if (!customerEnabled) return;
 
   const copyKind: InternalNotificationCopyKind =
-    kind === "booking_created" && booking.status === "confirmed"
+    kind === "booking_created" && displayStatus === "confirmed"
       ? "booking_confirmed"
       : (kind as InternalNotificationCopyKind);
   const customerCopy = internalNotificationCopy(copyKind, locale, {
@@ -451,10 +615,10 @@ async function createBookingInternalNotifications(
       body: customerCopy.body,
       metadata: {
         bookingReference: booking.reference,
-        bookingStatus: booking.status,
-        serviceId: booking.serviceId,
-        staffId: booking.staffId ?? null,
-        startsAt: booking.startsAt.toISOString(),
+        bookingStatus: displayStatus,
+        serviceId: metadataServiceId,
+        staffId: metadataStaffId,
+        startsAt: metadataStartsAt,
       },
       dedupeKey: customerDedupeKey,
       createdAt: now,
@@ -580,7 +744,7 @@ export async function notifyBookingCreated(bookingId: string, now = new Date()) 
 
 export async function notifyBookingStatus(
   bookingId: string,
-  status: BookingStatus,
+  status: BookingDisplayStatus,
   reason?: string | null,
   now = new Date(),
 ) {
@@ -771,36 +935,89 @@ export async function processDueBookingReminders(now = new Date()) {
   const maxOffsetMinutes =
     ruleAggregate._max.offsetMinutes ?? 1440;
   const until = new Date(now.getTime() + maxOffsetMinutes * 60_000);
-  const bookings = await prisma.booking.findMany({
+  const bookingRows = await prisma.booking.findMany({
     where: {
-      status: "confirmed",
-      startsAt: { gt: now, lte: until },
+      commercialStatus: "confirmed",
+      fulfillmentStatus: "scheduled",
+      items: {
+        some: {
+          fulfillment: { not: "cancelled" },
+          startsAt: { gt: now, lte: until },
+        },
+      },
     },
     select: {
       id: true,
-      startsAt: true,
       createdAt: true,
-      serviceId: true,
       customerId: true,
       customer: { select: { userId: true } },
+      envelope: { select: { envelopeFrom: true } },
+      items: {
+        orderBy: [{ order: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          startsAt: true,
+          endsAt: true,
+          fulfillment: true,
+          serviceId: true,
+        },
+      },
     },
-    orderBy: { startsAt: "asc" },
+    orderBy: { createdAt: "asc" },
     take: 200,
   });
+  const bookings = bookingRows
+    .map((row) => {
+      const activeItems = row.items.filter((item) => item.fulfillment !== "cancelled");
+      const effectiveItems = activeItems.length > 0 ? activeItems : row.items;
+      const first = effectiveItems[0];
+      const startsAt = first?.startsAt ?? row.envelope?.envelopeFrom ?? null;
+      return {
+        id: row.id,
+        startsAt,
+        createdAt: row.createdAt,
+        serviceIds: [...new Set(effectiveItems.map((item) => item.serviceId))],
+        customerId: row.customerId,
+        customerUserId: row.customer?.userId ?? null,
+      };
+    })
+    .filter(
+      (booking): booking is typeof booking & { startsAt: Date } =>
+        booking.startsAt !== null &&
+        booking.serviceIds.length > 0 &&
+        booking.startsAt.getTime() > now.getTime() &&
+        booking.startsAt.getTime() <= until.getTime(),
+    )
+    .sort((left, right) => left.startsAt.getTime() - right.startsAt.getTime());
   const rulesByService = new Map<
     string,
     Awaited<ReturnType<typeof loadEffectiveReminderRulesForService>>
   >();
   let queued = 0;
   for (const booking of bookings) {
-    let rules = rulesByService.get(booking.serviceId);
-    if (!rules) {
-      rules = await loadEffectiveReminderRulesForService(
-        booking.serviceId,
-        prisma,
-      );
-      rulesByService.set(booking.serviceId, rules);
+    // Multi-item: se combinan por offset las reglas efectivas de todos sus
+    // servicios activos (essential prevalece si coincide el mismo anticipo).
+    const rulesByOffset = new Map<
+      number,
+      Awaited<ReturnType<typeof loadEffectiveReminderRulesForService>>[number]
+    >();
+    for (const serviceId of booking.serviceIds) {
+      let serviceRules = rulesByService.get(serviceId);
+      if (!serviceRules) {
+        serviceRules = await loadEffectiveReminderRulesForService(
+          serviceId,
+          prisma,
+        );
+        rulesByService.set(serviceId, serviceRules);
+      }
+      for (const rule of serviceRules) {
+        const existing = rulesByOffset.get(rule.offsetMinutes);
+        if (!existing || rule.essential) {
+          rulesByOffset.set(rule.offsetMinutes, rule);
+        }
+      }
     }
+    const rules = [...rulesByOffset.values()];
     for (const rule of rules) {
       if (
         !isReminderDue({
@@ -815,7 +1032,7 @@ export async function processDueBookingReminders(now = new Date()) {
       }
       const enabled = await isNotificationEnabled({
         customerId: booking.customerId,
-        userId: booking.customer?.userId ?? null,
+        userId: booking.customerUserId ?? null,
         category: "service",
         channel: "email",
         essential: rule.essential,

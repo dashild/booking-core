@@ -14,7 +14,11 @@ import {
   resolveAuditActor,
   writeAuditEvent,
 } from "./audit";
-import { createCustomerWithContacts } from "./customer-contacts";
+import {
+  createCustomerWithContacts,
+  getPrimaryCustomerEmail,
+  getPrimaryCustomerPhone,
+} from "./customer-contacts";
 import {
   CsvError,
   parseCsv,
@@ -584,29 +588,6 @@ async function findDuplicateLookup(
       add(lookup.byEmail, match.value.trim().toLowerCase(), match.customerId);
     } else if (match.type === "phone") {
       add(lookup.byPhone, match.value.trim(), match.customerId);
-    }
-  }
-
-  const legacyMatches = await db.customer.findMany({
-    where: {
-      mergedIntoId: null,
-      OR: [
-        ...(emails.length > 0
-          ? [{ email: { in: [...emails], mode: "insensitive" as const } }]
-          : []),
-        ...(phones.length > 0 ? [{ phone: { in: [...phones] } }] : []),
-      ],
-    },
-    select: { id: true, email: true, phone: true },
-  });
-  for (const match of legacyMatches) {
-    const email = match.email?.trim().toLowerCase();
-    if (email && emails.includes(email)) {
-      add(lookup.byEmail, email, match.id);
-    }
-    const phone = match.phone?.trim();
-    if (phone && phones.includes(phone)) {
-      add(lookup.byPhone, phone, match.id);
     }
   }
 
@@ -2079,7 +2060,9 @@ async function queryCustomersForExport(
   const where: Prisma.CustomerWhereInput = { mergedIntoId: null };
   if (filters.active !== undefined) where.active = filters.active;
   if (filters.hasEmail !== undefined) {
-    where.email = filters.hasEmail ? { not: null } : null;
+    where.contacts = filters.hasEmail
+      ? { some: { type: "email" } }
+      : { none: { type: "email" } };
   }
   if (filters.createdFrom || filters.createdTo) {
     where.createdAt = {
@@ -2092,6 +2075,7 @@ async function queryCustomersForExport(
     };
   }
 
+  const needsContacts = columns.includes("phone") || columns.includes("email");
   const select: Prisma.CustomerSelect = { id: true };
   for (const column of columns) {
     switch (column) {
@@ -2102,10 +2086,8 @@ async function queryCustomersForExport(
         select.lastName = true;
         break;
       case "phone":
-        select.phone = true;
-        break;
       case "email":
-        select.email = true;
+        // La autoridad de contacto es CustomerContact; se resuelve abajo.
         break;
       case "active":
         select.active = true;
@@ -2114,6 +2096,12 @@ async function queryCustomersForExport(
         select.internalNotes = true;
         break;
     }
+  }
+  if (needsContacts) {
+    select.contacts = {
+      where: { isPrimary: true },
+      select: { type: true, value: true, isPrimary: true },
+    };
   }
 
   const rows = await prisma.customer.findMany({
@@ -2130,9 +2118,22 @@ async function queryCustomersForExport(
   }
   return rows.map((row) => {
     const record = row as unknown as Record<string, unknown>;
+    const contacts = Array.isArray(record.contacts)
+      ? (record.contacts as Array<{
+          type: string;
+          value: string;
+          isPrimary: boolean;
+        }>)
+      : [];
     const result = {} as Record<CustomerCsvExportColumn, unknown>;
     for (const column of columns) {
-      result[column] = record[column] ?? "";
+      if (column === "phone") {
+        result[column] = getPrimaryCustomerPhone(contacts) ?? "";
+      } else if (column === "email") {
+        result[column] = getPrimaryCustomerEmail(contacts) ?? "";
+      } else {
+        result[column] = record[column] ?? "";
+      }
     }
     return result;
   });

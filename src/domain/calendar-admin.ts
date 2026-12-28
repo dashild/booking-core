@@ -13,6 +13,8 @@ import {
 } from "./audit";
 import { BookingError } from "./booking-error";
 import { assertQuoteAvailability, buildBookingQuote, changeBookingTerms } from "./booking-quote";
+import { deriveBookingDisplayStatus } from "./booking-status-view";
+import { primaryBookingStaffId, uniqueBookingStaffIds } from "./booking-occupancy";
 import { fitsSharedCapacity } from "./capacity";
 import { isExclusionViolation } from "./db-errors";
 import { resolveStaffService } from "./effective-service";
@@ -161,7 +163,11 @@ async function lockBookingWithResourceCandidates(
   if (!initial || initial.items.length === 0) {
     throw new BookingError("Reserva no encontrada.", "invalid");
   }
-  if (initial.status !== "pending" && initial.status !== "confirmed") {
+  const initialStatus = deriveBookingDisplayStatus({
+    commercialStatus: initial.commercialStatus,
+    fulfillmentStatus: initial.fulfillmentStatus,
+  });
+  if (initialStatus !== "pending" && initialStatus !== "confirmed") {
     throw new BookingError(
       "Solo se pueden modificar reservas pendientes o confirmadas.",
       "unavailable",
@@ -185,7 +191,8 @@ async function lockBookingWithResourceCandidates(
       "invalid",
     );
   }
-  const initialStaffId = initial.staffId ?? initialItem.staffId ?? null;
+  const initialStaffIds = uniqueBookingStaffIds(initialActive);
+  const initialStaffId = initialItem.staffId ?? primaryBookingStaffId(initialActive) ?? null;
   const requirements = await loadRequirementsForService(tx, {
     serviceId: initialItem.serviceId,
     variantId: initialItem.variantId ?? null,
@@ -207,7 +214,8 @@ async function lockBookingWithResourceCandidates(
     candidateIds.add(row.resourceId);
   }
   const scopes = [
-    ...(initialStaffId
+    ...initialStaffIds.map((id) => ({ type: "Staff" as const, id })),
+    ...(initialStaffId && !initialStaffIds.includes(initialStaffId)
       ? [{ type: "Staff" as const, id: initialStaffId }]
       : []),
     ...[...candidateIds].map((id) => ({ type: "Resource" as const, id })),
@@ -219,7 +227,11 @@ async function lockBookingWithResourceCandidates(
   if (!locked || locked.items.length === 0) {
     throw new BookingError("Reserva no encontrada.", "invalid");
   }
-  if (locked.status !== "pending" && locked.status !== "confirmed") {
+  const lockedStatus = deriveBookingDisplayStatus({
+    commercialStatus: locked.commercialStatus,
+    fulfillmentStatus: locked.fulfillmentStatus,
+  });
+  if (lockedStatus !== "pending" && lockedStatus !== "confirmed") {
     throw new BookingError(
       "Solo se pueden modificar reservas pendientes o confirmadas.",
       "unavailable",
@@ -239,7 +251,7 @@ async function lockBookingWithResourceCandidates(
       "invalid",
     );
   }
-  const staffId = locked.staffId ?? item.staffId ?? null;
+  const staffId = item.staffId ?? primaryBookingStaffId(activeItems) ?? null;
   return { booking: locked, item, items: locked.items, staffId };
 }
 
@@ -266,16 +278,38 @@ export async function rescheduleCalendarBooking(
   const now = input.now ?? new Date();
   const current = await prisma.booking.findUnique({
     where: { id: input.bookingId },
-    select: { id: true, staffId: true, startsAt: true, status: true },
+    select: {
+      id: true,
+      commercialStatus: true,
+      fulfillmentStatus: true,
+      items: {
+        orderBy: [{ order: "asc" }, { id: "asc" }],
+        select: { staffId: true, startsAt: true, fulfillment: true },
+      },
+    },
   });
   if (!current) throw new BookingError("Reserva no encontrada.", "invalid");
-  if (current.status !== "pending" && current.status !== "confirmed") {
+  const currentStatus = deriveBookingDisplayStatus({
+    commercialStatus: current.commercialStatus,
+    fulfillmentStatus: current.fulfillmentStatus,
+  });
+  if (currentStatus !== "pending" && currentStatus !== "confirmed") {
     throw new BookingError(
       "Solo se pueden mover reservas pendientes o confirmadas.",
       "unavailable",
     );
   }
-  const targetStaffId = input.staffId ?? current.staffId;
+  const currentItems = current.items.filter(
+    (item) => item.fulfillment !== "cancelled",
+  );
+  const currentItem = currentItems[0] ?? current.items[0];
+  if (!currentItem) {
+    throw new BookingError("La reserva no tiene items activos.", "unavailable");
+  }
+  const currentStaffId =
+    primaryBookingStaffId(currentItems) ?? currentItem.staffId ?? null;
+  const currentStartsAt = currentItem.startsAt;
+  const targetStaffId = input.staffId ?? currentStaffId;
   if (!targetStaffId) {
     throw new BookingError(
       "La reserva necesita un profesional para poder moverla.",
@@ -283,8 +317,8 @@ export async function rescheduleCalendarBooking(
     );
   }
   if (
-    current.startsAt.getTime() === input.startsAt.getTime() &&
-    targetStaffId === current.staffId
+    currentStartsAt.getTime() === input.startsAt.getTime() &&
+    targetStaffId === currentStaffId
   ) {
     return {
       booking: await prisma.booking.findUniqueOrThrow({
@@ -330,19 +364,36 @@ export async function changeCalendarBookingStaff(
     where: { id: input.bookingId },
     select: {
       id: true,
-      staffId: true,
-      startsAt: true,
-      status: true,
+      commercialStatus: true,
+      fulfillmentStatus: true,
+      items: {
+        orderBy: [{ order: "asc" }, { id: "asc" }],
+        select: { staffId: true, startsAt: true, fulfillment: true },
+      },
     },
   });
   if (!current) throw new BookingError("Reserva no encontrada.", "invalid");
-  if (current.status !== "pending" && current.status !== "confirmed") {
+  const currentStatus = deriveBookingDisplayStatus({
+    commercialStatus: current.commercialStatus,
+    fulfillmentStatus: current.fulfillmentStatus,
+  });
+  if (currentStatus !== "pending" && currentStatus !== "confirmed") {
     throw new BookingError(
       "Solo se pueden modificar reservas pendientes o confirmadas.",
       "unavailable",
     );
   }
-  if (current.staffId === input.staffId) {
+  const currentItems = current.items.filter(
+    (item) => item.fulfillment !== "cancelled",
+  );
+  const currentItem = currentItems[0] ?? current.items[0];
+  if (!currentItem) {
+    throw new BookingError("La reserva no tiene items activos.", "unavailable");
+  }
+  const currentStaffId =
+    primaryBookingStaffId(currentItems) ?? currentItem.staffId ?? null;
+  const currentStartsAt = currentItem.startsAt;
+  if (currentStaffId === input.staffId) {
     return {
       booking: await prisma.booking.findUniqueOrThrow({
         where: { id: current.id },
@@ -382,7 +433,7 @@ export async function changeCalendarBookingStaff(
     actor: input.actor,
     staffId: input.staffId,
     startsAt: new Date(
-      current.startsAt.getTime() - firstBufferBefore * 60_000,
+      currentStartsAt.getTime() - firstBufferBefore * 60_000,
     ),
     now,
   });
@@ -553,17 +604,17 @@ export async function resizeBookingItem(
       await tx.bookingEnvelope.upsert({
         where: { bookingId: booking.id },
         update: {
+          staffId: item.staffId ?? null,
           envelopeFrom: occupiedFrom,
           envelopeUntil: occupiedUntil,
           gapMinutes: item.gapMinutes,
-          snapshotStatus: "complete",
         },
         create: {
           bookingId: booking.id,
+          staffId: item.staffId ?? null,
           envelopeFrom: occupiedFrom,
           envelopeUntil: occupiedUntil,
           gapMinutes: item.gapMinutes,
-          snapshotStatus: "complete",
           createdAt: now,
           updatedAt: now,
         },
@@ -580,10 +631,6 @@ export async function resizeBookingItem(
       const updated = await tx.booking.update({
         where: { id: booking.id },
         data: {
-          endsAt,
-          occupiedUntil,
-          durationMinutes: input.durationMinutes,
-          bufferMinutes: item.bufferAfterMinutes + item.gapMinutes,
           quoteHash: null,
           quoteVersion: { increment: 1 },
           version: { increment: 1 },
@@ -611,22 +658,24 @@ export async function resizeBookingItem(
         reason: "Duración de la reserva modificada",
         oldValues: {
           durationMinutes: item.durationMinutes,
+          startsAt: item.startsAt,
           endsAt: item.endsAt,
-          occupiedUntil: booking.occupiedUntil,
+          occupiedUntil: itemOccupiedRange(item).occupiedUntil,
           version: booking.version,
         },
         newValues: {
-          durationMinutes: updated.durationMinutes,
-          endsAt: updated.endsAt,
-          occupiedUntil: updated.occupiedUntil,
+          durationMinutes: input.durationMinutes,
+          startsAt,
+          endsAt,
+          occupiedUntil,
           version: updated.version,
         },
         customerVisible: true,
         createdAt: now,
       });
       await notifyWaitlistBestEffort(tx, {
-        startsAt: booking.startsAt,
-        endsAt: booking.occupiedUntil,
+        startsAt: item.startsAt,
+        endsAt: itemOccupiedRange(item).occupiedUntil,
         staffId,
         serviceId: item.serviceId,
         resourceIds: oldResourceIds,

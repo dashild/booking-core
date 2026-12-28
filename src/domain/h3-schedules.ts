@@ -573,19 +573,37 @@ export async function analyzeScheduleImpact(input: {
   const now = input.now ?? new Date();
   const dayStart = localTimeToInstant(input.date, 0, input.timezone);
   const dayEnd = localTimeToInstant(nextLocalDate(input.date), 0, input.timezone);
+  // Ocupación real por items activos (no hay columnas legacy en Booking).
   const bookings = await prisma.booking.findMany({
     where: {
-      ...(input.staffId ? { staffId: input.staffId } : {}),
-      status: { notIn: ["cancelled", "expired"] },
-      startsAt: { lt: dayEnd },
-      occupiedUntil: { gt: dayStart },
+      items: {
+        some: {
+          fulfillment: { not: "cancelled" },
+          startsAt: { lt: dayEnd },
+          endsAt: { gt: dayStart },
+          ...(input.staffId ? { staffId: input.staffId } : {}),
+        },
+      },
     },
     select: {
       id: true,
       reference: true,
-      staffId: true,
-      startsAt: true,
-      occupiedUntil: true,
+      items: {
+        where: {
+          fulfillment: { not: "cancelled" },
+          startsAt: { lt: dayEnd },
+          endsAt: { gt: dayStart },
+          ...(input.staffId ? { staffId: input.staffId } : {}),
+        },
+        select: {
+          staffId: true,
+          startsAt: true,
+          endsAt: true,
+          bufferBeforeMinutes: true,
+          bufferAfterMinutes: true,
+          gapMinutes: true,
+        },
+      },
     },
   });
   const impact: Array<{
@@ -593,18 +611,38 @@ export async function analyzeScheduleImpact(input: {
     reference: string;
     reason: string;
   }> = [];
+  const windowsByStaff = new Map<string, Array<{ start: Date; end: Date }>>();
   for (const booking of bookings) {
-    const windows = await loadEffectiveScheduleWindows(prisma, {
-      date: input.date,
-      timezone: input.timezone,
-      staffId: booking.staffId,
-    });
-    const fits = windows.some(
-      (window) =>
-        window.start.getTime() <= booking.startsAt.getTime() &&
-        window.end.getTime() >= booking.occupiedUntil.getTime(),
-    );
-    if (!fits) {
+    let affected = false;
+    for (const item of booking.items) {
+      const occupiedFrom = new Date(
+        item.startsAt.getTime() - item.bufferBeforeMinutes * 60_000,
+      );
+      const occupiedUntil = new Date(
+        item.endsAt.getTime() +
+          (item.bufferAfterMinutes + item.gapMinutes) * 60_000,
+      );
+      const staffKey = item.staffId ?? "__business__";
+      let windows = windowsByStaff.get(staffKey);
+      if (!windows) {
+        windows = await loadEffectiveScheduleWindows(prisma, {
+          date: input.date,
+          timezone: input.timezone,
+          staffId: item.staffId,
+        });
+        windowsByStaff.set(staffKey, windows);
+      }
+      const fits = windows.some(
+        (window) =>
+          window.start.getTime() <= occupiedFrom.getTime() &&
+          window.end.getTime() >= occupiedUntil.getTime(),
+      );
+      if (!fits) {
+        affected = true;
+        break;
+      }
+    }
+    if (affected) {
       impact.push({
         bookingId: booking.id,
         reference: booking.reference,

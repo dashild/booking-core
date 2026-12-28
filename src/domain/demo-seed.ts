@@ -15,6 +15,8 @@ export async function seedDemoData(
   templateSlug: string = resolveDemoTemplateSlug(),
 ): Promise<void> {
   const slug = resolveDemoTemplateSlug(templateSlug);
+  // Serializa seed con cleanup/reset cooperantes sobre la misma base demo.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(734002026)`;
   if (slug === "centro-estetica") {
     await seedCentroEsteticaData(tx);
     return;

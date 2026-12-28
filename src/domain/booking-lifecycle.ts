@@ -2,7 +2,6 @@ import type {
   Booking,
   BookingEnvelope,
   BookingItem,
-  BookingStatus,
   Prisma,
   PrismaClient,
   StaffAllocation,
@@ -24,6 +23,19 @@ import {
   FINAL_BOOKING_STATUSES,
   isFinalBookingStatus,
 } from "./booking-status";
+import {
+  deriveBookingDisplayStatus,
+  displayStatusWhere,
+  isOccupyingFinalDisplayStatus,
+  statePairForDisplayStatus,
+  type BookingDisplayStatus,
+} from "./booking-status-view";
+import {
+  itemOccupiedRange,
+  primaryBookingStaffId,
+  summarizeBookingItemsTime,
+  uniqueBookingStaffIds,
+} from "./booking-occupancy";
 import { isExclusionViolation } from "./db-errors";
 import { expireExpiredHolds } from "./holds";
 import { lockOccupancyScopes } from "./locks";
@@ -38,16 +50,19 @@ type DbClient = Prisma.TransactionClient | PrismaClient;
 export interface LockedBookingState {
   booking: Booking;
   item: BookingItem;
+  items: BookingItem[];
   allocation: StaffAllocation | null;
   allocations: StaffAllocation[];
   envelope: BookingEnvelope | null;
+  /** Staff distintos derivados de los items (sin nulos). */
+  staffIds: string[];
 }
 
-const OCCUPYING_FINAL_STATUSES: readonly BookingStatus[] = [
+export const OCCUPYING_FINAL_STATUSES: readonly BookingDisplayStatus[] = [
   "completed",
   "no_show",
   "interrupted",
-];
+] as const;
 
 export async function lockBookingState(
   tx: Prisma.TransactionClient,
@@ -56,11 +71,20 @@ export async function lockBookingState(
 ): Promise<LockedBookingState> {
   const initial = await tx.booking.findUnique({
     where: { id: bookingId },
-    select: { id: true, staffId: true },
+    select: { id: true },
   });
   if (!initial) throw new BookingError("Reserva no encontrada.", "invalid");
-  if (initial.staffId) {
-    await lockOccupancyScopes(tx, [{ type: "Staff", id: initial.staffId }]);
+  const initialItems = await tx.bookingItem.findMany({
+    where: { bookingId },
+    select: { staffId: true },
+  });
+  // Orden canónico: scopes de ocupación (Staff) antes de bloquear Booking.
+  const lockStaffIds = uniqueBookingStaffIds(initialItems);
+  if (lockStaffIds.length > 0) {
+    await lockOccupancyScopes(
+      tx,
+      lockStaffIds.map((id) => ({ type: "Staff" as const, id })),
+    );
   }
   await expireExpiredHolds(tx, now);
   const locked = await tx.$queryRaw<Array<{ id: string }>>`
@@ -72,44 +96,19 @@ export async function lockBookingState(
   const booking = await tx.booking.findUniqueOrThrow({
     where: { id: bookingId },
   });
-  const storedItem = await tx.bookingItem.findFirst({
-    where: { bookingId: booking.id, order: 1 },
-    orderBy: { order: "asc" },
+  const items = await tx.bookingItem.findMany({
+    where: { bookingId: booking.id },
+    orderBy: [{ order: "asc" }, { id: "asc" }],
   });
-  // Legacy/direct bookings without a foundation item remain operable for
-  // terminal lifecycle transitions and preserve honest legacy snapshots.
-  const item =
-    storedItem ??
-    ({
-      id: "",
-      bookingId: booking.id,
-      serviceId: booking.serviceId,
-      variantId: null,
-      staffId: booking.staffId,
-      order: 1,
-      startsAt: booking.startsAt,
-      endsAt: booking.endsAt,
-      originalStartsAt: null,
-      originalEndsAt: null,
-      actualStartedAt: booking.actualStartedAt,
-      actualEndedAt: booking.actualEndedAt,
-      durationMinutes: booking.durationMinutes,
-      bufferBeforeMinutes: 0,
-      bufferAfterMinutes: booking.bufferMinutes,
-      gapMinutes: 0,
-      priceCents: booking.priceCents,
-      currency: booking.currency,
-      serviceNameSnapshot: null,
-      staffNameSnapshot: null,
-      policySnapshot: null,
-      snapshotStatus: "legacy_incomplete",
-      fulfillment: booking.fulfillmentStatus ?? "scheduled",
-      cancelledAt: booking.cancelledAt,
-      cancellationReason: booking.cancellationReason,
-      version: booking.version,
-      createdAt: booking.createdAt,
-      updatedAt: booking.updatedAt,
-    } satisfies BookingItem);
+  // Toda reserva debe tener items; no hay fallback legacy.
+  if (items.length === 0) {
+    throw new BookingError(
+      "La reserva no tiene items registrados.",
+      "invalid",
+    );
+  }
+  const activeItems = items.filter((item) => item.fulfillment !== "cancelled");
+  const item = activeItems[0] ?? items[0]!;
   const allocations = await tx.staffAllocation.findMany({
     where: { bookingId: booking.id },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -121,7 +120,15 @@ export async function lockBookingState(
   const envelope = await tx.bookingEnvelope.findUnique({
     where: { bookingId: booking.id },
   });
-  return { booking, item, allocation, allocations, envelope };
+  return {
+    booking,
+    item,
+    items,
+    allocation,
+    allocations,
+    envelope,
+    staffIds: uniqueBookingStaffIds(items),
+  };
 }
 
 export interface PanelBookingAccess {
@@ -146,36 +153,51 @@ async function authorizePanelActor(
  * Record-level authorization for panel actors: a user with
  * `booking.view_all`/`booking.view_others` (owner, reception, or staff with
  * "otras agendas" enabled) may mutate any booking; anyone else needs
- * `booking.view` and must own the booking's Staff record. Fails closed and
- * reports the booking as not found to avoid disclosing other professionals'
- * records. Customer/system flows pass `access = null` and keep their own
- * validations.
+ * `booking.view` and must own at least one of the booking's derived Staff
+ * records (from its items). Fails closed and reports the booking as not found
+ * to avoid disclosing other professionals' records. Customer/system flows pass
+ * `access = null` and keep their own validations.
  */
 export async function assertPanelBookingAccess(
   tx: DbClient,
   access: PanelBookingAccess | null,
-  bookingStaffId: string | null,
+  bookingStaffIds: string | readonly string[] | null,
 ): Promise<void> {
   if (!access) return;
   const { permissions } = access.authorization;
   if (permissions.includes("booking.view_all") || permissions.includes("booking.view_others")) {
     return;
   }
-  if (!permissions.includes("booking.view") || !bookingStaffId) {
+  const staffIds: string[] =
+    typeof bookingStaffIds === "string"
+      ? [bookingStaffIds]
+      : bookingStaffIds
+        ? [...bookingStaffIds].filter(
+            (id): id is string => typeof id === "string" && id.length > 0,
+          )
+        : [];
+  if (!permissions.includes("booking.view") || staffIds.length === 0) {
     throw new BookingError("Reserva no encontrada.", "invalid");
   }
-  const staff = await tx.staff.findUnique({
-    where: { id: bookingStaffId },
-    select: { userId: true },
+  const staff = await tx.staff.findFirst({
+    where: { id: { in: staffIds }, userId: access.userId },
+    select: { id: true },
   });
-  if (!staff?.userId || staff.userId !== access.userId) {
+  if (!staff) {
     throw new BookingError("Reserva no encontrada.", "invalid");
   }
 }
 
+function currentDisplayStatus(booking: Booking): BookingDisplayStatus {
+  return deriveBookingDisplayStatus({
+    commercialStatus: booking.commercialStatus,
+    fulfillmentStatus: booking.fulfillmentStatus,
+  });
+}
+
 function assertTransitionAllowed(
-  from: BookingStatus,
-  target: BookingStatus,
+  from: BookingDisplayStatus,
+  target: BookingDisplayStatus,
 ): void {
   if (!canTransitionBooking(from, target)) {
     throw new BookingError(
@@ -268,7 +290,7 @@ async function assertRangeFreeForStaff(
   if (input.from.getTime() >= input.to.getTime()) {
     throw new BookingError("El rango de ocupación no es válido.", "invalid");
   }
-  const [staff, settings, allocations, bookings, absences, blocks, closures, holds] =
+  const [staff, settings, allocations, gaps, absences, blocks, closures, holds] =
     await Promise.all([
       tx.staff.findUnique({
         where: { id: input.staffId },
@@ -288,13 +310,13 @@ async function assertRangeFreeForStaff(
         },
         select: { id: true },
       }),
-      tx.booking.findMany({
+      tx.bookingGap.findMany({
         where: {
           staffId: input.staffId,
-          id: { not: input.bookingId },
-          status: { notIn: ["cancelled", "expired"] },
+          releasedAt: null,
+          bookingId: { not: input.bookingId },
           startsAt: { lt: input.to },
-          occupiedUntil: { gt: input.from },
+          endsAt: { gt: input.from },
         },
         select: { id: true },
       }),
@@ -349,7 +371,7 @@ async function assertRangeFreeForStaff(
   if (!staff || !staff.active || staff.archivedAt) {
     throw new BookingError("El profesional no está disponible.", "unavailable");
   }
-  if (allocations.length > 0 || bookings.length > 0) {
+  if (allocations.length > 0 || gaps.length > 0) {
     throw new BookingError(
       "La ocupación se solapa con otra reserva activa.",
       "conflict",
@@ -401,12 +423,12 @@ async function assertRangeFreeForStaff(
   }
 }
 
-function finalStatusOf(status: BookingStatus): boolean {
+function finalStatusOf(status: BookingDisplayStatus): boolean {
   return isFinalBookingStatus(status);
 }
 
 interface ApplyCoreInput {
-  target: BookingStatus;
+  target: BookingDisplayStatus;
   actor: AuditActorInput;
   reason?: string | null;
   now: Date;
@@ -422,7 +444,7 @@ interface ApplyCoreInput {
   allocationUntil?: Date;
   envelopeFrom?: Date;
   envelopeUntil?: Date;
-  occupiedUntil?: Date;
+  envelopeStaffId?: string | null;
   releaseAllocations?: boolean;
   releaseReason?: string | null;
   releaseAllocationsForCorrection?: boolean;
@@ -441,27 +463,16 @@ async function applyBookingStatusCore(
   state: LockedBookingState,
   input: ApplyCoreInput,
 ): Promise<Booking> {
-  const { booking } = state;
+  const { booking, item } = state;
   const statuses = bookingStatusesFor(input.target);
+  const previousStatus = currentDisplayStatus(booking);
+  const summaryBefore = summarizeBookingItemsTime(state.items, state.envelope);
   const updateData: Prisma.BookingUpdateInput = {
-    status: input.target,
     commercialStatus: statuses.commercialStatus,
     fulfillmentStatus: statuses.fulfillmentStatus,
     ...(input.incrementVersion === false
       ? {}
       : { version: { increment: 1 } }),
-    ...(input.actualStartedAt !== undefined
-      ? { actualStartedAt: input.actualStartedAt }
-      : {}),
-    ...(input.actualEndedAt !== undefined
-      ? { actualEndedAt: input.actualEndedAt }
-      : {}),
-    ...(input.interruptedAt !== undefined
-      ? { interruptedAt: input.interruptedAt }
-      : {}),
-    ...(input.interruptionReason !== undefined
-      ? { interruptionReason: input.interruptionReason }
-      : {}),
     ...(input.cancelledAt !== undefined
       ? { cancelledAt: input.cancelledAt }
       : {}),
@@ -472,15 +483,7 @@ async function applyBookingStatusCore(
     ...(input.pendingExpiresAt !== undefined
       ? { pendingExpiresAt: input.pendingExpiresAt }
       : {}),
-    ...(input.occupiedUntil !== undefined
-      ? { occupiedUntil: input.occupiedUntil }
-      : {}),
   };
-
-  const updated = await tx.booking.update({
-    where: { id: booking.id },
-    data: updateData,
-  });
 
   if (input.target === "cancelled" || input.target === "expired") {
     // Un enlace de gestión de invitado no debe seguir operativo tras cancelar
@@ -499,6 +502,12 @@ async function applyBookingStatusCore(
     ...(input.actualEndedAt !== undefined
       ? { actualEndedAt: input.actualEndedAt }
       : {}),
+    ...(input.interruptedAt !== undefined
+      ? { interruptedAt: input.interruptedAt }
+      : {}),
+    ...(input.interruptionReason !== undefined
+      ? { interruptionReason: input.interruptionReason }
+      : {}),
     ...(input.target === "cancelled" || input.target === "expired"
       ? {
           cancelledAt: input.now,
@@ -512,9 +521,24 @@ async function applyBookingStatusCore(
       ? { cancelledAt: null, cancellationReason: null }
       : {}),
   };
+  // Los items ya cancelados (p. ej. cancelación parcial previa) conservan su
+  // fulfillment y motivo; las transiciones solo afectan a items no cancelados.
   await tx.bookingItem.updateMany({
-    where: { bookingId: booking.id },
+    where: { bookingId: booking.id, fulfillment: { not: "cancelled" } },
     data: itemData,
+  });
+
+  const activePriceRows = await tx.bookingItem.findMany({
+    where: { bookingId: booking.id, fulfillment: { not: "cancelled" } },
+    select: { priceCents: true },
+  });
+  const activePriceCents = activePriceRows.reduce(
+    (sum, row) => sum + row.priceCents,
+    0,
+  );
+  const updated = await tx.booking.update({
+    where: { id: booking.id },
+    data: { ...updateData, priceCents: activePriceCents },
   });
 
   const release =
@@ -547,18 +571,19 @@ async function applyBookingStatusCore(
         releaseReason,
       },
     });
-    if (resourceIds.length > 0 || booking.staffId === null) {
-      await releaseResourcesForBooking(tx, {
-        bookingId: booking.id,
-        now: input.now,
-        reason: releaseReason,
-      });
-    }
+    await releaseResourcesForBooking(tx, {
+      bookingId: booking.id,
+      now: input.now,
+      reason: releaseReason,
+    });
     await notifyWaitlistBestEffort(tx, {
-      startsAt: booking.startsAt,
-      endsAt: booking.occupiedUntil,
-      staffId: booking.staffId,
-      serviceId: booking.serviceId,
+      startsAt: summaryBefore?.startsAt ?? item.startsAt,
+      endsAt:
+        summaryBefore?.occupiedUntil ??
+        summaryBefore?.endsAt ??
+        item.endsAt,
+      staffId: primaryBookingStaffId(state.items),
+      serviceId: item.serviceId,
       resourceIds,
       now: input.now,
       actorUserId: input.actor.userId ?? null,
@@ -602,24 +627,44 @@ async function applyBookingStatusCore(
 
   if (
     input.envelopeFrom !== undefined ||
-    input.envelopeUntil !== undefined
+    input.envelopeUntil !== undefined ||
+    input.envelopeStaffId !== undefined
   ) {
-    await tx.bookingEnvelope.updateMany({
+    const fallbackRange = itemOccupiedRange(item);
+    const nextFrom = input.envelopeFrom ?? state.envelope?.envelopeFrom ?? fallbackRange.occupiedFrom;
+    const nextUntil = input.envelopeUntil ?? state.envelope?.envelopeUntil ?? fallbackRange.occupiedUntil;
+    const nextStaffId =
+      input.envelopeStaffId !== undefined
+        ? input.envelopeStaffId
+        : state.envelope?.staffId ?? item.staffId ?? null;
+    await tx.bookingEnvelope.upsert({
       where: { bookingId: booking.id },
-      data: {
+      update: {
         ...(input.envelopeFrom !== undefined
           ? { envelopeFrom: input.envelopeFrom }
           : {}),
         ...(input.envelopeUntil !== undefined
           ? { envelopeUntil: input.envelopeUntil }
           : {}),
+        ...(input.envelopeStaffId !== undefined
+          ? { staffId: input.envelopeStaffId }
+          : {}),
+      },
+      create: {
+        bookingId: booking.id,
+        staffId: nextStaffId,
+        envelopeFrom: nextFrom,
+        envelopeUntil: nextUntil,
+        gapMinutes: item.gapMinutes,
+        createdAt: input.now,
+        updatedAt: input.now,
       },
     });
   }
 
   await writeBookingStatusAudit(tx, {
     bookingId: booking.id,
-    fromStatus: booking.status,
+    fromStatus: previousStatus,
     toStatus: input.target,
     actor: input.actor,
     reason: input.reason ?? null,
@@ -638,7 +683,10 @@ async function applyBookingStatusCore(
         actor: input.actor.type,
         actorUserId: input.actor.userId ?? null,
         ...(input.legacyEvent === "cancelled"
-          ? { fromStartsAt: booking.startsAt, reason: input.reason ?? null }
+          ? {
+              fromStartsAt: summaryBefore?.startsAt ?? item.startsAt,
+              reason: input.reason ?? null,
+            }
           : {}),
         createdAt: input.now,
       },
@@ -663,7 +711,7 @@ async function performTransitionLocked(
   tx: Prisma.TransactionClient,
   state: LockedBookingState,
   input: {
-    target: BookingStatus;
+    target: BookingDisplayStatus;
     actor: AuditActorInput;
     reason?: string | null;
     now: Date;
@@ -672,17 +720,21 @@ async function performTransitionLocked(
 ): Promise<Booking> {
   const { booking, item, allocation } = state;
   const target = input.target;
+  const currentStatus = currentDisplayStatus(booking);
   const reason = input.reason?.trim().slice(0, 1000) || null;
+  const summary = summarizeBookingItemsTime(state.items, state.envelope);
+  const planned = itemOccupiedRange(item);
 
   if (target === "in_progress") {
-    assertTransitionAllowed(booking.status, target);
-    if (input.now.getTime() >= booking.endsAt.getTime()) {
+    assertTransitionAllowed(currentStatus, target);
+    const endsAt = summary?.endsAt ?? item.endsAt;
+    if (input.now.getTime() >= endsAt.getTime()) {
       throw new BookingError(
         "La cita ya ha finalizado y no se puede iniciar.",
         "unavailable",
       );
     }
-    if (!booking.staffId) {
+    if (!item.staffId) {
       throw new BookingError(
         "Una reserva sin profesional no usa el inicio por agenda de personal.",
         "invalid",
@@ -700,7 +752,7 @@ async function performTransitionLocked(
     );
     await assertRangeFreeForStaff(tx, {
       bookingId: booking.id,
-      staffId: booking.staffId,
+      staffId: item.staffId,
       from: newOccupiedFrom,
       to: allocation.occupiedUntil,
       now: input.now,
@@ -723,12 +775,14 @@ async function performTransitionLocked(
           }
         : {}),
       oldValues: {
-        startsAt: booking.startsAt,
-        actualStartedAt: booking.actualStartedAt,
+        status: currentStatus,
+        startsAt: summary?.startsAt ?? item.startsAt,
+        actualStartedAt: item.actualStartedAt,
         occupiedFrom: previousOccupiedFrom,
       },
       newValues: {
-        startsAt: booking.startsAt,
+        status: target,
+        startsAt: summary?.startsAt ?? item.startsAt,
         actualStartedAt: input.now,
         occupiedFrom: newOccupiedFrom,
       },
@@ -737,8 +791,8 @@ async function performTransitionLocked(
   }
 
   if (target === "completed") {
-    assertTransitionAllowed(booking.status, target);
-    const startedAt = booking.actualStartedAt ?? booking.startsAt;
+    assertTransitionAllowed(currentStatus, target);
+    const startedAt = item.actualStartedAt ?? item.startsAt;
     if (input.now.getTime() < startedAt.getTime()) {
       throw new BookingError(
         "No se puede finalizar una cita antes de que haya comenzado.",
@@ -750,33 +804,34 @@ async function performTransitionLocked(
       actor: input.actor,
       reason,
       now: input.now,
-      actualStartedAt: booking.actualStartedAt ?? startedAt,
+      actualStartedAt: item.actualStartedAt ?? startedAt,
       actualEndedAt: input.now,
       oldValues: {
-        status: booking.status,
-        actualStartedAt: booking.actualStartedAt,
-        actualEndedAt: booking.actualEndedAt,
-        occupiedUntil: booking.occupiedUntil,
+        status: currentStatus,
+        actualStartedAt: item.actualStartedAt,
+        actualEndedAt: item.actualEndedAt,
+        occupiedUntil: summary?.occupiedUntil ?? planned.occupiedUntil,
       },
       newValues: {
         status: target,
-        actualStartedAt: booking.actualStartedAt ?? startedAt,
+        actualStartedAt: item.actualStartedAt ?? startedAt,
         actualEndedAt: input.now,
-        occupiedUntil: booking.occupiedUntil,
+        occupiedUntil: summary?.occupiedUntil ?? planned.occupiedUntil,
       },
       customerVisible: true,
     });
   }
 
   if (target === "no_show") {
-    assertTransitionAllowed(booking.status, target);
+    assertTransitionAllowed(currentStatus, target);
     const settings = await tx.businessSettings.findUnique({
       where: { id: 1 },
       select: { noShowToleranceMinutes: true },
     });
     const toleranceMinutes = settings?.noShowToleranceMinutes ?? 15;
+    const startsAt = summary?.startsAt ?? item.startsAt;
     const threshold = new Date(
-      booking.startsAt.getTime() + toleranceMinutes * 60_000,
+      startsAt.getTime() + toleranceMinutes * 60_000,
     );
     if (input.now.getTime() < threshold.getTime()) {
       throw new BookingError(
@@ -790,12 +845,12 @@ async function performTransitionLocked(
       reason: reason ?? "No presentado",
       now: input.now,
       oldValues: {
-        status: booking.status,
-        startsAt: booking.startsAt,
+        status: currentStatus,
+        startsAt,
       },
       newValues: {
         status: target,
-        startsAt: booking.startsAt,
+        startsAt,
         noShowToleranceMinutes: toleranceMinutes,
       },
       customerVisible: true,
@@ -803,7 +858,7 @@ async function performTransitionLocked(
   }
 
   if (target === "cancelled") {
-    assertTransitionAllowed(booking.status, target);
+    assertTransitionAllowed(currentStatus, target);
     const cancellationReason =
       reason ?? "Cancelada manualmente desde el panel";
     return applyBookingStatusCore(tx, state, {
@@ -818,8 +873,8 @@ async function performTransitionLocked(
       legacyEvent: "cancelled",
       notifyCancelled: true,
       oldValues: {
-        status: booking.status,
-        startsAt: booking.startsAt,
+        status: currentStatus,
+        startsAt: summary?.startsAt ?? item.startsAt,
       },
       newValues: {
         status: target,
@@ -830,7 +885,7 @@ async function performTransitionLocked(
   }
 
   if (target === "expired") {
-    assertTransitionAllowed(booking.status, target);
+    assertTransitionAllowed(currentStatus, target);
     if (
       !input.forceExpire &&
       booking.pendingExpiresAt &&
@@ -851,7 +906,7 @@ async function performTransitionLocked(
       releaseAllocations: true,
       releaseReason: "expired",
       oldValues: {
-        status: booking.status,
+        status: currentStatus,
         pendingExpiresAt: booking.pendingExpiresAt,
       },
       newValues: {
@@ -863,21 +918,21 @@ async function performTransitionLocked(
   }
 
   if (target === "interrupted") {
-    assertTransitionAllowed(booking.status, target);
+    assertTransitionAllowed(currentStatus, target);
     if (!reason) {
       throw new BookingError(
         "Indica el motivo de la interrupción.",
         "invalid",
       );
     }
-    if (!booking.actualStartedAt) {
+    if (!item.actualStartedAt) {
       throw new BookingError(
         "La cita no consta como iniciada.",
         "invalid",
       );
     }
     const actualEndedAt = new Date(
-      Math.max(input.now.getTime(), booking.actualStartedAt.getTime()),
+      Math.max(input.now.getTime(), item.actualStartedAt.getTime()),
     );
     const bufferAfter = item.bufferAfterMinutes;
     const gap = item.gapMinutes;
@@ -888,21 +943,26 @@ async function performTransitionLocked(
       actualEndedAt.getTime() + (bufferAfter + gap) * 60_000,
     );
     const currentAllocationUntil =
-      allocation?.occupiedUntil ?? booking.occupiedUntil;
+      allocation?.occupiedUntil ?? planned.allocationUntil;
+    const currentOccupiedUntil =
+      state.envelope?.envelopeUntil ??
+      summary?.occupiedUntil ??
+      planned.occupiedUntil;
     const newAllocationUntil =
       proposedAllocationUntil.getTime() < currentAllocationUntil.getTime()
         ? proposedAllocationUntil
         : currentAllocationUntil;
     const newOccupiedUntil =
-      proposedOccupiedUntil.getTime() < booking.occupiedUntil.getTime()
+      proposedOccupiedUntil.getTime() < currentOccupiedUntil.getTime()
         ? proposedOccupiedUntil
-        : booking.occupiedUntil;
-    const allocationFrom = allocation?.occupiedFrom ?? booking.startsAt;
+        : currentOccupiedUntil;
+    const allocationFrom =
+      allocation?.occupiedFrom ?? summary?.occupiedFrom ?? planned.occupiedFrom;
     const shrinkAllocation =
       newAllocationUntil.getTime() < currentAllocationUntil.getTime() &&
       newAllocationUntil.getTime() > allocationFrom.getTime();
     const shrinkOccupied =
-      newOccupiedUntil.getTime() < booking.occupiedUntil.getTime() &&
+      newOccupiedUntil.getTime() < currentOccupiedUntil.getTime() &&
       newOccupiedUntil.getTime() > allocationFrom.getTime();
     return applyBookingStatusCore(tx, state, {
       target,
@@ -913,23 +973,21 @@ async function performTransitionLocked(
       interruptedAt: input.now,
       interruptionReason: reason,
       ...(shrinkAllocation ? { allocationUntil: newAllocationUntil } : {}),
-      ...(shrinkOccupied
-        ? { occupiedUntil: newOccupiedUntil, envelopeUntil: newOccupiedUntil }
-        : {}),
+      ...(shrinkOccupied ? { envelopeUntil: newOccupiedUntil } : {}),
       oldValues: {
-        status: booking.status,
-        actualEndedAt: booking.actualEndedAt,
-        occupiedUntil: booking.occupiedUntil,
-        allocationUntil: allocation?.occupiedUntil,
-        occupiedFrom: allocation?.occupiedFrom,
+        status: currentStatus,
+        actualEndedAt: item.actualEndedAt,
+        occupiedUntil: currentOccupiedUntil,
+        allocationUntil: allocation?.occupiedUntil ?? planned.allocationUntil,
+        occupiedFrom: allocationFrom,
       },
       newValues: {
         status: target,
         actualEndedAt,
-        occupiedUntil: shrinkOccupied ? newOccupiedUntil : booking.occupiedUntil,
+        occupiedUntil: shrinkOccupied ? newOccupiedUntil : currentOccupiedUntil,
         allocationUntil: shrinkAllocation
           ? newAllocationUntil
-          : allocation?.occupiedUntil,
+          : allocation?.occupiedUntil ?? planned.allocationUntil,
         interruptionReason: reason,
       },
       customerVisible: true,
@@ -937,7 +995,7 @@ async function performTransitionLocked(
   }
 
   if (target === "confirmed") {
-    assertTransitionAllowed(booking.status, target);
+    assertTransitionAllowed(currentStatus, target);
     return applyBookingStatusCore(tx, state, {
       target,
       actor: input.actor,
@@ -947,8 +1005,8 @@ async function performTransitionLocked(
       legacyEvent: "confirmed",
       notifyConfirmed: true,
       oldValues: {
-        status: booking.status,
-        startsAt: booking.startsAt,
+        status: currentStatus,
+        startsAt: summary?.startsAt ?? item.startsAt,
       },
       newValues: {
         status: target,
@@ -965,7 +1023,7 @@ async function performTransitionLocked(
 
 interface AdminTransitionInput {
   bookingId: string;
-  target: BookingStatus;
+  target: BookingDisplayStatus;
   actorUserId: string;
   actorRole?: string | null;
   reason?: string | null;
@@ -985,7 +1043,7 @@ export async function transitionBookingAsAdmin(
       });
       const panelAccess = await authorizePanelActor(tx, actor, "booking.change_status");
       const state = await lockBookingState(tx, input.bookingId, now);
-      await assertPanelBookingAccess(tx, panelAccess, state.booking.staffId);
+      await assertPanelBookingAccess(tx, panelAccess, state.staffIds);
       return performTransitionLocked(tx, state, {
         target: input.target,
         actor,
@@ -1046,7 +1104,7 @@ export async function cancelBookingInTransaction(
 ): Promise<Booking> {
   const panelAccess = await authorizePanelActor(tx, input.actor, "booking.change_status");
   const state = await lockBookingState(tx, input.bookingId, input.now);
-  await assertPanelBookingAccess(tx, panelAccess, state.booking.staffId);
+  await assertPanelBookingAccess(tx, panelAccess, state.staffIds);
   if (input.validate) await input.validate(tx, state);
   return performTransitionLocked(tx, state, {
     target: "cancelled",
@@ -1120,8 +1178,8 @@ export async function expirePendingBooking(input: {
       ? await authorizePanelActor(tx, actor, "booking.change_status")
       : null;
     const state = await lockBookingState(tx, input.bookingId, now);
-    await assertPanelBookingAccess(tx, panelAccess, state.booking.staffId);
-    if (state.booking.status !== "pending") {
+    await assertPanelBookingAccess(tx, panelAccess, state.staffIds);
+    if (currentDisplayStatus(state.booking) !== "pending") {
       throw new BookingError(
         "Solo se pueden caducar reservas pendientes.",
         "invalid",
@@ -1153,7 +1211,7 @@ export async function expireExpiredPendingBookings(
 ): Promise<number> {
   const pending = await db.booking.findMany({
     where: {
-      status: "pending",
+      ...displayStatusWhere("pending"),
       pendingExpiresAt: { not: null, lte: now },
     },
     orderBy: [{ pendingExpiresAt: "asc" }, { id: "asc" }],
@@ -1205,9 +1263,10 @@ export async function releaseBookingEarly(input: {
     });
     const panelAccess = await authorizePanelActor(tx, actor, "booking.change_status");
     const state = await lockBookingState(tx, input.bookingId, now);
-    await assertPanelBookingAccess(tx, panelAccess, state.booking.staffId);
+    await assertPanelBookingAccess(tx, panelAccess, state.staffIds);
     const { booking, item, allocation, envelope } = state;
-    if (booking.status !== "completed") {
+    const status = currentDisplayStatus(booking);
+    if (status !== "completed") {
       throw new BookingError(
         "Solo se puede liberar temprano una cita completada.",
         "unavailable",
@@ -1219,7 +1278,8 @@ export async function releaseBookingEarly(input: {
         "invalid",
       );
     }
-    const actualEnd = booking.actualEndedAt ?? now;
+    const summary = summarizeBookingItemsTime(state.items, state.envelope);
+    const actualEnd = item.actualEndedAt ?? now;
     const proposedAllocationUntil = new Date(
       actualEnd.getTime() + item.bufferAfterMinutes * 60_000,
     );
@@ -1227,11 +1287,12 @@ export async function releaseBookingEarly(input: {
       actualEnd.getTime() +
         (item.bufferAfterMinutes + item.gapMinutes) * 60_000,
     );
+    const fallbackOccupiedUntil =
+      summary?.occupiedUntil ??
+      envelope?.envelopeUntil ??
+      itemOccupiedRange(item).occupiedUntil;
     const currentOccupiedUntil = new Date(
-      Math.min(
-        booking.occupiedUntil.getTime(),
-        envelope?.envelopeUntil.getTime() ?? booking.occupiedUntil.getTime(),
-      ),
+      Math.min(fallbackOccupiedUntil.getTime(), envelope?.envelopeUntil.getTime() ?? fallbackOccupiedUntil.getTime()),
     );
     const newAllocationUntil =
       proposedAllocationUntil.getTime() < allocation.occupiedUntil.getTime()
@@ -1263,7 +1324,6 @@ export async function releaseBookingEarly(input: {
     const updated = await tx.booking.update({
       where: { id: booking.id },
       data: {
-        occupiedUntil: newOccupiedUntil,
         version: { increment: 1 },
       },
     });
@@ -1274,9 +1334,18 @@ export async function releaseBookingEarly(input: {
       });
     }
     if (shrinksOccupied) {
-      await tx.bookingEnvelope.updateMany({
+      await tx.bookingEnvelope.upsert({
         where: { bookingId: booking.id },
-        data: { envelopeUntil: newOccupiedUntil },
+        update: { envelopeUntil: newOccupiedUntil },
+        create: {
+          bookingId: booking.id,
+          staffId: item.staffId ?? null,
+          envelopeFrom: allocation.occupiedFrom,
+          envelopeUntil: newOccupiedUntil,
+          gapMinutes: item.gapMinutes,
+          createdAt: now,
+          updatedAt: now,
+        },
       });
     }
     if (shrinksAllocation) {
@@ -1300,8 +1369,8 @@ export async function releaseBookingEarly(input: {
     await notifyWaitlistBestEffort(tx, {
       startsAt: newOccupiedUntil,
       endsAt: currentOccupiedUntil,
-      staffId: booking.staffId,
-      serviceId: booking.serviceId,
+      staffId: item.staffId,
+      serviceId: item.serviceId,
       now,
       actorUserId: input.actorUserId,
     });
@@ -1313,13 +1382,13 @@ export async function releaseBookingEarly(input: {
       actor,
       reason,
       oldValues: {
-        status: booking.status,
+        status,
         occupiedUntil: currentOccupiedUntil,
         allocationUntil: allocation.occupiedUntil,
         occupiedFrom: allocation.occupiedFrom,
       },
       newValues: {
-        status: booking.status,
+        status,
         occupiedUntil: newOccupiedUntil,
         allocationUntil: newAllocationUntil,
         occupiedFrom: allocation.occupiedFrom,
@@ -1334,7 +1403,7 @@ export async function releaseBookingEarly(input: {
 
 interface CorrectStatusInput {
   bookingId: string;
-  toStatus: BookingStatus;
+  toStatus: BookingDisplayStatus;
   actorUserId: string;
   actorRole?: string | null;
   reason: string;
@@ -1346,21 +1415,12 @@ function plannedRangeFor(item: BookingItem): {
   allocationUntil: Date;
   occupiedUntil: Date;
 } {
-  const startsAt = item.startsAt.getTime();
-  const endsAt = item.endsAt.getTime();
-  return {
-    occupiedFrom: new Date(startsAt - item.bufferBeforeMinutes * 60_000),
-    allocationUntil: new Date(endsAt + item.bufferAfterMinutes * 60_000),
-    occupiedUntil: new Date(
-      endsAt + (item.bufferAfterMinutes + item.gapMinutes) * 60_000,
-    ),
-  };
+  return itemOccupiedRange(item);
 }
 
 function rangeForCorrection(
-  booking: Booking,
   item: BookingItem,
-  target: BookingStatus,
+  target: BookingDisplayStatus,
   now: Date,
 ): {
   occupiedFrom: Date;
@@ -1369,7 +1429,7 @@ function rangeForCorrection(
 } {
   const planned = plannedRangeFor(item);
   if (target === "interrupted") {
-    const end = booking.actualEndedAt ?? now;
+    const end = item.actualEndedAt ?? now;
     return {
       occupiedFrom: planned.occupiedFrom,
       allocationUntil: new Date(
@@ -1409,30 +1469,31 @@ export async function correctBookingStatus(
       });
       const panelAccess = await authorizePanelActor(tx, actor, "booking.correct_status");
       const state = await lockBookingState(tx, input.bookingId, now);
-      await assertPanelBookingAccess(tx, panelAccess, state.booking.staffId);
+      await assertPanelBookingAccess(tx, panelAccess, state.staffIds);
       const { booking, item, allocation } = state;
-      if (!finalStatusOf(booking.status)) {
+      const currentStatus = currentDisplayStatus(booking);
+      if (!finalStatusOf(currentStatus)) {
         throw new BookingError(
           "Solo se pueden corregir reservas en estado final.",
           "invalid",
         );
       }
-      if (booking.status === input.toStatus) {
+      if (currentStatus === input.toStatus) {
         throw new BookingError(
           "La reserva ya está en el estado solicitado.",
           "invalid",
         );
       }
+      const summary = summarizeBookingItemsTime(state.items, state.envelope);
       const planned = plannedRangeFor(item);
-      const targetRange =
-        OCCUPYING_FINAL_STATUSES.includes(input.toStatus)
-          ? rangeForCorrection(booking, item, input.toStatus, now)
-          : null;
+      const targetRange = isOccupyingFinalDisplayStatus(input.toStatus)
+        ? rangeForCorrection(item, input.toStatus, now)
+        : null;
 
-      if (targetRange && booking.staffId) {
+      if (targetRange && item.staffId) {
         await assertRangeFreeForStaff(tx, {
           bookingId: booking.id,
-          staffId: booking.staffId,
+          staffId: item.staffId,
           from: targetRange.occupiedFrom,
           to: targetRange.occupiedUntil,
           now,
@@ -1441,11 +1502,10 @@ export async function correctBookingStatus(
         });
       }
 
-      const targetStatuses = bookingStatusesFor(input.toStatus);
-      const updated = await tx.booking.update({
+      const targetStatuses = statePairForDisplayStatus(input.toStatus);
+      let updated = await tx.booking.update({
         where: { id: booking.id },
         data: {
-          status: input.toStatus,
           commercialStatus: targetStatuses.commercialStatus,
           fulfillmentStatus: targetStatuses.fulfillmentStatus,
           version: { increment: 1 },
@@ -1454,8 +1514,6 @@ export async function correctBookingStatus(
                 cancelledAt: now,
                 cancellationReason: reason,
                 expiredAt: null,
-                interruptedAt: null,
-                interruptionReason: null,
               }
             : {}),
           ...(input.toStatus === "expired"
@@ -1463,29 +1521,16 @@ export async function correctBookingStatus(
                 expiredAt: now,
                 cancelledAt: null,
                 cancellationReason: null,
-                interruptedAt: null,
-                interruptionReason: null,
               }
             : {}),
-          ...(input.toStatus === "interrupted"
-            ? {
-                interruptedAt: booking.interruptedAt ?? now,
-                interruptionReason:
-                  booking.interruptionReason ?? reason,
-                actualEndedAt: booking.actualEndedAt ?? now,
-              }
-            : {}),
-          ...(input.toStatus === "completed" || input.toStatus === "no_show"
+          ...(input.toStatus === "completed" ||
+          input.toStatus === "no_show" ||
+          input.toStatus === "interrupted"
             ? {
                 cancelledAt: null,
                 cancellationReason: null,
                 expiredAt: null,
-                interruptedAt: null,
-                interruptionReason: null,
               }
-            : {}),
-          ...(targetRange
-            ? { occupiedUntil: targetRange.occupiedUntil }
             : {}),
         },
       });
@@ -1500,6 +1545,20 @@ export async function correctBookingStatus(
                 endsAt: item.endsAt,
                 cancelledAt: null,
                 cancellationReason: null,
+                ...(input.toStatus === "interrupted"
+                  ? {
+                      interruptedAt: item.interruptedAt ?? now,
+                      interruptionReason: item.interruptionReason ?? reason,
+                      actualEndedAt: item.actualEndedAt ?? now,
+                    }
+                  : {}),
+                ...(input.toStatus === "completed" ||
+                input.toStatus === "no_show"
+                  ? {
+                      interruptedAt: null,
+                      interruptionReason: null,
+                    }
+                  : {}),
               }
             : {
                 cancelledAt: now,
@@ -1507,6 +1566,16 @@ export async function correctBookingStatus(
               }),
         },
       });
+
+      const correctedPriceCents =
+        input.toStatus === "cancelled" || input.toStatus === "expired"
+          ? 0
+          : state.items.reduce((sum, row) => sum + row.priceCents, 0);
+      const correctedBooking = await tx.booking.update({
+        where: { id: booking.id },
+        data: { priceCents: correctedPriceCents },
+      });
+      updated = correctedBooking;
 
       if (input.toStatus === "cancelled" || input.toStatus === "expired") {
         await tx.bookingAccessToken.updateMany({
@@ -1539,31 +1608,39 @@ export async function correctBookingStatus(
               data: allocationData,
             });
           }
-        } else {
-          const itemId = item.id || null;
-          if (!booking.staffId) {
-            throw new BookingError(
-              "La reserva sin profesional no tiene allocation de personal.",
-              "invalid",
-            );
-          }
+        } else if (item.staffId) {
           await tx.staffAllocation.create({
             data: {
               bookingId: booking.id,
-              bookingItemId: itemId,
-              staffId: booking.staffId,
+              bookingItemId: item.id,
+              staffId: item.staffId,
               occupiedFrom: targetRange.occupiedFrom,
               occupiedUntil: targetRange.allocationUntil,
               createdAt: now,
               updatedAt: now,
             },
           });
+        } else {
+          throw new BookingError(
+            "La reserva sin profesional no tiene allocation de personal.",
+            "invalid",
+          );
         }
-        await tx.bookingEnvelope.updateMany({
+        await tx.bookingEnvelope.upsert({
           where: { bookingId: booking.id },
-          data: {
+          update: {
+            staffId: item.staffId ?? null,
             envelopeFrom: targetRange.occupiedFrom,
             envelopeUntil: targetRange.occupiedUntil,
+          },
+          create: {
+            bookingId: booking.id,
+            staffId: item.staffId ?? null,
+            envelopeFrom: targetRange.occupiedFrom,
+            envelopeUntil: targetRange.occupiedUntil,
+            gapMinutes: item.gapMinutes,
+            createdAt: now,
+            updatedAt: now,
           },
         });
       } else {
@@ -1574,16 +1651,22 @@ export async function correctBookingStatus(
             releaseReason: reason,
           },
         });
-        await tx.bookingEnvelope.updateMany({
+        await tx.bookingEnvelope.upsert({
           where: { bookingId: booking.id },
-          data: {
+          update: {
+            staffId: item.staffId ?? null,
             envelopeFrom: planned.occupiedFrom,
             envelopeUntil: planned.occupiedUntil,
           },
-        });
-        await tx.booking.update({
-          where: { id: booking.id },
-          data: { occupiedUntil: planned.occupiedUntil },
+          create: {
+            bookingId: booking.id,
+            staffId: item.staffId ?? null,
+            envelopeFrom: planned.occupiedFrom,
+            envelopeUntil: planned.occupiedUntil,
+            gapMinutes: item.gapMinutes,
+            createdAt: now,
+            updatedAt: now,
+          },
         });
       }
 
@@ -1595,10 +1678,11 @@ export async function correctBookingStatus(
         actor,
         reason,
         oldValues: {
-          status: booking.status,
-          occupiedUntil: booking.occupiedUntil,
-          allocationUntil: allocation?.occupiedUntil,
-          occupiedFrom: allocation?.occupiedFrom,
+          status: currentStatus,
+          occupiedUntil: summary?.occupiedUntil ?? planned.occupiedUntil,
+          allocationUntil:
+            allocation?.occupiedUntil ?? planned.allocationUntil,
+          occupiedFrom: allocation?.occupiedFrom ?? planned.occupiedFrom,
           releasedAt: allocation?.releasedAt,
         },
         newValues: {
@@ -1639,4 +1723,3 @@ export async function expirePendingForScheduler(
 }
 
 export { plannedRangeFor, rangeForCorrection };
-export { OCCUPYING_FINAL_STATUSES };

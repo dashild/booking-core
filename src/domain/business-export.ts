@@ -34,10 +34,13 @@ import { requireUserPermission } from "./rbac";
 /**
  * BC-DIST-01 — Exportación e importación portable del negocio.
  *
- * Formato del paquete (formatVersion 1):
+ * Formato del paquete (formatVersion 2 — modelo único):
  * - `manifest.json`: manifiesto versionado con `source` sin secretos,
  *   `entities` (fichero NDJSON, count y checksum SHA-256 por entidad),
- *   `media` (metadatos y checksums de bytes) y lista de entidades excluidas.
+ *   `media` (metadatos y checksums de bytes) y la lista completa y exacta de
+ *   entidades excluidas (incluida `Hold`). Los paquetes v1 se rechazan con
+ *   error `unsupported_version` porque contienen entidades/columnas legacy
+ *   (p. ej. `StaffServiceLegacyLink`/`_ServiceToStaff`) que ya no existen.
  * - `entities/<Entidad>.ndjson`: una fila JSON canónica por línea (claves
  *   ordenadas, fechas ISO UTC y fechas `@db.Date` como YYYY-MM-DD).
  * - `media/<id>.bin`: bytes binarios de `MediaAsset` (nunca base64 en NDJSON).
@@ -49,10 +52,15 @@ import { requireUserPermission } from "./rbac";
  *   manifiesto), sin PII ni secretos. La exportación es transaccional
  *   (snapshot repeatable-read) y no depende de licencia/mantenimiento.
  * - `importBusinessData` valida manifiesto, versión, checksums, conteos,
- *   secretos/campos prohibidos y referencias antes de escribir; soporta
- *   `dryRun` (sin escrituras), base vacía o `replace` confirmado, importa todo
- *   en una transacción, verifica checksums/conteos/media antes de commit y
- *   audita `business.imported`.
+ *   secretos/campos prohibidos, referencias y, antes de escribir, las
+ *   invariantes semánticas del modelo único (Booking con ≥1 item y envelope,
+ *   snapshots/currency completos, suma de `priceCents` de items no cancelados
+ *   igual a `Booking.priceCents`, coherencia de allocations/items/envelope/gaps,
+ *   `StaffService` para los pares usados y contactos primarios únicos con
+ *   teléfono primario en clientes activos); soporta `dryRun` (sin escrituras),
+ *   base vacía o `replace` confirmado, importa todo en una transacción,
+ *   verifica checksums/conteos/media antes de commit y audita
+ *   `business.imported`.
  * - No hay almacén persistente ni filesystem local implícito en dominio: la
  *   salida se dirige mediante `BusinessExportSink` (memoria o el directorio que
  *   indique el CLI). No se implementa ruta HTTP temporal en esta tarea; quien
@@ -67,6 +75,8 @@ import { requireUserPermission } from "./rbac";
  * - Las cuentas auth (`User`/sesiones/credenciales) no viajan: al importar,
  *   `Customer`/`Staff` quedan sin `userId` y las cuentas web se recrean o
  *   invitan después. Los IDs originales del negocio se conservan.
+ * - `Hold` permanece excluido de la portabilidad: su ocupación es efímera y
+ *   se recalcula en destino; no viaja en el paquete ni se reimporta.
  */
 
 export type BusinessExportErrorCode =
@@ -96,6 +106,7 @@ export type BusinessImportErrorCode =
   | "invalid_manifest"
   | "invalid_record"
   | "invalid_reference"
+  | "invalid_semantics"
   | "invalid_resource"
   | "line_too_long"
   | "manifest_too_large"
@@ -144,7 +155,7 @@ export interface BusinessExportMediaManifest {
 }
 
 export interface BusinessExportManifest {
-  formatVersion: 1;
+  formatVersion: typeof BUSINESS_EXPORT_FORMAT_VERSION;
   manifestVersion: string;
   exportedAt: string;
   source: {
@@ -797,9 +808,10 @@ function requireString(
 }
 
 /**
- * Valida y normaliza un manifiesto v1. Rechaza versiones no soportadas,
- * entidades prohibidas/desconocidas, campos extra (incluidos secretos) y
- * checksums/rutas mal formadas.
+ * Valida y normaliza un manifiesto v2. Rechaza versiones no soportadas
+ * (incluido el formato v1 legacy con error explícito), entidades
+ * prohibidas/desconocidas, campos extra (incluidos secretos), una lista de
+ * entidades excluidas incompleta y checksums/rutas mal formadas.
  */
 export function parseBusinessExportManifest(
   raw: string | unknown,
@@ -844,6 +856,12 @@ export function parseBusinessExportManifest(
   }
 
   if (parsed.formatVersion !== BUSINESS_EXPORT_FORMAT_VERSION) {
+    if (String(parsed.formatVersion) === "1") {
+      throw new BusinessImportError(
+        "unsupported_version",
+        "Paquete de formato v1 no soportado: el formato actual es v2 (modelo único de reservas y contactos, sin StaffServiceLegacyLink). Exporta de nuevo con esta versión.",
+      );
+    }
     throw new BusinessImportError(
       "unsupported_version",
       `Versión de formato no soportada: ${String(parsed.formatVersion)}. Se espera ${BUSINESS_EXPORT_FORMAT_VERSION}.`,
@@ -903,6 +921,12 @@ export function parseBusinessExportManifest(
       throw new BusinessImportError(
         "forbidden_entity",
         `Entidad prohibida en el paquete: ${name}.`,
+      );
+    }
+    if (name === "StaffServiceLegacyLink" || name === "_ServiceToStaff") {
+      throw new BusinessImportError(
+        "unsupported_version",
+        `El paquete incluye la entidad legacy ${name}, eliminada del formato v2. Exporta de nuevo con la versión actual.`,
       );
     }
     const definition = BUSINESS_ENTITY_BY_NAME.get(name);
@@ -1088,7 +1112,24 @@ export function parseBusinessExportManifest(
     if (!isExcludedBusinessEntityName(value)) {
       invalidManifest(`excludedEntities contiene una entidad no reconocida: ${value}.`);
     }
-    if (!excludedEntities.includes(value)) excludedEntities.push(value);
+    if (excludedEntities.includes(value)) {
+      invalidManifest(`excludedEntities contiene una entidad duplicada: ${value}.`);
+    }
+    excludedEntities.push(value);
+  }
+  const expectedExcluded = [...EXCLUDED_BUSINESS_ENTITY_NAMES].sort((left, right) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
+  const sortedExcluded = [...excludedEntities].sort((left, right) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
+  if (
+    sortedExcluded.length !== expectedExcluded.length ||
+    sortedExcluded.some((value, index) => value !== expectedExcluded[index])
+  ) {
+    invalidManifest(
+      "excludedEntities debe declarar exactamente la lista de entidades excluidas del formato v2 (incluida Hold).",
+    );
   }
 
   return {
@@ -1429,10 +1470,494 @@ async function forEachEntityRecordFromReader(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Validación semántica del modelo único (pre-escritura)
+// ---------------------------------------------------------------------------
+
+interface SemanticBookingState {
+  priceCents: number;
+  currency: string;
+  itemCount: number;
+  activePriceCents: number;
+  hasEnvelope: boolean;
+  envelopeFromMs: number | null;
+  envelopeUntilMs: number | null;
+  minItemStartMs: number | null;
+  maxItemEndMs: number | null;
+  minAllocationFromMs: number | null;
+  maxAllocationUntilMs: number | null;
+  orders: Set<number>;
+}
+
+interface SemanticBookingItemState {
+  bookingId: string;
+  staffId: string | null;
+  serviceId: string;
+}
+
+interface BusinessSemanticState {
+  customers: Map<string, boolean>;
+  primaryContactTypes: Set<string>;
+  customersWithPrimaryPhone: Set<string>;
+  staffServicePairs: Set<string>;
+  bookings: Map<string, SemanticBookingState>;
+  bookingItems: Map<string, SemanticBookingItemState>;
+}
+
+function semanticError(message: string): never {
+  throw new BusinessImportError("invalid_semantics", message);
+}
+
+function contactTypeKey(customerId: string, type: string): string {
+  return `${customerId}\u0000${type}`;
+}
+
+function staffServicePairKey(staffId: string, serviceId: string): string {
+  return `${staffId}\u0000${serviceId}`;
+}
+
+function requireSemanticString(
+  value: unknown,
+  label: string,
+  lineNumber: number,
+): string {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    semanticError(`${label} (línea ${lineNumber}) es obligatorio.`);
+  }
+  return value;
+}
+
+function requireSemanticTimestamp(
+  value: unknown,
+  label: string,
+  lineNumber: number,
+): number {
+  if (typeof value !== "string") {
+    semanticError(`${label} (línea ${lineNumber}) debe ser una fecha ISO.`);
+  }
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) {
+    semanticError(`${label} (línea ${lineNumber}) no es una fecha ISO válida.`);
+  }
+  return ms;
+}
+
+function isCompletePolicySnapshot(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  const raw = value as Record<string, unknown>;
+  return (
+    typeof raw.allowCancellation === "boolean" &&
+    typeof raw.allowRescheduling === "boolean" &&
+    typeof raw.cancellationMinutes === "number" &&
+    Number.isInteger(raw.cancellationMinutes) &&
+    raw.cancellationMinutes >= 0 &&
+    typeof raw.reschedulingMinutes === "number" &&
+    Number.isInteger(raw.reschedulingMinutes) &&
+    raw.reschedulingMinutes >= 0
+  );
+}
+
+function trackBusinessSemantics(
+  entityName: string,
+  record: Record<string, unknown>,
+  lineNumber: number,
+  state: BusinessSemanticState,
+): void {
+  const where = `${entityName} (línea ${lineNumber})`;
+  switch (entityName) {
+    case "Customer": {
+      state.customers.set(String(record.id), record.active === true);
+      return;
+    }
+    case "CustomerContact": {
+      if (record.isPrimary !== true) return;
+      const customerId = requireSemanticString(
+        record.customerId,
+        `${where}: customerId`,
+        lineNumber,
+      );
+      const type = requireSemanticString(
+        record.type,
+        `${where}: type`,
+        lineNumber,
+      );
+      if (type !== "phone" && type !== "email") {
+        semanticError(`${where}: tipo de contacto no válido.`);
+      }
+      const key = contactTypeKey(customerId, type);
+      if (state.primaryContactTypes.has(key)) {
+        semanticError(
+          `${where}: hay más de un contacto primario de tipo ${type} para el cliente.`,
+        );
+      }
+      state.primaryContactTypes.add(key);
+      if (type === "phone") state.customersWithPrimaryPhone.add(customerId);
+      return;
+    }
+    case "StaffService": {
+      const staffId = requireSemanticString(
+        record.staffId,
+        `${where}: staffId`,
+        lineNumber,
+      );
+      const serviceId = requireSemanticString(
+        record.serviceId,
+        `${where}: serviceId`,
+        lineNumber,
+      );
+      state.staffServicePairs.add(staffServicePairKey(staffId, serviceId));
+      return;
+    }
+    case "Booking": {
+      const id = requireSemanticString(record.id, `${where}: id`, lineNumber);
+      const currency = requireSemanticString(
+        record.currency,
+        `${where}: currency`,
+        lineNumber,
+      ).trim();
+      if (!isCompletePolicySnapshot(record.policySnapshot)) {
+        semanticError(
+          `${where}: policySnapshot debe ser un snapshot completo de política.`,
+        );
+      }
+      const priceCents = record.priceCents;
+      if (typeof priceCents !== "number" || !Number.isInteger(priceCents)) {
+        semanticError(`${where}: priceCents debe ser entero.`);
+      }
+      state.bookings.set(id, {
+        priceCents,
+        currency,
+        itemCount: 0,
+        activePriceCents: 0,
+        hasEnvelope: false,
+        envelopeFromMs: null,
+        envelopeUntilMs: null,
+        minItemStartMs: null,
+        maxItemEndMs: null,
+        minAllocationFromMs: null,
+        maxAllocationUntilMs: null,
+        orders: new Set<number>(),
+      });
+      return;
+    }
+    case "BookingItem": {
+      const id = requireSemanticString(record.id, `${where}: id`, lineNumber);
+      const bookingId = requireSemanticString(
+        record.bookingId,
+        `${where}: bookingId`,
+        lineNumber,
+      );
+      const booking = state.bookings.get(bookingId);
+      if (!booking) {
+        semanticError(`${where}: el item referencia una reserva inexistente.`);
+      }
+      const itemCurrency = requireSemanticString(
+        record.currency,
+        `${where}: currency`,
+        lineNumber,
+      ).trim();
+      if (itemCurrency !== booking.currency) {
+        semanticError(
+          `${where}: la moneda del item no coincide con la de la reserva.`,
+        );
+      }
+      requireSemanticString(
+        record.serviceNameSnapshot,
+        `${where}: serviceNameSnapshot`,
+        lineNumber,
+      );
+      if (!isCompletePolicySnapshot(record.policySnapshot)) {
+        semanticError(
+          `${where}: policySnapshot debe ser un snapshot completo de política.`,
+        );
+      }
+      const serviceId = requireSemanticString(
+        record.serviceId,
+        `${where}: serviceId`,
+        lineNumber,
+      );
+      const staffId =
+        typeof record.staffId === "string" && record.staffId.length > 0
+          ? record.staffId
+          : null;
+      if (staffId !== null) {
+        requireSemanticString(
+          record.staffNameSnapshot,
+          `${where}: staffNameSnapshot`,
+          lineNumber,
+        );
+        if (!state.staffServicePairs.has(staffServicePairKey(staffId, serviceId))) {
+          semanticError(
+            `${where}: no existe StaffService para el par staff/servicio usado.`,
+          );
+        }
+      }
+      const startsMs = requireSemanticTimestamp(
+        record.startsAt,
+        `${where}: startsAt`,
+        lineNumber,
+      );
+      const endsMs = requireSemanticTimestamp(
+        record.endsAt,
+        `${where}: endsAt`,
+        lineNumber,
+      );
+      if (startsMs >= endsMs) {
+        semanticError(
+          `${where}: startsAt debe ser anterior a endsAt.`,
+        );
+      }
+      const order = record.order;
+      if (
+        typeof order !== "number" ||
+        !Number.isInteger(order)
+      ) {
+        semanticError(`${where}: order debe ser entero.`);
+      }
+      if (booking.orders.has(order)) {
+        semanticError(`${where}: order duplicado en la reserva.`);
+      }
+      booking.orders.add(order);
+      booking.itemCount += 1;
+      booking.minItemStartMs =
+        booking.minItemStartMs === null
+          ? startsMs
+          : Math.min(booking.minItemStartMs, startsMs);
+      booking.maxItemEndMs =
+        booking.maxItemEndMs === null
+          ? endsMs
+          : Math.max(booking.maxItemEndMs, endsMs);
+      if (record.fulfillment !== "cancelled") {
+        const itemPriceCents = record.priceCents;
+        if (
+          typeof itemPriceCents !== "number" ||
+          !Number.isInteger(itemPriceCents)
+        ) {
+          semanticError(`${where}: priceCents debe ser entero.`);
+        }
+        booking.activePriceCents += itemPriceCents;
+      }
+      state.bookingItems.set(id, { bookingId, staffId, serviceId });
+      return;
+    }
+    case "StaffAllocation": {
+      const bookingId = requireSemanticString(
+        record.bookingId,
+        `${where}: bookingId`,
+        lineNumber,
+      );
+      const booking = state.bookings.get(bookingId);
+      if (!booking) {
+        semanticError(
+          `${where}: la asignación referencia una reserva inexistente.`,
+        );
+      }
+      const occupiedFrom = requireSemanticTimestamp(
+        record.occupiedFrom,
+        `${where}: occupiedFrom`,
+        lineNumber,
+      );
+      const occupiedUntil = requireSemanticTimestamp(
+        record.occupiedUntil,
+        `${where}: occupiedUntil`,
+        lineNumber,
+      );
+      if (occupiedFrom >= occupiedUntil) {
+        semanticError(
+          `${where}: occupiedFrom debe ser anterior a occupiedUntil.`,
+        );
+      }
+      booking.minAllocationFromMs =
+        booking.minAllocationFromMs === null
+          ? occupiedFrom
+          : Math.min(booking.minAllocationFromMs, occupiedFrom);
+      booking.maxAllocationUntilMs =
+        booking.maxAllocationUntilMs === null
+          ? occupiedUntil
+          : Math.max(booking.maxAllocationUntilMs, occupiedUntil);
+      if (record.bookingItemId !== null && record.bookingItemId !== undefined) {
+        const itemId = requireSemanticString(
+          record.bookingItemId,
+          `${where}: bookingItemId`,
+          lineNumber,
+        );
+        const item = state.bookingItems.get(itemId);
+        if (!item) {
+          semanticError(`${where}: bookingItemId no existe.`);
+        }
+        if (item.bookingId !== bookingId) {
+          semanticError(
+            `${where}: el item asignado pertenece a otra reserva.`,
+          );
+        }
+        const allocationStaffId = requireSemanticString(
+          record.staffId,
+          `${where}: staffId`,
+          lineNumber,
+        );
+        if (item.staffId !== null && item.staffId !== allocationStaffId) {
+          semanticError(
+            `${where}: el staff de la asignación no coincide con el item.`,
+          );
+        }
+        if (
+          item.staffId === null &&
+          !state.staffServicePairs.has(
+            staffServicePairKey(allocationStaffId, item.serviceId),
+          )
+        ) {
+          semanticError(
+            `${where}: no existe StaffService para el par staff/servicio asignado.`,
+          );
+        }
+      }
+      return;
+    }
+    case "BookingEnvelope": {
+      const bookingId = requireSemanticString(
+        record.bookingId,
+        `${where}: bookingId`,
+        lineNumber,
+      );
+      const booking = state.bookings.get(bookingId);
+      if (!booking) {
+        semanticError(
+          `${where}: el envelope referencia una reserva inexistente.`,
+        );
+      }
+      if (booking.hasEnvelope) {
+        semanticError(`${where}: la reserva ya tiene otro envelope.`);
+      }
+      const fromMs = requireSemanticTimestamp(
+        record.envelopeFrom,
+        `${where}: envelopeFrom`,
+        lineNumber,
+      );
+      const untilMs = requireSemanticTimestamp(
+        record.envelopeUntil,
+        `${where}: envelopeUntil`,
+        lineNumber,
+      );
+      if (fromMs >= untilMs) {
+        semanticError(
+          `${where}: envelopeFrom debe ser anterior a envelopeUntil.`,
+        );
+      }
+      if (
+        typeof record.gapMinutes === "number" &&
+        record.gapMinutes < 0
+      ) {
+        semanticError(`${where}: gapMinutes no puede ser negativo.`);
+      }
+      if (
+        booking.minItemStartMs !== null &&
+        fromMs > booking.minItemStartMs
+      ) {
+        semanticError(
+          `${where}: envelopeFrom es posterior al inicio del primer item.`,
+        );
+      }
+      if (booking.maxItemEndMs !== null && untilMs < booking.maxItemEndMs) {
+        semanticError(
+          `${where}: envelopeUntil es anterior al fin del último item.`,
+        );
+      }
+      if (
+        booking.minAllocationFromMs !== null &&
+        fromMs > booking.minAllocationFromMs
+      ) {
+        semanticError(
+          `${where}: envelopeFrom es posterior al inicio de la primera asignación.`,
+        );
+      }
+      if (
+        booking.maxAllocationUntilMs !== null &&
+        untilMs < booking.maxAllocationUntilMs
+      ) {
+        semanticError(
+          `${where}: envelopeUntil es anterior al fin de la última asignación.`,
+        );
+      }
+      booking.hasEnvelope = true;
+      booking.envelopeFromMs = fromMs;
+      booking.envelopeUntilMs = untilMs;
+      return;
+    }
+    case "BookingGap": {
+      const bookingId = requireSemanticString(
+        record.bookingId,
+        `${where}: bookingId`,
+        lineNumber,
+      );
+      const booking = state.bookings.get(bookingId);
+      if (!booking) {
+        semanticError(
+          `${where}: el gap referencia una reserva inexistente.`,
+        );
+      }
+      if (
+        !booking.hasEnvelope ||
+        booking.envelopeFromMs === null ||
+        booking.envelopeUntilMs === null
+      ) {
+        semanticError(`${where}: el gap no tiene envelope en la reserva.`);
+      }
+      const startsMs = requireSemanticTimestamp(
+        record.startsAt,
+        `${where}: startsAt`,
+        lineNumber,
+      );
+      const endsMs = requireSemanticTimestamp(
+        record.endsAt,
+        `${where}: endsAt`,
+        lineNumber,
+      );
+      if (startsMs >= endsMs) {
+        semanticError(`${where}: startsAt debe ser anterior a endsAt.`);
+      }
+      if (
+        startsMs < booking.envelopeFromMs ||
+        endsMs > booking.envelopeUntilMs
+      ) {
+        semanticError(
+          `${where}: el gap queda fuera del envelope de la reserva.`,
+        );
+      }
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+function finalizeBusinessSemantics(state: BusinessSemanticState): void {
+  for (const [customerId, active] of state.customers) {
+    if (active && !state.customersWithPrimaryPhone.has(customerId)) {
+      semanticError(
+        "Hay un cliente activo sin teléfono primario en CustomerContact.",
+      );
+    }
+  }
+  for (const booking of state.bookings.values()) {
+    if (booking.itemCount < 1) {
+      semanticError("Hay una reserva sin ningún BookingItem.");
+    }
+    if (!booking.hasEnvelope) {
+      semanticError("Hay una reserva sin BookingEnvelope.");
+    }
+    if (booking.activePriceCents !== booking.priceCents) {
+      semanticError(
+        "La suma de priceCents de los items no cancelados no coincide con Booking.priceCents.",
+      );
+    }
+  }
+}
+
 /**
  * Valida completamente un paquete sin tocar la base de datos: manifiesto,
  * versión, checksums, conteos, campos prohibidos, tipos, claves primarias,
- * referencias, unicidad de claves naturales y bytes/checksums de media.
+ * referencias, unicidad de claves naturales, invariantes semánticas del modelo
+ * único y bytes/checksums de media.
  */
 export async function validateBusinessImportPackage(
   reader: BusinessImportReader,
@@ -1457,6 +1982,14 @@ export async function validateBusinessImportPackage(
   >();
   const entityCounts: Record<string, number> = {};
   let totalRecords = 0;
+  const semantics: BusinessSemanticState = {
+    customers: new Map(),
+    primaryContactTypes: new Set(),
+    customersWithPrimaryPhone: new Set(),
+    staffServicePairs: new Set(),
+    bookings: new Map(),
+    bookingItems: new Map(),
+  };
 
   for (const definition of BUSINESS_EXPORT_ENTITIES) {
     const entry = manifest.entities[definition.name];
@@ -1589,6 +2122,13 @@ export async function validateBusinessImportPackage(
             size: Number(record.size),
           });
         }
+
+        trackBusinessSemantics(
+          definition.name,
+          record,
+          lineNumber,
+          semantics,
+        );
       },
       limits,
     );
@@ -1605,6 +2145,8 @@ export async function validateBusinessImportPackage(
       }
     }
   }
+
+  finalizeBusinessSemantics(semantics);
 
   if (mediaEntityRecords.size !== manifest.media.count) {
     throw new BusinessImportError(
@@ -1874,9 +2416,10 @@ async function insertValidatedPackage(
   for (const definition of BUSINESS_EXPORT_ENTITIES) {
     const entry = manifest.entities[definition.name];
 
-    // El trigger de Customer crea CustomerContact con ids propios al insertar
-    // clientes con teléfono/email. Antes de importar los contactos exportados
-    // limpiamos esas filas generadas para conservar IDs y timestamps exactos.
+    // Defensa: si alguna versión de la BD mantuviera un trigger que crea
+    // CustomerContact al insertar Customer, limpiamos esas filas generadas
+    // antes de importar los contactos exportados para conservar IDs y
+    // timestamps exactos. En el modelo único CustomerContact es la autoridad.
     if (definition.name === "CustomerContact") {
       await tx.$executeRawUnsafe(`DELETE FROM "CustomerContact"`);
     }

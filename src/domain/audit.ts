@@ -3,11 +3,14 @@ import { createHmac, randomUUID } from "node:crypto";
 import {
   Prisma,
   type AuditActorType,
-  type BookingStatus,
   type PrismaClient,
 } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
+import {
+  statePairForDisplayStatus,
+  type BookingDisplayStatus,
+} from "./booking-status-view";
 import {
   currentUserCan,
   PermissionDeniedError,
@@ -379,8 +382,19 @@ const SAFE_FIELDS: Record<string, readonly string[]> = {
     "startsAt",
     "endsAt",
     "occupiedUntil",
+    "durationMinutes",
+    "bufferAfterMinutes",
+    "gapMinutes",
+    "staffId",
+    "serviceId",
     "allocationUntil",
+    "occupiedFrom",
+    "releasedAt",
+    "actualStartedAt",
+    "actualEndedAt",
+    "interruptedAt",
     "itemOrder",
+    "itemId",
     "remainingItems",
     "gapId",
     "seriesId",
@@ -389,40 +403,46 @@ const SAFE_FIELDS: Record<string, readonly string[]> = {
     "seatsCount",
     "waitlistEntryId",
     "resourceId",
-    "durationMinutes",
     "priceCents",
-    "bufferMinutes",
     "version",
     "currency",
-    "staffId",
-    "serviceId",
     "customerId",
+    "packId",
+    "quoteHash",
+    "quoteVersion",
     "source",
     "guestVerificationRequired",
     "guestEmailVerifiedAt",
     "guestVerificationExpiresAt",
-    "actualStartedAt",
-    "actualEndedAt",
-    "interruptedAt",
     "pendingExpiresAt",
     "expiredAt",
     "cancelledAt",
-    "occupiedFrom",
-    "releasedAt",
   ],
   BookingItem: [
+    "order",
+    "itemId",
+    "bookingItemId",
     "startsAt",
     "endsAt",
+    "originalStartsAt",
+    "originalEndsAt",
+    "actualStartedAt",
+    "actualEndedAt",
+    "interruptedAt",
     "durationMinutes",
     "priceCents",
     "bufferBeforeMinutes",
     "bufferAfterMinutes",
     "gapMinutes",
     "fulfillment",
+    "commercialStatus",
+    "fulfillmentStatus",
     "version",
     "serviceId",
+    "variantId",
     "staffId",
     "currency",
+    "cancelledAt",
   ],
   Customer: [
     "active",
@@ -441,7 +461,7 @@ const SAFE_FIELDS: Record<string, readonly string[]> = {
     "description",
     "priceCents",
     "durationMinutes",
-    "bufferMinutes",
+    "bufferAfterMinutes",
     "bufferBeforeMinutes",
     "active",
     "bookableOnline",
@@ -672,8 +692,26 @@ export async function resolveAuditActor(
   };
 }
 
+const BOOKING_DISPLAY_STATUSES: readonly BookingDisplayStatus[] = [
+  "pending",
+  "confirmed",
+  "in_progress",
+  "completed",
+  "cancelled",
+  "no_show",
+  "interrupted",
+  "expired",
+];
+
+function asDisplayStatus(value: unknown): BookingDisplayStatus | null {
+  return typeof value === "string" &&
+    (BOOKING_DISPLAY_STATUSES as readonly string[]).includes(value)
+    ? (value as BookingDisplayStatus)
+    : null;
+}
+
 export function bookingStatusAuditEvent(
-  toStatus: BookingStatus,
+  toStatus: BookingDisplayStatus,
   options: { corrected?: boolean } = {},
 ): string {
   if (options.corrected) return AUDIT_EVENT_TYPES.bookingStatusCorrected;
@@ -754,8 +792,8 @@ export async function writeBookingStatusAudit(
   db: DbClient,
   input: {
     bookingId: string;
-    fromStatus: BookingStatus | string;
-    toStatus: BookingStatus;
+    fromStatus: BookingDisplayStatus | string;
+    toStatus: BookingDisplayStatus;
     actor: AuditActorInput;
     reason?: string | null;
     oldValues?: Record<string, unknown> | null;
@@ -765,6 +803,10 @@ export async function writeBookingStatusAudit(
     createdAt?: Date;
   },
 ): Promise<{ id: string; createdAt: Date }> {
+  const fromStatus = asDisplayStatus(input.fromStatus) ?? input.fromStatus;
+  const fromPair =
+    typeof fromStatus === "string" ? statePairOrNull(fromStatus) : null;
+  const toPair = statePairForDisplayStatus(input.toStatus);
   return writeAuditEvent(db, {
     eventType: bookingStatusAuditEvent(input.toStatus, {
       corrected: input.corrected,
@@ -775,16 +817,29 @@ export async function writeBookingStatusAudit(
     actor: input.actor,
     reason: input.reason ?? null,
     oldValues: {
-      status: input.fromStatus,
+      status: fromStatus,
+      ...(fromPair
+        ? {
+            commercialStatus: fromPair.commercialStatus,
+            fulfillmentStatus: fromPair.fulfillmentStatus,
+          }
+        : {}),
       ...(input.oldValues ?? {}),
     },
     newValues: {
       status: input.toStatus,
+      commercialStatus: toPair.commercialStatus,
+      fulfillmentStatus: toPair.fulfillmentStatus,
       ...(input.newValues ?? {}),
     },
     customerVisible: input.customerVisible ?? true,
     createdAt: input.createdAt,
   });
+}
+
+function statePairOrNull(status: string) {
+  const displayStatus = asDisplayStatus(status);
+  return displayStatus ? statePairForDisplayStatus(displayStatus) : null;
 }
 
 export interface PanelAuditFilters {

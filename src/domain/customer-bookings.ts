@@ -1,5 +1,9 @@
 import { Temporal } from "@js-temporal/polyfill";
-import type { BookingStatus } from "@prisma/client";
+import type {
+  Booking,
+  BookingCommercialStatus,
+  BookingFulfillmentStatus,
+} from "@prisma/client";
 
 import { enqueueBookingNotification } from "../lib/booking-notifications";
 import { prisma } from "../lib/prisma";
@@ -14,6 +18,12 @@ import {
   resolveBookingPolicy,
 } from "./booking-policy";
 import { updateBookingFoundationTime } from "./booking-foundation";
+import {
+  itemOccupiedRange,
+  primaryBookingStaffId,
+  uniqueBookingStaffIds,
+} from "./booking-occupancy";
+import { deriveBookingDisplayStatus } from "./booking-status-view";
 import {
   BookingError,
   availabilitySettingsFrom,
@@ -62,7 +72,14 @@ export function describeLeadMinutes(minutes: number): string {
   return `${minutes} minutos`;
 }
 
-function activeBookingStatus(status: BookingStatus): boolean {
+function activeBookingStatus(
+  commercialStatus: BookingCommercialStatus,
+  fulfillmentStatus: BookingFulfillmentStatus,
+): boolean {
+  const status = deriveBookingDisplayStatus({
+    commercialStatus,
+    fulfillmentStatus,
+  });
   return status === "pending" || status === "confirmed";
 }
 
@@ -109,11 +126,18 @@ function storedOrResolvedPolicy(
 }
 
 export function getCustomerBookingActions(
-  booking: { status: BookingStatus; startsAt: Date },
+  booking: {
+    commercialStatus: BookingCommercialStatus;
+    fulfillmentStatus: BookingFulfillmentStatus;
+    startsAt: Date;
+  },
   settings: CustomerBookingPolicySettings,
   now = new Date(),
 ): CustomerBookingActions {
-  const active = activeBookingStatus(booking.status);
+  const active = activeBookingStatus(
+    booking.commercialStatus,
+    booking.fulfillmentStatus,
+  );
   const msUntil = booking.startsAt.getTime() - now.getTime();
 
   let cancelBlockedReason: string | null = null;
@@ -155,12 +179,13 @@ export async function cancelCustomerBooking(input: {
     now,
     validatePolicy: async (tx, state: LockedBookingState) => {
       const settings = await tx.businessSettings.findUnique({ where: { id: 1 } });
+      const staffId = state.item.staffId ?? primaryBookingStaffId(state.items);
       const resolved =
-        state.item.policySnapshot || !state.booking.staffId
+        state.item.policySnapshot || !staffId
           ? null
           : await resolveStaffService(tx, {
-              staffId: state.booking.staffId,
-              serviceId: state.booking.serviceId,
+              staffId,
+              serviceId: state.item.serviceId,
             });
       const policy = storedOrResolvedPolicy(
         settings,
@@ -170,8 +195,9 @@ export async function cancelCustomerBooking(input: {
       );
       const actions = getCustomerBookingActions(
         {
-          status: state.booking.status,
-          startsAt: state.booking.startsAt,
+          commercialStatus: state.booking.commercialStatus,
+          fulfillmentStatus: state.booking.fulfillmentStatus,
+          startsAt: state.item.startsAt,
         },
         policy,
         now,
@@ -211,15 +237,18 @@ async function rescheduleBookingCore(input: {
       select: {
         id: true,
         customerId: true,
-        staffId: true,
-        serviceId: true,
-        status: true,
-        startsAt: true,
+        commercialStatus: true,
+        fulfillmentStatus: true,
         policySnapshot: true,
         items: {
-          where: { order: 1 },
-          take: 1,
-          select: { policySnapshot: true },
+          orderBy: [{ order: "asc" }, { id: "asc" }],
+          select: {
+            serviceId: true,
+            staffId: true,
+            startsAt: true,
+            fulfillment: true,
+            policySnapshot: true,
+          },
         },
       },
     });
@@ -227,34 +256,50 @@ async function rescheduleBookingCore(input: {
     if (input.customerId && initial.customerId !== input.customerId) {
       throw new BookingError("Reserva no encontrada.", "invalid");
     }
-    if (!initial.staffId) {
+    const activeItems = initial.items.filter(
+      (item) => item.fulfillment !== "cancelled",
+    );
+    if (activeItems.length === 0) {
+      throw new BookingError("La reserva no tiene items activos.", "unavailable");
+    }
+    const staffId = primaryBookingStaffId(activeItems);
+    if (!staffId) {
       throw new BookingError(
         "La reserva no tiene profesional asignado para reprogramar.",
         "unavailable",
       );
     }
-    if (initial.status !== "pending" && initial.status !== "confirmed") {
+    const status = deriveBookingDisplayStatus({
+      commercialStatus: initial.commercialStatus,
+      fulfillmentStatus: initial.fulfillmentStatus,
+    });
+    if (status !== "pending" && status !== "confirmed") {
       throw new BookingError(
         "Solo se pueden reprogramar reservas pendientes o confirmadas.",
         "unavailable",
       );
     }
-    if (initial.startsAt.getTime() === input.startsAt.getTime()) {
+    const initialStartsAt = activeItems[0]!.startsAt;
+    if (initialStartsAt.getTime() === input.startsAt.getTime()) {
       throw new BookingError("Elige un horario distinto al actual.", "invalid");
     }
     if (input.actor === "customer") {
       const settings = await prisma.businessSettings.findUnique({ where: { id: 1 } });
       const resolved = await resolveStaffService(prisma, {
-        staffId: initial.staffId,
-        serviceId: initial.serviceId,
+        staffId,
+        serviceId: activeItems[0]!.serviceId,
       });
       const actions = getCustomerBookingActions(
-        { status: initial.status, startsAt: initial.startsAt },
+        {
+          commercialStatus: initial.commercialStatus,
+          fulfillmentStatus: initial.fulfillmentStatus,
+          startsAt: initialStartsAt,
+        },
         storedOrResolvedPolicy(
           settings,
           resolved,
           initial.policySnapshot ?? undefined,
-          initial.items[0]?.policySnapshot,
+          activeItems[0]?.policySnapshot,
         ),
         now,
       );
@@ -290,7 +335,7 @@ async function rescheduleBookingCore(input: {
     }
   }
 
-  let updated: { id: string; startsAt: Date; endsAt: Date };
+  let updated: Booking;
   try {
     updated = await prisma.$transaction(async (tx) => {
       if (input.actor === "admin" && input.actorUserId) {
@@ -301,106 +346,160 @@ async function rescheduleBookingCore(input: {
         select: {
           id: true,
           customerId: true,
-          staffId: true,
-          serviceId: true,
-          status: true,
-          startsAt: true,
+          commercialStatus: true,
+          fulfillmentStatus: true,
+          policySnapshot: true,
+          items: {
+            orderBy: [{ order: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              serviceId: true,
+              variantId: true,
+              staffId: true,
+              startsAt: true,
+              endsAt: true,
+              fulfillment: true,
+              policySnapshot: true,
+            },
+          },
         },
       });
       if (!initial || (input.customerId && initial.customerId !== input.customerId)) {
         throw new BookingError("Reserva no encontrada.", "invalid");
       }
-      // Canonical lock order: scope (Staff) before Booking/Item/Allocation.
-      if (initial.staffId) {
-        await lockOccupancyScopes(tx, [{ type: "Staff", id: initial.staffId }]);
+      const initialActive = initial.items.filter(
+        (item) => item.fulfillment !== "cancelled",
+      );
+      const initialItem = initialActive[0] ?? initial.items[0];
+      if (!initialItem) {
+        throw new BookingError(
+          "La reserva no tiene items.",
+          "invalid",
+        );
+      }
+      // Canonical lock order: scopes (Staff derivados de items) before
+      // Booking/Item/Allocation.
+      const staffScopeIds = uniqueBookingStaffIds(initialActive);
+      if (staffScopeIds.length > 0) {
+        await lockOccupancyScopes(
+          tx,
+          staffScopeIds.map((id) => ({ type: "Staff" as const, id })),
+        );
       }
       await expireExpiredHolds(tx, now);
-      const rows = await tx.$queryRaw<
-        Array<{
-          id: string;
-          customerId: string;
-          staffId: string;
-          serviceId: string;
-          status: string;
-          startsAt: Date;
-          endsAt: Date;
-          occupiedUntil: Date;
-          durationMinutes: number;
-          priceCents: number;
-          bufferMinutes: number;
-          version: number;
-        }>
-      >`
-        SELECT "id", "customerId", "staffId", "serviceId", "status"::text AS "status",
-               "startsAt", "endsAt", "occupiedUntil", "durationMinutes", "priceCents",
-               "bufferMinutes", "version"
-        FROM "Booking"
-        WHERE "id" = ${input.bookingId}
-        FOR UPDATE
+      const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Booking" WHERE "id" = ${input.bookingId} FOR UPDATE
       `;
-      const booking = rows[0];
-      if (!booking) throw new BookingError("Reserva no encontrada.", "invalid");
-      if (!booking.staffId) {
+      if (lockedRows.length === 0) {
+        throw new BookingError("Reserva no encontrada.", "invalid");
+      }
+      const booking = await tx.booking.findUniqueOrThrow({
+        where: { id: input.bookingId },
+        select: {
+          id: true,
+          customerId: true,
+          commercialStatus: true,
+          fulfillmentStatus: true,
+          version: true,
+          priceCents: true,
+          policySnapshot: true,
+          items: {
+            orderBy: [{ order: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              serviceId: true,
+              variantId: true,
+              staffId: true,
+              startsAt: true,
+              endsAt: true,
+              durationMinutes: true,
+              bufferBeforeMinutes: true,
+              bufferAfterMinutes: true,
+              gapMinutes: true,
+              fulfillment: true,
+              policySnapshot: true,
+            },
+          },
+        },
+      });
+      const lockedActive = booking.items.filter(
+        (item) => item.fulfillment !== "cancelled",
+      );
+      const lockedItem = lockedActive[0] ?? booking.items[0];
+      if (!lockedItem) {
         throw new BookingError(
-          "La reserva no tiene profesional asignado para reprogramar.",
-          "unavailable",
+          "La reserva no tiene items.",
+          "invalid",
         );
       }
       if (
         booking.customerId !== initial.customerId ||
-        booking.staffId !== initial.staffId ||
-        booking.serviceId !== initial.serviceId ||
-        booking.status !== initial.status ||
-        new Date(booking.startsAt).getTime() !== initial.startsAt.getTime()
+        booking.commercialStatus !== initial.commercialStatus ||
+        booking.fulfillmentStatus !== initial.fulfillmentStatus ||
+        lockedItem.staffId !== initialItem.staffId ||
+        lockedItem.serviceId !== initialItem.serviceId ||
+        lockedItem.startsAt.getTime() !== initialItem.startsAt.getTime()
       ) {
         throw new BookingError(
           "La reserva cambió mientras se reprogramaba. Recarga e inténtalo de nuevo.",
           "conflict",
         );
       }
-
+      if (!lockedItem.staffId) {
+        throw new BookingError(
+          "La reserva no tiene profesional asignado para reprogramar.",
+          "unavailable",
+        );
+      }
+      const staffId = lockedItem.staffId;
       const settings = await tx.businessSettings.findUnique({ where: { id: 1 } });
       const resolved = await resolveStaffService(tx, {
-        staffId: booking.staffId,
-        serviceId: booking.serviceId,
+        staffId,
+        serviceId: lockedItem.serviceId,
       });
       if (
         !resolved ||
         !resolved.staff ||
         !resolved.staff.active ||
-        resolved.staff.archivedAt ||
-        !booking.staffId
+        resolved.staff.archivedAt
       ) {
         throw new BookingError("El profesional ya no está disponible.", "unavailable");
       }
-      const policyItem = await tx.bookingItem.findFirst({
-        where: { bookingId: booking.id, order: 1 },
-        select: { policySnapshot: true },
+      const status = deriveBookingDisplayStatus({
+        commercialStatus: booking.commercialStatus,
+        fulfillmentStatus: booking.fulfillmentStatus,
       });
-      if (!booking.staffId) {
-        throw new BookingError("La reserva no tiene profesional asignado.", "unavailable");
-      }
       if (input.actor === "customer") {
         const actions = getCustomerBookingActions(
-          { status: booking.status as BookingStatus, startsAt: new Date(booking.startsAt) },
+          {
+            commercialStatus: booking.commercialStatus,
+            fulfillmentStatus: booking.fulfillmentStatus,
+            startsAt: lockedItem.startsAt,
+          },
           storedOrResolvedPolicy(
             settings,
             resolved,
-            undefined,
-            policyItem?.policySnapshot,
+            booking.policySnapshot ?? undefined,
+            lockedItem.policySnapshot,
           ),
           now,
         );
         if (!actions.canReschedule) {
           throw new BookingError(actions.rescheduleBlockedReason ?? "No se puede reprogramar esta cita.", "unavailable");
         }
-      } else if (booking.status !== "pending" && booking.status !== "confirmed") {
+      } else if (status !== "pending" && status !== "confirmed") {
         throw new BookingError(
           "Solo se pueden reprogramar reservas pendientes o confirmadas.",
           "unavailable",
         );
       }
-      if (new Date(booking.startsAt).getTime() === input.startsAt.getTime()) {
+      if (lockedActive.length === 0) {
+        throw new BookingError(
+          "La reserva no tiene items activos.",
+          "unavailable",
+        );
+      }
+      if (lockedItem.startsAt.getTime() === input.startsAt.getTime()) {
         throw new BookingError("Elige un horario distinto al actual.", "invalid");
       }
 
@@ -411,11 +510,10 @@ async function rescheduleBookingCore(input: {
         service: {
           id: resolved.service.id,
           durationMinutes: resolved.effective.durationMinutes,
-          bufferMinutes: resolved.effective.bufferAfterMinutes,
           bufferBeforeMinutes: resolved.effective.bufferBeforeMinutes,
           bufferAfterMinutes: resolved.effective.bufferAfterMinutes,
         },
-        staffId: booking.staffId,
+        staffId,
         settings: availabilitySettings,
         now,
         excludeBookingId: booking.id,
@@ -430,33 +528,16 @@ async function rescheduleBookingCore(input: {
       const result = await tx.booking.update({
         where: { id: booking.id },
         data: {
-          startsAt: slot.startsAt,
-          endsAt: slot.endsAt,
-          occupiedUntil: slot.occupiedUntil,
-          bufferMinutes:
-            resolved.effective.bufferAfterMinutes + availabilitySettings.gapMinutes,
           version: { increment: 1 },
         },
-        select: {
-          id: true,
-          startsAt: true,
-          endsAt: true,
-          occupiedUntil: true,
-          bufferMinutes: true,
-          version: true,
-        },
-      });
-      const foundationItem = await tx.bookingItem.findFirst({
-        where: { bookingId: booking.id, order: 1 },
-        select: { id: true, serviceId: true, variantId: true },
       });
       await updateBookingFoundationTime(tx, {
         bookingId: booking.id,
-        startsAt: result.startsAt,
-        endsAt: result.endsAt,
+        startsAt: slot.startsAt,
+        endsAt: slot.endsAt,
         occupiedFrom: slot.occupiedFrom,
         allocationUntil: slot.allocationUntil,
-        occupiedUntil: result.occupiedUntil,
+        occupiedUntil: slot.occupiedUntil,
         now,
       });
       const auditActor = await resolveAuditActor(tx, {
@@ -465,8 +546,14 @@ async function rescheduleBookingCore(input: {
         actorRole: input.actor === "customer" ? "customer" : input.actorRole ?? null,
         channel: input.actor === "admin" ? "panel" : "web",
       });
-      const oldStartsAt = new Date(booking.startsAt);
-      const oldOccupiedUntil = new Date(booking.occupiedUntil);
+      const oldStartsAt = lockedItem.startsAt;
+      const oldEnvelope = await tx.bookingEnvelope.findUnique({
+        where: { bookingId: booking.id },
+        select: { envelopeUntil: true },
+      });
+      const oldOccupiedUntil = new Date(
+        oldEnvelope?.envelopeUntil ?? itemOccupiedRange(lockedItem).occupiedUntil,
+      );
       await releaseResourcesForBooking(tx, {
         bookingId: booking.id,
         now,
@@ -474,9 +561,9 @@ async function rescheduleBookingCore(input: {
       });
       await allocateResourcesForBookingItem(tx, {
         bookingId: booking.id,
-        bookingItemId: foundationItem?.id ?? null,
-        serviceId: foundationItem?.serviceId ?? booking.serviceId,
-        variantId: foundationItem?.variantId ?? null,
+        bookingItemId: lockedItem.id,
+        serviceId: lockedItem.serviceId,
+        variantId: lockedItem.variantId ?? null,
         occupiedFrom: slot.occupiedFrom,
         occupiedUntil: slot.allocationUntil,
         timezone: availabilitySettings.timezone,
@@ -485,8 +572,8 @@ async function rescheduleBookingCore(input: {
       await notifyWaitlistBestEffort(tx, {
         startsAt: oldStartsAt,
         endsAt: oldOccupiedUntil,
-        staffId: booking.staffId,
-        serviceId: booking.serviceId,
+        staffId,
+        serviceId: lockedItem.serviceId,
         now,
         actorUserId: input.actorUserId ?? null,
       });
@@ -500,7 +587,7 @@ async function rescheduleBookingCore(input: {
           type: "modified",
           actor: input.actor,
           actorUserId: input.actorUserId ?? null,
-          fromStartsAt: new Date(booking.startsAt),
+          fromStartsAt: oldStartsAt,
           toStartsAt: slot.startsAt,
           reason: rescheduleReason,
           createdAt: now,
@@ -514,24 +601,24 @@ async function rescheduleBookingCore(input: {
         actor: auditActor,
         reason: rescheduleReason,
         oldValues: {
-          startsAt: new Date(booking.startsAt),
-          endsAt: new Date(booking.endsAt),
-          occupiedUntil: new Date(booking.occupiedUntil),
-          durationMinutes: booking.durationMinutes,
+          startsAt: oldStartsAt,
+          endsAt: lockedItem.endsAt,
+          occupiedUntil: oldOccupiedUntil,
+          durationMinutes: lockedItem.durationMinutes,
           priceCents: booking.priceCents,
-          bufferMinutes: booking.bufferMinutes,
           version: booking.version,
-          staffId: booking.staffId,
-          serviceId: booking.serviceId,
+          staffId,
+          serviceId: lockedItem.serviceId,
         },
         newValues: {
-          startsAt: result.startsAt,
-          endsAt: result.endsAt,
-          occupiedUntil: result.occupiedUntil,
-          bufferMinutes: result.bufferMinutes,
+          startsAt: slot.startsAt,
+          endsAt: slot.endsAt,
+          occupiedUntil: slot.occupiedUntil,
+          durationMinutes: resolved.effective.durationMinutes,
+          bufferAfterMinutes: resolved.effective.bufferAfterMinutes,
           version: result.version,
-          staffId: booking.staffId,
-          serviceId: booking.serviceId,
+          staffId,
+          serviceId: lockedItem.serviceId,
         },
         customerVisible: true,
         createdAt: now,
@@ -595,37 +682,51 @@ export async function getRescheduleSlots(input: {
     where: { id: input.bookingId, customerId: input.customerId },
     select: {
       id: true,
-      staffId: true,
-      serviceId: true,
-      status: true,
-      startsAt: true,
+      commercialStatus: true,
+      fulfillmentStatus: true,
       policySnapshot: true,
       items: {
-        where: { order: 1 },
-        orderBy: { order: "asc" },
-        select: { policySnapshot: true },
-        take: 1,
+        orderBy: [{ order: "asc" }, { id: "asc" }],
+        select: {
+          serviceId: true,
+          staffId: true,
+          startsAt: true,
+          fulfillment: true,
+          policySnapshot: true,
+        },
       },
-      staff: { select: { id: true, active: true, archivedAt: true } },
     },
   });
-  if (!booking || !booking.staff || !booking.staff.active || booking.staff.archivedAt) {
-    return [];
-  }
+  if (!booking) return [];
+  const activeItems = booking.items.filter(
+    (item) => item.fulfillment !== "cancelled",
+  );
+  if (activeItems.length === 0) return [];
+  const item = activeItems[0]!;
+  const staffId = item.staffId ?? primaryBookingStaffId(activeItems);
+  if (!staffId) return [];
+  const staff = await prisma.staff.findUnique({
+    where: { id: staffId },
+    select: { id: true, active: true, archivedAt: true },
+  });
+  if (!staff || !staff.active || staff.archivedAt) return [];
   const settings = await prisma.businessSettings.findUnique({ where: { id: 1 } });
-  if (!booking.staffId) return [];
   const resolved = await resolveStaffService(prisma, {
-    staffId: booking.staffId,
-    serviceId: booking.serviceId,
+    staffId,
+    serviceId: item.serviceId,
   });
   if (!resolved || !resolved.effective.enabled) return [];
   const actions = getCustomerBookingActions(
-    { status: booking.status, startsAt: booking.startsAt },
+    {
+      commercialStatus: booking.commercialStatus,
+      fulfillmentStatus: booking.fulfillmentStatus,
+      startsAt: item.startsAt,
+    },
     storedOrResolvedPolicy(
       settings,
       resolved,
       booking.policySnapshot,
-      booking.items[0]?.policySnapshot,
+      item.policySnapshot,
     ),
     now,
   );
@@ -637,11 +738,10 @@ export async function getRescheduleSlots(input: {
       service: {
         id: resolved.service.id,
         durationMinutes: resolved.effective.durationMinutes,
-        bufferMinutes: resolved.effective.bufferAfterMinutes,
         bufferBeforeMinutes: resolved.effective.bufferBeforeMinutes,
         bufferAfterMinutes: resolved.effective.bufferAfterMinutes,
       },
-      staffId: booking.staffId!,
+      staffId,
       settings: availabilitySettingsFrom(settings),
       now,
       excludeBookingId: booking.id,

@@ -1,11 +1,16 @@
 import type { CurrentUser } from "@dashild/core";
-import type { BookingStatus, Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { Temporal } from "@js-temporal/polyfill";
 
 import { prisma } from "../lib/prisma";
 import { dateInTimeZone, localTimeToInstant } from "./availability";
 import { BookingError } from "./booking-error";
 import { BOOKING_STATUS_COLORS, BOOKING_STATUS_LABELS } from "./booking-status";
+import {
+  deriveBookingDisplayStatus,
+  displayStatusWhere,
+  type BookingDisplayStatus,
+} from "./booking-status-view";
 import { formatTime, getCalendarFetchRange, getCalendarViewRange, type CalendarView } from "./calendar";
 import {
   BOOKING_STATUSES,
@@ -99,8 +104,6 @@ export async function getCalendarAccess(
 
 const bookingInclude = {
   customer: { select: { firstName: true, lastName: true } },
-  service: { select: { id: true, name: true, categoryId: true } },
-  staff: { select: { id: true, firstName: true, lastName: true, color: true } },
   items: {
     orderBy: [{ order: "asc" }, { id: "asc" }],
     select: {
@@ -116,6 +119,7 @@ const bookingInclude = {
       bufferAfterMinutes: true,
       gapMinutes: true,
       priceCents: true,
+      currency: true,
       fulfillment: true,
       serviceNameSnapshot: true,
       staffNameSnapshot: true,
@@ -143,6 +147,15 @@ const bookingInclude = {
           resource: { select: { id: true, name: true, kind: true, capacity: true } },
         },
       },
+    },
+  },
+  envelope: {
+    select: {
+      staffId: true,
+      envelopeFrom: true,
+      envelopeUntil: true,
+      gapMinutes: true,
+      staff: { select: { id: true, firstName: true, lastName: true, color: true } },
     },
   },
   resourceExclusiveAllocations: {
@@ -174,6 +187,7 @@ const bookingInclude = {
       staffId: true,
       occupiedFrom: true,
       occupiedUntil: true,
+      staff: { select: { id: true, firstName: true, lastName: true, color: true } },
     },
   },
 } satisfies Prisma.BookingInclude;
@@ -245,7 +259,7 @@ interface ConflictSeed {
   customerName?: string;
   serviceName?: string;
   staffName?: string;
-  status?: BookingStatus;
+  status?: BookingDisplayStatus;
   staffId?: string;
   resourceId?: string;
   resourceIds?: string[];
@@ -270,6 +284,98 @@ function overlapRange(
   const start = new Date(Math.max(left.start.getTime(), right.start.getTime()));
   const end = new Date(Math.min(left.end.getTime(), right.end.getTime()));
   return start.getTime() < end.getTime() ? { start, end } : null;
+}
+
+function bookingDisplayStatus(booking: {
+  commercialStatus: "pending" | "confirmed" | "cancelled" | "expired";
+  fulfillmentStatus:
+    | "scheduled"
+    | "in_progress"
+    | "completed"
+    | "no_show"
+    | "interrupted"
+    | "cancelled";
+}): BookingDisplayStatus {
+  return deriveBookingDisplayStatus({
+    commercialStatus: booking.commercialStatus,
+    fulfillmentStatus: booking.fulfillmentStatus,
+  });
+}
+
+function activeBookingItems(booking: BookingRow): BookingRow["items"] {
+  const active = booking.items.filter((item) => item.fulfillment !== "cancelled");
+  return active.length > 0 ? active : booking.items;
+}
+
+function itemStaff(booking: BookingRow, item: BookingRow["items"][number]) {
+  if (item.staff) return item.staff;
+  const allocationStaff = booking.allocations
+    .filter((allocation) => allocation.bookingItemId === item.id)
+    .map((allocation) => allocation.staff);
+  if (allocationStaff.length === 1) return allocationStaff[0] ?? null;
+  if (allocationStaff.length > 1) return allocationStaff[0] ?? null;
+  if (booking.allocations.length === 1 && booking.allocations[0]?.staff) {
+    return booking.allocations[0].staff;
+  }
+  if (booking.envelope?.staff) return booking.envelope.staff;
+  return null;
+}
+
+function itemStaffId(booking: BookingRow, item: BookingRow["items"][number]): string | undefined {
+  return (
+    item.staffId ??
+    itemStaff(booking, item)?.id ??
+    undefined
+  );
+}
+
+function itemStaffName(booking: BookingRow, item: BookingRow["items"][number]): string {
+  if (item.staffNameSnapshot?.trim()) return item.staffNameSnapshot.trim();
+  const staff = itemStaff(booking, item);
+  if (staff) return staffFullName(staff);
+  return staffFullName(null);
+}
+
+function bookingStaffIds(booking: BookingRow): string[] {
+  const ids = new Set<string>();
+  if (booking.envelope?.staffId) ids.add(booking.envelope.staffId);
+  for (const item of booking.items) {
+    if (item.staffId) ids.add(item.staffId);
+  }
+  for (const allocation of booking.allocations) {
+    ids.add(allocation.staffId);
+  }
+  return [...ids];
+}
+
+function bookingRange(booking: BookingRow): { start: Date; end: Date } {
+  if (booking.envelope) {
+    return { start: booking.envelope.envelopeFrom, end: booking.envelope.envelopeUntil };
+  }
+  const items = activeBookingItems(booking);
+  if (items.length === 0) {
+    const now = new Date();
+    return { start: now, end: now };
+  }
+  let start = items[0]!.startsAt.getTime() - items[0]!.bufferBeforeMinutes * 60_000;
+  let end = items[0]!.endsAt.getTime() + items[0]!.bufferAfterMinutes * 60_000;
+  for (const item of items) {
+    start = Math.min(start, item.startsAt.getTime() - item.bufferBeforeMinutes * 60_000);
+    end = Math.max(
+      end,
+      item.endsAt.getTime() + (item.bufferAfterMinutes + item.gapMinutes) * 60_000,
+    );
+  }
+  return { start: new Date(start), end: new Date(end) };
+}
+
+function bookingStaffId(booking: BookingRow): string | null {
+  return (
+    booking.envelope?.staffId ??
+    booking.items.find((item) => item.staffId)?.staffId ??
+    booking.allocations[0]?.staffId ??
+    null
+  );
 }
 
 function itemAllocations(booking: BookingRow, item: BookingRow["items"][number]): NormalizedResourceAllocation[] {
@@ -335,8 +441,7 @@ function itemAllocations(booking: BookingRow, item: BookingRow["items"][number])
 
 function bookingConflictBase(booking: BookingRow) {
   const customerName = `${booking.customer.firstName} ${booking.customer.lastName}`.trim();
-  const activeItems = booking.items.filter((item) => item.fulfillment !== "cancelled");
-  const displayItems = activeItems.length > 0 ? activeItems : booking.items;
+  const displayItems = activeBookingItems(booking);
   const allocatedResourceIds = [
     ...new Set(
       displayItems.flatMap((item) =>
@@ -344,15 +449,18 @@ function bookingConflictBase(booking: BookingRow) {
       ),
     ),
   ];
+  const first = displayItems[0];
   return {
     customerName,
     displayItems,
     allocatedResourceIds,
     reference: booking.reference,
-    status: booking.status,
-    serviceId: displayItems[0]?.serviceId ?? booking.serviceId,
-    categoryId: displayItems[0]?.service.categoryId ?? booking.service.categoryId ?? undefined,
-    serviceName: displayItems[0]?.serviceNameSnapshot ?? displayItems[0]?.service.name ?? booking.service.name,
+    status: bookingDisplayStatus(booking),
+    serviceId: first?.serviceId,
+    categoryId: first?.service.categoryId ?? undefined,
+    serviceName:
+      first?.serviceNameSnapshot ??
+      (first?.variant ? `${first.service.name} · ${first.variant.name}` : first?.service.name),
   };
 }
 
@@ -366,17 +474,17 @@ function toBookingItemEvents(input: {
 }): CalendarEventDto[] {
   const { booking, timezone, timeline, canEdit, conflict, sharedConflictBookingIds } = input;
   const base = bookingConflictBase(booking);
+  const status = base.status;
   const bookingsEditable =
     canEdit &&
-    (booking.status === "pending" || booking.status === "confirmed") &&
-    booking.items.length > 0;
+    (status === "pending" || status === "confirmed") &&
+    base.displayItems.length > 0;
   const events: CalendarEventDto[] = [];
 
   if (timeline === "resources") {
     for (const item of base.displayItems) {
-      const staff = item.staff ?? booking.staff;
-      const staffId = item.staffId ?? booking.staffId ?? undefined;
-      const staffName = staffFullName(staff);
+      const staffId = itemStaffId(booking, item);
+      const staffName = itemStaffName(booking, item);
       const serviceName =
         item.serviceNameSnapshot ??
         (item.variant ? `${item.service.name} · ${item.variant.name}` : item.service.name);
@@ -394,7 +502,7 @@ function toBookingItemEvents(input: {
         );
         const description = [
           booking.reference,
-          BOOKING_STATUS_LABELS[booking.status],
+          BOOKING_STATUS_LABELS[status],
           staffName,
           `Recurso: ${allocation.resourceName} (${allocation.kind === "shared" ? "compartido" : "exclusivo"})`,
           `Margen ${item.bufferBeforeMinutes} min antes / ${item.bufferAfterMinutes} min después`,
@@ -411,8 +519,8 @@ function toBookingItemEvents(input: {
           customerName: base.customerName,
           serviceName,
           staffName,
-          status: booking.status,
-          calendarId: booking.status,
+          status,
+          calendarId: status,
           bookingId: booking.id,
           itemId: item.id,
           staffId,
@@ -420,7 +528,7 @@ function toBookingItemEvents(input: {
           resourceIds: [allocation.resourceId],
           resourceName: allocation.resourceName,
           serviceId: item.serviceId,
-          categoryId: item.service.categoryId ?? booking.service.categoryId ?? undefined,
+          categoryId: item.service.categoryId ?? undefined,
           editable: bookingsEditable,
           resizable: bookingsEditable && base.displayItems.length <= 1 && !booking.packId,
           allDay: false,
@@ -439,40 +547,38 @@ function toBookingItemEvents(input: {
   }
 
   const multi = base.displayItems.length > 1;
-  const itemsToEmit = multi || base.displayItems.length === 0 ? base.displayItems : [base.displayItems[0]!];
+  const itemsToEmit = multi ? base.displayItems : base.displayItems.slice(0, 1);
   for (const item of itemsToEmit) {
-    const staff = item?.staff ?? booking.staff;
-    const staffId = item?.staffId ?? booking.staffId ?? undefined;
+    const staffId = itemStaffId(booking, item);
     if (timeline === "staff" && !staffId) continue;
-    const staffName = staffFullName(staff);
-    const serviceName = item
-      ? item.serviceNameSnapshot ??
-        (item.variant ? `${item.service.name} · ${item.variant.name}` : item.service.name)
-      : booking.service.name;
-    const startsAt = item?.startsAt ?? booking.startsAt;
-    const endsAt = item?.endsAt ?? booking.endsAt;
-    const bufferBefore = item?.bufferBeforeMinutes ?? 0;
-    const bufferAfter = item?.bufferAfterMinutes ?? booking.bufferMinutes;
-    const gapMinutes = item?.gapMinutes ?? 0;
+    const staffName = itemStaffName(booking, item);
+    const serviceName =
+      item.serviceNameSnapshot ??
+      (item.variant ? `${item.service.name} · ${item.variant.name}` : item.service.name);
+    const startsAt = item.startsAt;
+    const endsAt = item.endsAt;
+    const bufferBefore = item.bufferBeforeMinutes;
+    const bufferAfter = item.bufferAfterMinutes;
+    const gapMinutes = item.gapMinutes;
     const occupiedFrom = new Date(startsAt.getTime() - bufferBefore * 60_000);
     const occupiedUntil = new Date(
       endsAt.getTime() + (bufferAfter + gapMinutes) * 60_000,
     );
-    const allocations = item ? itemAllocations(booking, item) : [];
+    const allocations = itemAllocations(booking, item);
     const resourceIds =
       allocations.length > 0
         ? [...new Set(allocations.map((allocation) => allocation.resourceId))]
         : base.allocatedResourceIds;
     const description = [
       booking.reference,
-      BOOKING_STATUS_LABELS[booking.status],
+      BOOKING_STATUS_LABELS[status],
       staffName,
       `Margen ${bufferBefore} min antes / ${bufferAfter} min después${
         gapMinutes > 0 ? ` + gap ${gapMinutes} min` : ""
       }`,
       `Ocupación ${localHm(occupiedFrom, timezone)}–${localHm(occupiedUntil, timezone)}`,
     ].join(" · ");
-    const id = multi && item ? `item:${item.id}` : `booking:${booking.id}`;
+    const id = multi ? `item:${item.id}` : `booking:${booking.id}`;
     events.push({
       id,
       type: "booking",
@@ -484,24 +590,20 @@ function toBookingItemEvents(input: {
       customerName: base.customerName,
       serviceName,
       staffName,
-      status: booking.status,
-      calendarId: booking.status,
+      status,
+      calendarId: status,
       bookingId: booking.id,
-      itemId: item?.id,
+      itemId: item.id,
       staffId,
       resourceId: timeline === "staff" ? staffId : undefined,
       resourceIds: resourceIds.length > 0 ? resourceIds : undefined,
-      serviceId: item?.serviceId ?? booking.serviceId,
-      categoryId:
-        item?.service.categoryId ?? booking.service.categoryId ?? undefined,
+      serviceId: item.serviceId,
+      categoryId: item.service.categoryId ?? undefined,
       editable: bookingsEditable,
-      resizable:
-        bookingsEditable &&
-        base.displayItems.length <= 1 &&
-        !booking.packId,
+      resizable: bookingsEditable && base.displayItems.length <= 1 && !booking.packId,
       allDay: false,
       conflict: conflict || (sharedConflictBookingIds.has(booking.id) ? true : undefined),
-      itemOrder: item?.order,
+      itemOrder: item.order,
     });
   }
   return events;
@@ -718,7 +820,19 @@ export function detectSharedCapacityConflicts(
     endsAt: Date;
     quantity: number;
     resource: { id: string; name: string; capacity: number };
-    booking: { id: string; staffId: string | null; status: BookingStatus };
+    booking: {
+      id: string;
+      commercialStatus: "pending" | "confirmed" | "cancelled" | "expired";
+      fulfillmentStatus:
+        | "scheduled"
+        | "in_progress"
+        | "completed"
+        | "no_show"
+        | "interrupted"
+        | "cancelled";
+      envelope: { staffId: string | null } | null;
+      items: Array<{ staffId: string | null }>;
+    };
   }>,
 ): {
   conflictBookingIds: Set<string>;
@@ -732,7 +846,7 @@ export function detectSharedCapacityConflicts(
     end: Date;
     bookingId: string;
     staffId: string | null;
-    status: BookingStatus;
+    status: BookingDisplayStatus;
   }>;
 } {
   const conflictBookingIds = new Set<string>();
@@ -746,7 +860,7 @@ export function detectSharedCapacityConflicts(
     end: Date;
     bookingId: string;
     staffId: string | null;
-    status: BookingStatus;
+    status: BookingDisplayStatus;
   }> = [];
   const byResource = new Map<string, typeof usages>();
   for (const usage of usages) {
@@ -788,15 +902,17 @@ export function detectSharedCapacityConflicts(
           start: new Date(segmentStart),
           end: new Date(segmentEnd),
           bookingId: usage.bookingId,
-          staffId: usage.booking.staffId,
-          status: usage.booking.status,
+          staffId:
+            usage.booking.envelope?.staffId ??
+            usage.booking.items.find((item) => item.staffId)?.staffId ??
+            null,
+          status: bookingDisplayStatus(usage.booking),
         });
       }
     }
   }
   return { conflictBookingIds, conflicts };
 }
-
 async function resolvePayloadOptions() {
   const [resources, services, categories] = await Promise.all([
     prisma.resource.findMany({
@@ -1035,8 +1151,13 @@ export async function getCalendarPayload(
         ? { id: { in: [] } }
         : {
             OR: [
-              { staffId: { in: staffScopeIds } },
               { items: { some: { staffId: { in: staffScopeIds } } } },
+              {
+                allocations: {
+                  some: { staffId: { in: staffScopeIds }, releasedAt: null },
+                },
+              },
+              { envelope: { is: { staffId: { in: staffScopeIds } } } },
             ],
           },
     );
@@ -1067,7 +1188,7 @@ export async function getCalendarPayload(
       ],
     });
   }
-  if (filters.status) bookingFilters.push({ status: filters.status });
+  if (filters.status) bookingFilters.push(displayStatusWhere(filters.status));
   if (filters.serviceId || filters.categoryId) {
     bookingFilters.push({
       items: {
@@ -1097,13 +1218,33 @@ export async function getCalendarPayload(
     prisma.booking.findMany({
       where: {
         AND: [
-          { startsAt: { lt: rangeEnd } },
-          { occupiedUntil: { gt: rangeStart } },
+          {
+            OR: [
+              {
+                envelope: {
+                  is: { envelopeFrom: { lt: rangeEnd }, envelopeUntil: { gt: rangeStart } },
+                },
+              },
+              {
+                items: {
+                  some: {
+                    startsAt: { lt: rangeEnd },
+                    endsAt: { gt: rangeStart },
+                    fulfillment: { not: "cancelled" },
+                  },
+                },
+              },
+            ],
+          },
           ...bookingFilters,
         ],
       },
       include: bookingInclude,
-      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+      orderBy: [
+        { envelope: { envelopeFrom: "asc" } },
+        { createdAt: "asc" },
+        { id: "asc" },
+      ],
     }),
     includeSessions
       ? prisma.groupSession.findMany({
@@ -1183,7 +1324,9 @@ export async function getCalendarPayload(
             releasedAt: null,
             startsAt: { lt: rangeEnd },
             endsAt: { gt: rangeStart },
-            booking: { status: { notIn: ["cancelled", "expired"] } },
+            booking: {
+              commercialStatus: { notIn: ["cancelled", "expired"] },
+            },
           },
           select: {
             id: true,
@@ -1193,7 +1336,19 @@ export async function getCalendarPayload(
             endsAt: true,
             quantity: true,
             resource: { select: { id: true, name: true, capacity: true } },
-            booking: { select: { id: true, staffId: true, status: true } },
+            booking: {
+              select: {
+                id: true,
+                commercialStatus: true,
+                fulfillmentStatus: true,
+                envelope: { select: { staffId: true } },
+                items: {
+                  orderBy: [{ order: "asc" }, { id: "asc" }],
+                  take: 1,
+                  select: { staffId: true },
+                },
+              },
+            },
           },
         })
       : Promise.resolve([] as Array<{
@@ -1204,7 +1359,19 @@ export async function getCalendarPayload(
           endsAt: Date;
           quantity: number;
           resource: { id: string; name: string; capacity: number };
-          booking: { id: string; staffId: string | null; status: BookingStatus };
+          booking: {
+            id: string;
+            commercialStatus: "pending" | "confirmed" | "cancelled" | "expired";
+            fulfillmentStatus:
+              | "scheduled"
+              | "in_progress"
+              | "completed"
+              | "no_show"
+              | "interrupted"
+              | "cancelled";
+            envelope: { staffId: string | null } | null;
+            items: Array<{ staffId: string | null }>;
+          };
         }>),
   ]);
 
@@ -1217,16 +1384,17 @@ export async function getCalendarPayload(
   const bookingConflictIds = new Set<string>(sharedConflicts.conflictBookingIds);
   const seedBase = (booking: BookingRow) => {
     const base = bookingConflictBase(booking);
+    const firstItem = base.displayItems[0];
     return {
       bookingId: booking.id,
       reference: booking.reference,
       customerName: base.customerName,
       serviceName: base.serviceName,
-      staffName: staffFullName(
-        base.displayItems[0]?.staff ?? booking.staff,
-      ),
-      status: booking.status,
-      staffId: booking.staffId ?? base.displayItems[0]?.staffId ?? undefined,
+      staffName: firstItem
+        ? itemStaffName(booking, firstItem)
+        : staffFullName(booking.envelope?.staff ?? booking.allocations[0]?.staff),
+      status: base.status,
+      staffId: bookingStaffId(booking) ?? undefined,
       resourceIds:
         base.allocatedResourceIds.length > 0
           ? base.allocatedResourceIds
@@ -1237,17 +1405,14 @@ export async function getCalendarPayload(
   };
 
   for (const booking of bookings) {
-    if (
-      booking.status === "cancelled" ||
-      booking.status === "expired"
-    ) {
+    const displayStatus = bookingDisplayStatus(booking);
+    if (displayStatus === "cancelled" || displayStatus === "expired") {
       continue;
     }
     const base = bookingConflictBase(booking);
-    const bStart = booking.startsAt;
-    const bEnd = booking.occupiedUntil;
-    const conflictRange = { start: bStart, end: bEnd };
-    const staffId = booking.staffId ?? base.displayItems[0]?.staffId ?? null;
+    const conflictRange = bookingRange(booking);
+    const staffIds = new Set(bookingStaffIds(booking));
+    const staffId = bookingStaffId(booking);
     const common = seedBase(booking);
     const addConflict = (
       suffix: string,
@@ -1269,7 +1434,7 @@ export async function getCalendarPayload(
     };
 
     for (const absence of absences) {
-      if (absence.staffId !== staffId) continue;
+      if (!staffIds.has(absence.staffId)) continue;
       const overlap = overlapRange(conflictRange, {
         start: absence.startsAt,
         end: absence.endsAt,
@@ -1284,7 +1449,7 @@ export async function getCalendarPayload(
       );
     }
     for (const block of manualBlocks) {
-      if (block.staffId !== null && block.staffId !== staffId) continue;
+      if (block.staffId !== null && !staffIds.has(block.staffId)) continue;
       const overlap = overlapRange(conflictRange, {
         start: block.startsAt,
         end: block.endsAt,
@@ -1354,8 +1519,8 @@ export async function getCalendarPayload(
       customerName: base?.customerName,
       serviceName: base?.serviceName,
       staffName: base?.staffName,
-      status: booking?.status ?? shared.status,
-      staffId: booking?.staffId ?? shared.staffId ?? undefined,
+      status: booking ? bookingDisplayStatus(booking) : shared.status,
+      staffId: (booking ? bookingStaffId(booking) : null) ?? shared.staffId ?? undefined,
       resourceId: shared.resourceId,
       resourceIds: [shared.resourceId],
       serviceId: base?.serviceId,

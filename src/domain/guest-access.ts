@@ -21,6 +21,7 @@ import {
   writeBookingStatusAudit,
 } from "./audit";
 import { cancelBookingInTransaction } from "./booking-lifecycle";
+import { deriveBookingDisplayStatus } from "./booking-status-view";
 import { BookingError } from "./bookings";
 import { assertEmailNotBlockedForOnlineBooking } from "./customer-contacts";
 
@@ -123,7 +124,6 @@ export async function createGuestBookingArtifacts(
         source: true,
         customer: {
           select: {
-            email: true,
             contacts: {
               where: { type: "email" },
               select: { value: true },
@@ -137,8 +137,7 @@ export async function createGuestBookingArtifacts(
     }
     if (booking.source === "online") {
       const emails = [
-        booking.customer.email,
-        ...booking.customer.contacts.map((contact) => contact.value),
+        ...new Set(booking.customer.contacts.map((contact) => contact.value)),
       ];
       for (const email of emails) {
         await assertEmailNotBlockedForOnlineBooking(tx, email, now);
@@ -183,8 +182,13 @@ export async function createGuestBookingArtifacts(
 export type GuestBookingView = Prisma.BookingGetPayload<{
   include: {
     customer: { select: { firstName: true; lastName: true } };
-    service: { select: { name: true } };
-    staff: { select: { firstName: true; lastName: true } };
+    envelope: true;
+    items: {
+      include: {
+        service: { select: { name: true } };
+        staff: { select: { firstName: true; lastName: true } };
+      };
+    };
   };
 }>;
 
@@ -201,8 +205,14 @@ export async function getBookingForGuestToken(
       booking: {
         include: {
           customer: { select: { firstName: true, lastName: true } },
-          service: { select: { name: true } },
-          staff: { select: { firstName: true, lastName: true } },
+          envelope: true,
+          items: {
+            orderBy: [{ order: "asc" }, { id: "asc" }],
+            include: {
+              service: { select: { name: true } },
+              staff: { select: { firstName: true, lastName: true } },
+            },
+          },
         },
       },
     },
@@ -240,24 +250,36 @@ async function finalizeGuestVerification(
   verification: LockedVerification,
   now: Date,
 ): Promise<{ bookingId: string; confirmed: boolean }> {
-  const bookings = await tx.$queryRaw<
-    Array<{
-      id: string;
-      status: string;
-      startsAt: Date;
-      guestVerificationRequired: boolean;
-      guestEmailVerifiedAt: Date | null;
-    }>
-  >`
-    SELECT "id", "status"::text AS "status", "startsAt", "guestVerificationRequired",
-           "guestEmailVerifiedAt"
-    FROM "Booking"
-    WHERE "id" = ${verification.bookingId}
-    FOR UPDATE
+  const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "Booking" WHERE "id" = ${verification.bookingId} FOR UPDATE
   `;
-  const booking = bookings[0];
-  if (!booking) throw new BookingError("La reserva no existe.", "invalid");
-  if (!["pending", "confirmed"].includes(booking.status)) {
+  if (lockedRows.length === 0) {
+    throw new BookingError("La reserva no existe.", "invalid");
+  }
+  const booking = await tx.booking.findUnique({
+    where: { id: verification.bookingId },
+    select: {
+      id: true,
+      commercialStatus: true,
+      fulfillmentStatus: true,
+      guestVerificationRequired: true,
+      guestEmailVerifiedAt: true,
+      items: {
+        where: { fulfillment: { not: "cancelled" } },
+        orderBy: [{ order: "asc" }, { id: "asc" }],
+        take: 1,
+        select: { startsAt: true },
+      },
+    },
+  });
+  if (!booking) {
+    throw new BookingError("La reserva no existe.", "invalid");
+  }
+  const status = deriveBookingDisplayStatus({
+    commercialStatus: booking.commercialStatus,
+    fulfillmentStatus: booking.fulfillmentStatus,
+  });
+  if (status !== "pending" && status !== "confirmed") {
     throw new BookingError("La reserva ya no admite verificación.", "invalid");
   }
 
@@ -268,7 +290,8 @@ async function finalizeGuestVerification(
 
   let confirmed = false;
   const verifiedActor = customerAuditActor(null, "public");
-  if (booking.guestVerificationRequired && booking.status === "pending") {
+  const startsAt = booking.items[0]?.startsAt ?? null;
+  if (booking.guestVerificationRequired && status === "pending") {
     const settings = await tx.businessSettings.findUnique({
       where: { id: 1 },
       select: { autoConfirm: true },
@@ -277,9 +300,11 @@ async function finalizeGuestVerification(
       await tx.booking.update({
         where: { id: booking.id },
         data: {
-          status: "confirmed",
+          commercialStatus: "confirmed",
+          fulfillmentStatus: "scheduled",
           guestEmailVerifiedAt: now,
           pendingExpiresAt: null,
+          version: { increment: 1 },
         },
       });
       await tx.bookingEvent.create({
@@ -287,7 +312,7 @@ async function finalizeGuestVerification(
           bookingId: booking.id,
           type: "confirmed",
           actor: "system",
-          toStartsAt: booking.startsAt,
+          toStartsAt: startsAt,
           reason: "Correo de invitado verificado (confirmación automática)",
         },
       });
@@ -299,7 +324,7 @@ async function finalizeGuestVerification(
         actor: verifiedActor,
         reason: "Correo de invitado verificado",
         oldValues: {
-          status: booking.status,
+          status,
           guestEmailVerifiedAt: booking.guestEmailVerifiedAt,
         },
         newValues: { status: "confirmed", guestEmailVerifiedAt: now },
@@ -308,7 +333,7 @@ async function finalizeGuestVerification(
       });
       await writeBookingStatusAudit(tx, {
         bookingId: booking.id,
-        fromStatus: booking.status,
+        fromStatus: status,
         toStatus: "confirmed",
         actor: systemAuditActor("system"),
         reason: "Confirmación automática al verificar el correo del invitado",
@@ -334,10 +359,10 @@ async function finalizeGuestVerification(
         actor: verifiedActor,
         reason: "Correo de invitado verificado",
         oldValues: {
-          status: booking.status,
+          status,
           guestEmailVerifiedAt: booking.guestEmailVerifiedAt,
         },
-        newValues: { status: booking.status, guestEmailVerifiedAt: now },
+        newValues: { status, guestEmailVerifiedAt: now },
         customerVisible: true,
         createdAt: now,
       });
@@ -355,10 +380,10 @@ async function finalizeGuestVerification(
       actor: verifiedActor,
       reason: "Correo de invitado verificado",
       oldValues: {
-        status: booking.status,
+        status,
         guestEmailVerifiedAt: booking.guestEmailVerifiedAt,
       },
-      newValues: { status: booking.status, guestEmailVerifiedAt: now },
+      newValues: { status, guestEmailVerifiedAt: now },
       customerVisible: true,
       createdAt: now,
     });
@@ -534,8 +559,7 @@ export async function cancelGuestBooking(input: {
             "unavailable",
           );
         }
-        const msUntil =
-          state.booking.startsAt.getTime() - now.getTime();
+        const msUntil = state.item.startsAt.getTime() - now.getTime();
         if (msUntil < settings.cancellationMinutes * 60_000) {
           throw new BookingError(
             "Ya no se puede cancelar online: el plazo mínimo de cancelación ha vencido.",

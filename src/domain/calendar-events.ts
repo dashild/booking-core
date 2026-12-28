@@ -1,7 +1,6 @@
-import type { BookingStatus } from "@prisma/client";
-
 import type { CalendarView } from "./calendar";
 import { BOOKING_STATUS_COLORS, BOOKING_STATUS_LABELS } from "./booking-status";
+import type { BookingDisplayStatus } from "./booking-status-view";
 
 export type { CalendarView };
 
@@ -30,7 +29,7 @@ export interface CalendarEventDto {
   customerName?: string;
   serviceName?: string;
   staffName?: string;
-  status?: BookingStatus;
+  status?: BookingDisplayStatus;
   calendarId: string;
   bookingId?: string;
   itemId?: string;
@@ -56,7 +55,7 @@ export interface CalendarFilters {
   resourceId?: string;
   serviceId?: string;
   categoryId?: string;
-  status?: BookingStatus;
+  status?: BookingDisplayStatus;
   type?: CalendarEventKind | "all";
   includeSessions?: boolean;
   timeline?: "staff" | "resources";
@@ -105,9 +104,16 @@ export type CalendarMutationResult =
   | { ok: true; event?: CalendarEventDto; message?: string }
   | { ok: false; message: string; code?: string };
 
-export const BOOKING_STATUSES = Object.keys(
-  BOOKING_STATUS_LABELS,
-) as BookingStatus[];
+export const BOOKING_STATUSES = [
+  "pending",
+  "confirmed",
+  "in_progress",
+  "completed",
+  "cancelled",
+  "no_show",
+  "interrupted",
+  "expired",
+] as const satisfies readonly BookingDisplayStatus[];
 
 export const BOOKING_CALENDARS = BOOKING_STATUSES.map((status) => ({
   id: status,

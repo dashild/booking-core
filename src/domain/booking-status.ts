@@ -1,6 +1,12 @@
-import type { BookingStatus } from "@prisma/client";
+import {
+  BOOKING_DISPLAY_STATUSES,
+  FINAL_BOOKING_DISPLAY_STATUSES,
+  type BookingDisplayStatus,
+} from "./booking-status-view";
 
-export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
+export type { BookingDisplayStatus };
+
+export const BOOKING_STATUS_LABELS: Record<BookingDisplayStatus, string> = {
   pending: "Pendiente",
   confirmed: "Confirmada",
   in_progress: "En curso",
@@ -11,7 +17,7 @@ export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
   expired: "Caducada",
 };
 
-export const BOOKING_STATUS_COLORS: Record<BookingStatus, string> = {
+export const BOOKING_STATUS_COLORS: Record<BookingDisplayStatus, string> = {
   pending: "#b45309",
   confirmed: "#2563eb",
   in_progress: "#0369a1",
@@ -23,8 +29,8 @@ export const BOOKING_STATUS_COLORS: Record<BookingStatus, string> = {
 };
 
 export const BOOKING_STATUS_TRANSITIONS: Record<
-  BookingStatus,
-  readonly BookingStatus[]
+  BookingDisplayStatus,
+  readonly BookingDisplayStatus[]
 > = {
   pending: ["confirmed", "cancelled", "expired"],
   confirmed: ["in_progress", "no_show", "cancelled"],
@@ -36,22 +42,25 @@ export const BOOKING_STATUS_TRANSITIONS: Record<
   expired: [],
 };
 
-export const FINAL_BOOKING_STATUSES: readonly BookingStatus[] = [
-  "completed",
-  "no_show",
-  "cancelled",
-  "expired",
-  "interrupted",
-] as const;
+export const BOOKING_STATUSES: readonly BookingDisplayStatus[] =
+  BOOKING_DISPLAY_STATUSES;
 
-export function isFinalBookingStatus(status: BookingStatus): boolean {
+export const FINAL_BOOKING_STATUSES: readonly BookingDisplayStatus[] =
+  FINAL_BOOKING_DISPLAY_STATUSES;
+
+export function isFinalBookingStatus(status: BookingDisplayStatus): boolean {
   return FINAL_BOOKING_STATUSES.includes(status);
 }
 
-export function canTransitionBooking(from: BookingStatus, to: BookingStatus): boolean {
+export function canTransitionBooking(
+  from: BookingDisplayStatus,
+  to: BookingDisplayStatus,
+): boolean {
   return BOOKING_STATUS_TRANSITIONS[from].includes(to);
 }
 
-export function allowedNextStatuses(from: BookingStatus): readonly BookingStatus[] {
+export function allowedNextStatuses(
+  from: BookingDisplayStatus,
+): readonly BookingDisplayStatus[] {
   return BOOKING_STATUS_TRANSITIONS[from];
 }

@@ -37,10 +37,12 @@ export async function loadStaffHours(
 }
 
 /**
- * Motor único de disponibilidad: carga horarios, ocupaciones (bookings legacy,
- * allocations, envelopes, holds activos no vencidos), ausencias/bloqueos/cierres
- * y resuelve los valores efectivos por profesional (StaffService). Usado por
- * la web pública, el panel y la creación/reprogramación de reservas.
+ * Motor único de disponibilidad: carga horarios, ocupación del profesional
+ * (StaffAllocation activas + BookingGap no liberados), holds activos no
+ * vencidos, ausencias/bloqueos/cierres y resuelve los valores efectivos por
+ * profesional (StaffService). El BookingEnvelope es envolvente de lectura y no
+ * bloquea disponibilidad. Usado por la web pública, el panel y la
+ * creación/reprogramación de reservas.
  */
 export async function calculateAvailabilityForStaff(
   db: DbClient,
@@ -49,7 +51,6 @@ export async function calculateAvailabilityForStaff(
     serviceId: string;
     service: {
       durationMinutes: number;
-      bufferMinutes?: number;
       bufferBeforeMinutes?: number;
       bufferAfterMinutes?: number;
     };
@@ -77,17 +78,6 @@ export async function calculateAvailabilityForStaff(
 
   const businessHours = await db.businessHour.findMany();
   const staffHoursMap = await loadStaffHours(db, eligibleStaff);
-  const bookings = await db.booking.findMany({
-    where: {
-      staffId: { in: eligibleStaff },
-      status: { notIn: ["cancelled", "expired"] },
-      startsAt: { lt: bounds.end },
-      occupiedUntil: { gt: bounds.start },
-      occupancyExempt: false,
-      ...(input.excludeBookingId ? { id: { not: input.excludeBookingId } } : {}),
-    },
-    select: { staffId: true, startsAt: true, occupiedUntil: true, status: true },
-  });
   const allocations = await db.staffAllocation.findMany({
     where: {
       staffId: { in: eligibleStaff },
@@ -97,25 +87,6 @@ export async function calculateAvailabilityForStaff(
       ...(input.excludeBookingId ? { bookingId: { not: input.excludeBookingId } } : {}),
     },
     select: { staffId: true, occupiedFrom: true, occupiedUntil: true },
-  });
-  const envelopes = await db.bookingEnvelope.findMany({
-    where: {
-      booking: {
-        staffId: { in: eligibleStaff },
-        status: { notIn: ["cancelled", "expired"] },
-        occupancyExempt: false,
-      },
-      envelopeFrom: { lt: bounds.end },
-      envelopeUntil: { gt: bounds.start },
-      ...(input.excludeBookingId
-        ? { bookingId: { not: input.excludeBookingId } }
-        : {}),
-    },
-    select: {
-      envelopeFrom: true,
-      envelopeUntil: true,
-      booking: { select: { staffId: true } },
-    },
   });
   const holds = await db.hold.findMany({
     where: {
@@ -143,17 +114,20 @@ export async function calculateAvailabilityForStaff(
     },
     select: { staffId: true, startsAt: true, endsAt: true },
   });
-  const unreleasedGaps = await db.bookingGap.findMany({
+  const gaps = await db.bookingGap.findMany({
     where: {
       releasedAt: null,
+      staffId: { in: eligibleStaff },
       startsAt: { lt: bounds.end },
       endsAt: { gt: bounds.start },
-      booking: { staffId: { in: eligibleStaff } },
+      ...(input.excludeBookingId
+        ? { bookingId: { not: input.excludeBookingId } }
+        : {}),
     },
     select: {
+      staffId: true,
       startsAt: true,
       endsAt: true,
-      booking: { select: { staffId: true } },
     },
   });
   const closures = await db.businessClosure.findMany({
@@ -212,23 +186,17 @@ export async function calculateAvailabilityForStaff(
         "strict",
     },
     now: input.now,
-    bookings: bookings.map((row) => ({
-      staffId: row.staffId,
-      startsAt: row.startsAt,
-      endsAt: row.occupiedUntil,
-      status: row.status,
-    })),
     allocations: allocations.map((row) => ({
       staffId: row.staffId,
       startsAt: row.occupiedFrom,
       endsAt: row.occupiedUntil,
     })),
-    envelopes: envelopes
-      .filter((row) => row.booking.staffId !== null)
+    gaps: gaps
+      .filter((row) => row.staffId !== null)
       .map((row) => ({
-        staffId: row.booking.staffId as string,
-        startsAt: row.envelopeFrom,
-        endsAt: row.envelopeUntil,
+        staffId: row.staffId as string,
+        startsAt: row.startsAt,
+        endsAt: row.endsAt,
       })),
     holds: holds.map((row) => ({
       staffId: row.staffId,
@@ -240,20 +208,11 @@ export async function calculateAvailabilityForStaff(
       startsAt: row.startsAt,
       endsAt: row.endsAt,
     })),
-    blocks: [
-      ...blocks.map((row) => ({
-        staffId: row.staffId,
-        startsAt: row.startsAt,
-        endsAt: row.endsAt,
-      })),
-      ...unreleasedGaps
-        .filter((row) => row.booking.staffId !== null)
-        .map((row) => ({
-          staffId: row.booking.staffId as string,
-          startsAt: row.startsAt,
-          endsAt: row.endsAt,
-        })),
-    ],
+    blocks: blocks.map((row) => ({
+      staffId: row.staffId,
+      startsAt: row.startsAt,
+      endsAt: row.endsAt,
+    })),
     closures: closures.map((row) => ({
       startsAt: row.startsAt,
       endsAt: row.endsAt,

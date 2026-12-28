@@ -27,6 +27,7 @@ import { resolveEffectiveService } from "./catalog";
 import { loadEffectiveScheduleWindows } from "./h3-schedules";
 import { hashIdempotencyRequest, IDEMPOTENCY_TTL_MS } from "./idempotency";
 import { cancelBookingInTransaction } from "./booking-lifecycle";
+import { deriveBookingDisplayStatus } from "./booking-status-view";
 import { requireUserPermission } from "./rbac";
 import {
   createResourceOnlyBookingInTx,
@@ -357,7 +358,7 @@ export async function previewSeries(
           archivedAt: true,
           priceCents: true,
           durationMinutes: true,
-          bufferMinutes: true,
+          bufferAfterMinutes: true,
           bufferBeforeMinutes: true,
           bookableOnline: true,
         },
@@ -384,7 +385,7 @@ export async function previewSeries(
           priceCents: service.priceCents,
           durationMinutes: service.durationMinutes,
           bufferBeforeMinutes: service.bufferBeforeMinutes,
-          bufferAfterMinutes: service.bufferMinutes,
+          bufferAfterMinutes: service.bufferAfterMinutes,
           bookableOnline: service.bookableOnline,
           active: service.active,
           archivedAt: service.archivedAt,
@@ -959,9 +960,28 @@ export async function cancelSeriesOccurrences(input: {
         cancelledSessionIds,
       };
     }
-    const bookings = await tx.booking.findMany({
+    const rawBookings = await tx.booking.findMany({
       where: { seriesId: series.id },
-      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+      include: {
+        items: {
+          orderBy: [{ order: "asc" }, { id: "asc" }],
+          select: { startsAt: true, fulfillment: true },
+        },
+      },
+    });
+    const startsAtOf = (row: (typeof rawBookings)[number]): Date | null => {
+      const active = row.items.filter((item) => item.fulfillment !== "cancelled");
+      const items = active.length > 0 ? active : row.items;
+      if (items.length === 0) return null;
+      return items.reduce(
+        (min, item) => (item.startsAt.getTime() < min.getTime() ? item.startsAt : min),
+        items[0]!.startsAt,
+      );
+    };
+    const bookings = [...rawBookings].sort((left, right) => {
+      const leftStart = startsAtOf(left)?.getTime() ?? Number.POSITIVE_INFINITY;
+      const rightStart = startsAtOf(right)?.getTime() ?? Number.POSITIVE_INFINITY;
+      return leftStart - rightStart || left.id.localeCompare(right.id);
     });
     let targetReference: (typeof bookings)[number] | undefined;
     if (input.mode !== "all") {
@@ -978,7 +998,8 @@ export async function cancelSeriesOccurrences(input: {
           "invalid",
         );
       }
-      if (targetReference.startsAt.getTime() <= now.getTime()) {
+      const targetStartsAt = startsAtOf(targetReference);
+      if (!targetStartsAt || targetStartsAt.getTime() <= now.getTime()) {
         throw new BookingError(
           "No se pueden cancelar ocurrencias pasadas de una serie.",
           "invalid",
@@ -986,16 +1007,25 @@ export async function cancelSeriesOccurrences(input: {
       }
     }
     const targets = bookings.filter((booking) => {
-      if (booking.status === "cancelled" || booking.status === "expired") {
+      const status = deriveBookingDisplayStatus({
+        commercialStatus: booking.commercialStatus,
+        fulfillmentStatus: booking.fulfillmentStatus,
+      });
+      if (status === "cancelled" || status === "expired") {
         return false;
       }
-      if (booking.startsAt.getTime() <= now.getTime()) {
+      const bookingStartsAt = startsAtOf(booking);
+      if (!bookingStartsAt || bookingStartsAt.getTime() <= now.getTime()) {
         // El pasado es inmutable: nunca se cancela ni se reprograma.
         return false;
       }
       if (input.mode === "all") return true;
       if (input.mode === "this") return booking.id === targetReference!.id;
-      return booking.startsAt.getTime() >= targetReference!.startsAt.getTime();
+      const referenceStartsAt = startsAtOf(targetReference!);
+      return (
+        Boolean(referenceStartsAt) &&
+        bookingStartsAt.getTime() >= referenceStartsAt!.getTime()
+      );
     });
     if (targets.length === 0) {
       throw new BookingError(
@@ -1015,14 +1045,27 @@ export async function cancelSeriesOccurrences(input: {
     }
     const remaining = await tx.booking.findMany({
       where: { seriesId: series.id },
-      select: { status: true, startsAt: true },
+      select: {
+        commercialStatus: true,
+        fulfillmentStatus: true,
+        items: {
+          orderBy: [{ order: "asc" }, { id: "asc" }],
+          select: { startsAt: true, fulfillment: true },
+        },
+      },
     });
-    const remainingActive = remaining.filter(
-      (row) => row.status !== "cancelled" && row.status !== "expired",
-    );
-    const hasFuture = remainingActive.some(
-      (row) => row.startsAt.getTime() > now.getTime(),
-    );
+    const remainingActive = remaining.filter((row) => {
+      const status = deriveBookingDisplayStatus({
+        commercialStatus: row.commercialStatus,
+        fulfillmentStatus: row.fulfillmentStatus,
+      });
+      return status !== "cancelled" && status !== "expired";
+    });
+    const hasFuture = remainingActive.some((row) => {
+      const active = row.items.filter((item) => item.fulfillment !== "cancelled");
+      const items = active.length > 0 ? active : row.items;
+      return items.some((item) => item.startsAt.getTime() > now.getTime());
+    });
     const existingConfig =
       series.config && typeof series.config === "object"
         ? (series.config as Record<string, unknown>)
@@ -1058,7 +1101,7 @@ export async function cancelSeriesOccurrences(input: {
           ? {
               endDate: new Date(
                 new Date(
-                  targetReference.startsAt.getTime() - 86_400_000,
+                  (startsAtOf(targetReference) ?? now).getTime() - 86_400_000,
                 )
                   .toISOString()
                   .slice(0, 10) + "T00:00:00.000Z",
@@ -1110,14 +1153,29 @@ export async function rescheduleSeriesOccurrence(input: {
       select: {
         id: true,
         seriesId: true,
-        startsAt: true,
         occurrenceKey: true,
+        items: {
+          orderBy: [{ order: "asc" }, { id: "asc" }],
+          select: { startsAt: true, fulfillment: true },
+        },
       },
     });
     if (!booking || !booking.seriesId) {
       throw new BookingError("La reserva no pertenece a una serie.", "invalid");
     }
-    if (booking.startsAt.getTime() <= now.getTime()) {
+    const bookingActiveItems = booking.items.filter(
+      (item) => item.fulfillment !== "cancelled",
+    );
+    const bookingItems =
+      bookingActiveItems.length > 0 ? bookingActiveItems : booking.items;
+    const bookingStartsAt = bookingItems[0]?.startsAt ?? null;
+    if (!bookingStartsAt) {
+      throw new BookingError(
+        "La reserva no tiene items para reprogramar.",
+        "invalid",
+      );
+    }
+    if (bookingStartsAt.getTime() <= now.getTime()) {
       throw new BookingError(
         "No se pueden modificar ocurrencias pasadas de una serie.",
         "invalid",
@@ -1139,7 +1197,14 @@ export async function rescheduleSeriesOccurrence(input: {
       actor,
       now,
     });
-    const newDate = dateInTimeZone(updated.startsAt, timezone);
+    let finalBooking = updated;
+    const newFirstItem = await tx.bookingItem.findFirst({
+      where: { bookingId: booking.id, fulfillment: { not: "cancelled" } },
+      orderBy: [{ order: "asc" }, { id: "asc" }],
+      select: { startsAt: true },
+    });
+    const newStartsAt = newFirstItem?.startsAt ?? input.startsAt;
+    const newDate = dateInTimeZone(newStartsAt, timezone);
     const occurrenceKey = `${booking.seriesId}:${newDate}`;
     if (occurrenceKey !== booking.occurrenceKey) {
       const clash = await tx.booking.findFirst({
@@ -1152,7 +1217,7 @@ export async function rescheduleSeriesOccurrence(input: {
           "conflict",
         );
       }
-      await tx.booking.update({
+      finalBooking = await tx.booking.update({
         where: { id: booking.id },
         data: { occurrenceKey },
       });
@@ -1165,18 +1230,18 @@ export async function rescheduleSeriesOccurrence(input: {
       reason: "Ocurrencia reprogramada",
       oldValues: {
         bookingId: booking.id,
-        startsAt: booking.startsAt,
+        startsAt: bookingStartsAt,
         occurrenceKey: booking.occurrenceKey,
       },
       newValues: {
         bookingId: booking.id,
-        startsAt: updated.startsAt,
+        startsAt: newStartsAt,
         occurrenceKey,
       },
       customerVisible: true,
       createdAt: now,
     });
-    return updated;
+    return finalBooking;
   });
 }
 

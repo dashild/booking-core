@@ -20,6 +20,37 @@ export class CustomerBlockError extends Error {
   }
 }
 
+export type CustomerContactLike = {
+  type: string;
+  value: string;
+  isPrimary: boolean;
+};
+
+/**
+ * Devuelve el contacto primario del tipo indicado. `CustomerContact` es la
+ * única autoridad de contacto: los consumidores no deben leer columnas
+ * inexistentes en `Customer` ni asumir que el primer contacto es el primario.
+ */
+export function getPrimaryCustomerContact(
+  contacts: readonly CustomerContactLike[] | null | undefined,
+  type: "phone" | "email",
+): CustomerContactLike | null {
+  if (!contacts || contacts.length === 0) return null;
+  return contacts.find((contact) => contact.type === type && contact.isPrimary) ?? null;
+}
+
+export function getPrimaryCustomerPhone(
+  contacts: readonly CustomerContactLike[] | null | undefined,
+): string | null {
+  return getPrimaryCustomerContact(contacts, "phone")?.value ?? null;
+}
+
+export function getPrimaryCustomerEmail(
+  contacts: readonly CustomerContactLike[] | null | undefined,
+): string | null {
+  return getPrimaryCustomerContact(contacts, "email")?.value ?? null;
+}
+
 export async function createCustomerWithContacts(
   db: DbClient,
   input: {
@@ -39,8 +70,6 @@ export async function createCustomerWithContacts(
     data: {
       firstName: input.firstName,
       lastName: input.lastName,
-      phone,
-      email,
       ...(input.userId ? { userId: input.userId } : {}),
       ...(input.internalNotes !== undefined ? { internalNotes: input.internalNotes } : {}),
     },
@@ -67,9 +96,11 @@ export async function createCustomerWithContacts(
 }
 
 /**
- * Mantiene la caché legacy Customer.phone/email y la tabla normalizada
- * CustomerContact sincronizadas. Los contactos permiten compartir teléfonos
- * entre clientes y distinguen valor explícito de ausencia.
+ * Mantiene la tabla normalizada CustomerContact como única autoridad de
+ * contacto del cliente. `Customer` no conserva columnas phone/email. Los
+ * contactos permiten compartir teléfonos entre clientes y distinguen valor
+ * explícito de ausencia. En creación y actualización canónica el teléfono
+ * primario sigue siendo obligatorio para clientes activos.
  */
 export async function syncPrimaryContacts(
   db: DbClient,
@@ -134,9 +165,9 @@ export function isCustomerOnlineBlocked(
 }
 
 /**
- * Busca un cliente activo con bloqueo online vigente cuyo correo (contacto
- * normalizado o campo legacy) coincide con el indicado. El teléfono no se usa
- * como identidad porque puede compartirse entre varias personas.
+ * Busca un cliente activo con bloqueo online vigente cuyo contacto de correo
+ * normalizado coincide con el indicado. El teléfono no se usa como identidad
+ * porque puede compartirse entre varias personas.
  */
 export async function findOnlineBlockedCustomerByEmail(
   db: DbClient,
@@ -161,20 +192,12 @@ export async function findOnlineBlockedCustomerByEmail(
   const contact = await db.customerContact.findFirst({
     where: {
       type: "email",
-      value: email,
+      value: { equals: email, mode: "insensitive" },
       customer: { is: blockedWhere },
     },
     select: { customerId: true },
   });
-  if (contact) return { id: contact.customerId };
-  const legacy = await db.customer.findFirst({
-    where: {
-      ...blockedWhere,
-      email: { equals: email, mode: "insensitive" },
-    },
-    select: { id: true },
-  });
-  return legacy ? { id: legacy.id } : null;
+  return contact ? { id: contact.customerId } : null;
 }
 
 /**
@@ -366,30 +389,17 @@ export async function detectCustomerDuplicates(input: {
       select: { customerId: true },
     });
     for (const row of contacts) add(row.customerId, "phone");
-    const legacy = await prisma.customer.findMany({
-      where: { phone, mergedIntoId: null },
-      select: { id: true },
-    });
-    for (const row of legacy) add(row.id, "phone");
   }
   if (email) {
     const contacts = await prisma.customerContact.findMany({
       where: {
         type: "email",
-        value: email,
+        value: { equals: email, mode: "insensitive" },
         customer: { mergedIntoId: null },
       },
       select: { customerId: true },
     });
     for (const row of contacts) add(row.customerId, "email");
-    const legacy = await prisma.customer.findMany({
-      where: {
-        email: { equals: email, mode: "insensitive" },
-        mergedIntoId: null,
-      },
-      select: { id: true },
-    });
-    for (const row of legacy) add(row.id, "email");
   }
 
   return Array.from(matches.entries())

@@ -19,7 +19,9 @@ import { Prisma } from "@prisma/client";
  * - Tokens/enlaces y verificación: BookingAccessToken, GuestVerification.
  * - Operación efímera/interna: Hold, IdempotencyRecord, RateLimitEvent,
  *   NotificationMessage, InternalNotification, CsvImportJob, CsvImportRow,
- *   CsvExportToken, RetentionRun.
+ *   CsvExportToken, RetentionRun. `Hold` queda excluido de la portabilidad:
+ *   su ocupación es efímera y se recalcula en destino; nunca viaja en el
+ *   paquete ni se reimporta.
  * - Privacidad/auditoría interna: PrivacyRequest, PrivacyRequestEvent,
  *   AnonymizationRecord, AuditEvent, AuditRedaction. El ledger append-only de
  *   auditoría puede contener motivos libres y referencias a usuarios/sesiones
@@ -32,12 +34,15 @@ import { Prisma } from "@prisma/client";
  *   `isForbiddenBusinessField` y quedan NULL al importar.
  * - `MediaAsset.data` no va dentro del NDJSON; los bytes viajan como ficheros
  *   binarios `media/<id>.bin` con checksum SHA-256 en el manifiesto.
- * - `StaffServiceLegacyLink` representa la tabla puente legacy `_ServiceToStaff`
- *   que el resolver público de profesionales sigue usando; se exporta e importa
- *   junto a `StaffService` para no romper compatibilidad tras un restore.
+ * - Formato v2 (modelo único): `StaffService` es la única autoridad del
+ *   catálogo profesional-servicio; la tabla puente legacy `_ServiceToStaff`
+ *   (`StaffServiceLegacyLink`) se elimina del paquete. `Booking` no conserva
+ *   columnas legacy: su ocupación y snapshot viven en `BookingItem`,
+ *   `StaffAllocation`, `BookingEnvelope`, `BookingGap` y los snapshots de
+ *   ítem. `CustomerContact` es la única autoridad de contacto del cliente.
  */
 
-export const BUSINESS_EXPORT_FORMAT_VERSION = 1 as const;
+export const BUSINESS_EXPORT_FORMAT_VERSION = 2 as const;
 export const BUSINESS_EXPORT_APP = "booking-core";
 /** Sincronizado con package.json (manifestVersion/app package version). */
 export const BUSINESS_EXPORT_DEFAULT_VERSION = "1.0.0-dev.1";
@@ -313,6 +318,7 @@ export const BUSINESS_EXPORT_ENTITIES: readonly BusinessEntityDefinition[] = [
     model: "StaffService",
     table: "StaffService",
     primaryKey: ["id"],
+    uniqueKeys: [["staffId", "serviceId"]],
     references: [
       { field: "staffId", entity: "Staff", optional: false },
       { field: "serviceId", entity: "Service", optional: false },
@@ -330,17 +336,6 @@ export const BUSINESS_EXPORT_ENTITIES: readonly BusinessEntityDefinition[] = [
         optional: false,
       },
       { field: "variantId", entity: "ServiceVariant", optional: false },
-    ],
-  },
-  {
-    name: "StaffServiceLegacyLink",
-    table: "_ServiceToStaff",
-    primaryKey: ["serviceId", "staffId"],
-    explicitColumns: ["serviceId", "staffId"],
-    columnMap: { serviceId: "A", staffId: "B" },
-    references: [
-      { field: "serviceId", entity: "Service", optional: false },
-      { field: "staffId", entity: "Staff", optional: false },
     ],
   },
   {
@@ -384,6 +379,7 @@ export const BUSINESS_EXPORT_ENTITIES: readonly BusinessEntityDefinition[] = [
     model: "CustomerContact",
     table: "CustomerContact",
     primaryKey: ["id"],
+    uniqueKeys: [["customerId", "type", "value"]],
     references: [{ field: "customerId", entity: "Customer", optional: false }],
   },
   {
@@ -456,8 +452,6 @@ export const BUSINESS_EXPORT_ENTITIES: readonly BusinessEntityDefinition[] = [
     primaryKey: ["id"],
     references: [
       { field: "customerId", entity: "Customer", optional: false },
-      { field: "staffId", entity: "Staff", optional: true },
-      { field: "serviceId", entity: "Service", optional: false },
       { field: "packId", entity: "Pack", optional: true },
       { field: "seriesId", entity: "Series", optional: true },
     ],
@@ -467,6 +461,7 @@ export const BUSINESS_EXPORT_ENTITIES: readonly BusinessEntityDefinition[] = [
     model: "BookingItem",
     table: "BookingItem",
     primaryKey: ["id"],
+    uniqueKeys: [["bookingId", "order"]],
     references: [
       { field: "bookingId", entity: "Booking", optional: false },
       { field: "serviceId", entity: "Service", optional: false },
@@ -490,14 +485,21 @@ export const BUSINESS_EXPORT_ENTITIES: readonly BusinessEntityDefinition[] = [
     model: "BookingEnvelope",
     table: "BookingEnvelope",
     primaryKey: ["id"],
-    references: [{ field: "bookingId", entity: "Booking", optional: false }],
+    uniqueKeys: [["bookingId"]],
+    references: [
+      { field: "bookingId", entity: "Booking", optional: false },
+      { field: "staffId", entity: "Staff", optional: true },
+    ],
   },
   {
     name: "BookingGap",
     model: "BookingGap",
     table: "BookingGap",
     primaryKey: ["id"],
-    references: [{ field: "bookingId", entity: "Booking", optional: false }],
+    references: [
+      { field: "bookingId", entity: "Booking", optional: false },
+      { field: "staffId", entity: "Staff", optional: true },
+    ],
   },
   {
     name: "ResourceExclusiveAllocation",

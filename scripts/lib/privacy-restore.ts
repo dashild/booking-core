@@ -189,6 +189,8 @@ export const PRIVACY_RESIDUAL_CATEGORIES = [
   "CustomerMerge",
   "Booking",
   "BookingItem",
+  "StaffAllocation",
+  "BookingGap",
   "BookingEvent",
   "BookingBeneficiary",
   "NotificationMessage",

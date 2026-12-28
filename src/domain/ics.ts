@@ -1,11 +1,12 @@
 import type {
-  BookingStatus,
   BookingSource,
   GroupSession,
   GroupSessionVisibility,
+  Prisma,
 } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
+import { deriveBookingDisplayStatus, type BookingDisplayStatus } from "./booking-status-view";
 
 export type IcsLocale = "es" | "en";
 
@@ -77,7 +78,7 @@ export function icsLocaleFrom(locale: string | null | undefined): IcsLocale {
 }
 
 export function bookingStatusToIcsStatus(
-  status: BookingStatus,
+  status: BookingDisplayStatus,
 ): IcsCalendarEvent["status"] {
   if (status === "cancelled" || status === "expired") return "CANCELLED";
   if (status === "pending") return "TENTATIVE";
@@ -158,7 +159,7 @@ export function businessLocation(
 export interface BookingIcsSource {
   id: string;
   reference: string;
-  status: BookingStatus;
+  status: BookingDisplayStatus;
   startsAt: Date;
   endsAt: Date;
   version: number;
@@ -235,61 +236,156 @@ export async function loadIcsBusiness(): Promise<IcsBusinessInfo & {
   };
 }
 
+type IcsItemRow = {
+  id: string;
+  order: number;
+  startsAt: Date;
+  endsAt: Date;
+  fulfillment: "scheduled" | "in_progress" | "completed" | "no_show" | "interrupted" | "cancelled";
+  serviceNameSnapshot: string;
+  staffId: string | null;
+  staffNameSnapshot: string | null;
+  service: { name: string };
+  staff: { firstName: string; lastName: string } | null;
+};
+
+type IcsBookingRow = {
+  id: string;
+  reference: string;
+  commercialStatus: "pending" | "confirmed" | "cancelled" | "expired";
+  fulfillmentStatus: "scheduled" | "in_progress" | "completed" | "no_show" | "interrupted" | "cancelled";
+  version: number;
+  updatedAt: Date;
+  customerNotes: string | null;
+  internalNotes: string | null;
+  seriesId: string | null;
+  occurrenceKey: string | null;
+  items: IcsItemRow[];
+  envelope: {
+    envelopeFrom: Date;
+    envelopeUntil: Date;
+    staffId: string | null;
+    staff: { firstName: string; lastName: string } | null;
+  } | null;
+  allocations: Array<{
+    staffId: string;
+    staff: { firstName: string; lastName: string };
+  }>;
+};
+
+const ICS_BOOKING_SELECT = {
+  id: true,
+  reference: true,
+  commercialStatus: true,
+  fulfillmentStatus: true,
+  version: true,
+  updatedAt: true,
+  customerNotes: true,
+  internalNotes: true,
+  seriesId: true,
+  occurrenceKey: true,
+  items: {
+    orderBy: [{ order: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      order: true,
+      startsAt: true,
+      endsAt: true,
+      fulfillment: true,
+      serviceNameSnapshot: true,
+      staffId: true,
+      staffNameSnapshot: true,
+      service: { select: { name: true } },
+      staff: { select: { firstName: true, lastName: true } },
+    },
+  },
+  envelope: {
+    select: {
+      envelopeFrom: true,
+      envelopeUntil: true,
+      staffId: true,
+      staff: { select: { firstName: true, lastName: true } },
+    },
+  },
+  allocations: {
+    where: { releasedAt: null },
+    orderBy: { createdAt: "asc" },
+    select: {
+      staffId: true,
+      staff: { select: { firstName: true, lastName: true } },
+    },
+  },
+} satisfies Prisma.BookingSelect;
+
+function fullName(staff: { firstName: string; lastName: string } | null | undefined): string | null {
+  return staff ? `${staff.firstName} ${staff.lastName}`.trim() : null;
+}
+
+function mapBookingToIcsSource(booking: IcsBookingRow): BookingIcsSource {
+  const activeItems = booking.items.filter((item) => item.fulfillment !== "cancelled");
+  const items = activeItems.length > 0 ? activeItems : booking.items;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const serviceNames = [
+    ...new Set(
+      items
+        .map((item) => item.serviceNameSnapshot || item.service.name)
+        .filter((name): name is string => Boolean(name?.trim())),
+    ),
+  ];
+  const staffNames = [
+    ...new Set(
+      items
+        .map((item) => item.staffNameSnapshot?.trim() || fullName(item.staff))
+        .filter((name): name is string => Boolean(name)),
+    ),
+  ];
+  const fallbackStaff =
+    fullName(booking.envelope?.staff) ??
+    fullName(booking.allocations[0]?.staff) ??
+    null;
+  return {
+    id: booking.id,
+    reference: booking.reference,
+    status: deriveBookingDisplayStatus({
+      commercialStatus: booking.commercialStatus,
+      fulfillmentStatus: booking.fulfillmentStatus,
+    }),
+    startsAt: first?.startsAt ?? booking.envelope?.envelopeFrom ?? booking.updatedAt,
+    endsAt: last?.endsAt ?? booking.envelope?.envelopeUntil ?? booking.updatedAt,
+    version: booking.version,
+    updatedAt: booking.updatedAt,
+    serviceName:
+      serviceNames.length > 0
+        ? serviceNames.join(" + ")
+        : first?.service.name ?? "Reserva",
+    seriesId: booking.seriesId,
+    occurrenceKey: booking.occurrenceKey,
+    staffName:
+      staffNames.length > 0 ? staffNames.join(", ") : fallbackStaff,
+    customerNotes: booking.customerNotes,
+    internalNotes: booking.internalNotes,
+  };
+}
+
 export async function generateBookingIcs(
   bookingId: string,
   options: { locale?: string | null; now?: Date } = {},
 ): Promise<{ ics: string; filename: string; reference: string } | null> {
   const booking = await prisma.booking.findUnique({
     where: { id: bookingId },
-    select: {
-      id: true,
-      reference: true,
-      status: true,
-      startsAt: true,
-      endsAt: true,
-      version: true,
-      updatedAt: true,
-      customerNotes: true,
-      internalNotes: true,
-      seriesId: true,
-      occurrenceKey: true,
-      service: { select: { name: true } },
-      staff: { select: { firstName: true, lastName: true } },
-      items: {
-        orderBy: { order: "asc" },
-        take: 1,
-        select: { serviceNameSnapshot: true },
-      },
-    },
+    select: ICS_BOOKING_SELECT,
   });
   if (!booking) return null;
   const business = await loadIcsBusiness();
   const locale = icsLocaleFrom(options.locale ?? business.locale);
-  const staffName = booking.staff
-    ? `${booking.staff.firstName} ${booking.staff.lastName}`.trim()
-    : null;
   const ics = generateIcs({
     locale,
     events: [
       buildBookingEvent({
         locale,
         business,
-        booking: {
-          id: booking.id,
-          reference: booking.reference,
-          status: booking.status,
-          startsAt: booking.startsAt,
-          endsAt: booking.endsAt,
-          version: booking.version,
-          updatedAt: booking.updatedAt,
-          serviceName:
-            booking.items[0]?.serviceNameSnapshot ?? booking.service.name,
-          seriesId: booking.seriesId,
-          occurrenceKey: booking.occurrenceKey,
-          staffName,
-          customerNotes: booking.customerNotes,
-          internalNotes: booking.internalNotes,
-        },
+        booking: mapBookingToIcsSource(booking),
       }),
     ],
   });
@@ -417,53 +513,26 @@ export async function generateSeriesIcs(
       customerId: true,
       staffId: true,
       bookings: {
-        orderBy: [{ startsAt: "asc" }, { id: "asc" }],
-        select: {
-          id: true,
-          reference: true,
-          status: true,
-          startsAt: true,
-          endsAt: true,
-          version: true,
-          updatedAt: true,
-          seriesId: true,
-          occurrenceKey: true,
-          service: { select: { name: true } },
-          staff: { select: { firstName: true, lastName: true } },
-          items: {
-            orderBy: { order: "asc" },
-            take: 1,
-            select: { serviceNameSnapshot: true },
-          },
-        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: ICS_BOOKING_SELECT,
       },
     },
   });
   if (!series) return null;
   const business = await loadIcsBusiness();
   const locale = icsLocaleFrom(business.locale);
-  const events: IcsCalendarEvent[] = series.bookings.map((booking) =>
-    buildBookingEvent({
-      locale,
-      business,
-      booking: {
-        id: booking.id,
-        reference: booking.reference,
-        status: booking.status,
-        startsAt: booking.startsAt,
-        endsAt: booking.endsAt,
-        version: booking.version,
-        updatedAt: booking.updatedAt,
-        serviceName:
-          booking.items[0]?.serviceNameSnapshot ?? booking.service.name,
-        seriesId: booking.seriesId ?? series.id,
-        occurrenceKey: booking.occurrenceKey,
-        staffName: booking.staff
-          ? `${booking.staff.firstName} ${booking.staff.lastName}`.trim()
-          : null,
-      },
-    }),
-  );
+  const events: IcsCalendarEvent[] = series.bookings
+    .map((booking) =>
+      buildBookingEvent({
+        locale,
+        business,
+        booking: {
+          ...mapBookingToIcsSource(booking),
+          seriesId: booking.seriesId ?? series.id,
+        },
+      }),
+    )
+    .sort((left, right) => left.startsAt.getTime() - right.startsAt.getTime());
   if (events.length === 0) {
     // Serie aún sin ocurrencias materializadas: el archivo sigue siendo válido.
     events.push({

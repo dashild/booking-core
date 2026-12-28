@@ -11,7 +11,7 @@ export interface ResolvedStaffService {
     slug: string;
     priceCents: number;
     durationMinutes: number;
-    bufferMinutes: number;
+    bufferAfterMinutes: number;
     bufferBeforeMinutes: number;
     active: boolean;
     bookableOnline: boolean;
@@ -38,7 +38,7 @@ export interface ResolvedStaffService {
 function baseServiceValues(service: {
   priceCents: number;
   durationMinutes: number;
-  bufferMinutes: number;
+  bufferAfterMinutes: number;
   bufferBeforeMinutes: number;
   bookableOnline: boolean;
   active: boolean;
@@ -48,7 +48,7 @@ function baseServiceValues(service: {
     priceCents: service.priceCents,
     durationMinutes: service.durationMinutes,
     bufferBeforeMinutes: service.bufferBeforeMinutes,
-    bufferAfterMinutes: service.bufferMinutes,
+    bufferAfterMinutes: service.bufferAfterMinutes,
     bookableOnline: service.bookableOnline,
     active: service.active,
     archivedAt: service.archivedAt,
@@ -71,7 +71,7 @@ export async function resolveStaffService(
       slug: true,
       priceCents: true,
       durationMinutes: true,
-      bufferMinutes: true,
+      bufferAfterMinutes: true,
       bufferBeforeMinutes: true,
       active: true,
       bookableOnline: true,
@@ -193,7 +193,7 @@ export async function resolveEffectiveForStaffIds(
     select: {
       priceCents: true,
       durationMinutes: true,
-      bufferMinutes: true,
+      bufferAfterMinutes: true,
       bufferBeforeMinutes: true,
       bookableOnline: true,
       active: true,

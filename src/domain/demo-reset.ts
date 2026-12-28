@@ -129,6 +129,8 @@ export async function resetDemoData(
 
   await prisma.$transaction(
     async (tx) => {
+      // Serializa reset con seed/cleanup cooperantes sobre la misma base demo.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(734002026)`;
       await tx.$executeRawUnsafe(TRUNCATE_DEMO_SQL);
       await tx.role.deleteMany({ where: { builtIn: false } });
 

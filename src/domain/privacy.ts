@@ -21,7 +21,11 @@ import {
   writeAuditEvent,
   type AuditActorInput,
 } from "./audit";
-import { syncPrimaryContacts } from "./customer-contacts";
+import {
+  getPrimaryCustomerEmail,
+  getPrimaryCustomerPhone,
+  syncPrimaryContacts,
+} from "./customer-contacts";
 import { normalizePhone } from "./phone";
 import {
   loadAuthorization,
@@ -841,6 +845,9 @@ const ANONYMIZATION_TABLES = [
   "CustomerMerge",
   "Booking",
   "BookingItem",
+  "StaffAllocation",
+  "BookingEnvelope",
+  "BookingGap",
   "BookingEvent",
   "BookingBeneficiary",
   "Series",
@@ -868,8 +875,6 @@ export const ANONYMIZATION_TABLES_LIST: readonly string[] = ANONYMIZATION_TABLES
 export const ANONYMIZATION_FIELDS: readonly string[] = [
   "Customer.firstName",
   "Customer.lastName",
-  "Customer.phone",
-  "Customer.email",
   "Customer.internalNotes",
   "Customer.active",
   "Customer.onlineBookingBlocked",
@@ -900,12 +905,14 @@ export const ANONYMIZATION_FIELDS: readonly string[] = [
   "Booking.customerNotes",
   "Booking.internalNotes",
   "Booking.cancellationReason",
-  "Booking.interruptionReason",
   "Booking.guestVerificationRequired",
   "Booking.guestEmailVerifiedAt",
   "Booking.guestVerificationExpiresAt",
   "Booking.idempotencyKey",
   "BookingItem.cancellationReason",
+  "BookingItem.interruptionReason",
+  "StaffAllocation.releaseReason",
+  "BookingGap.reason",
   "BookingEvent.reason",
   "BookingBeneficiary.firstName",
   "BookingBeneficiary.lastName",
@@ -957,10 +964,6 @@ const ANONYMIZED_CUSTOMER_FIRST_NAME = "Cliente";
 const ANONYMIZED_CUSTOMER_LAST_NAME = "Anonimizado";
 const ANONYMIZED_BENEFICIARY_FIRST_NAME = "Beneficiario";
 const ANONYMIZED_ACCOUNT_NAME = "Cuenta anonimizada";
-
-function anonymizedCustomerPhone(customerId: string): string {
-  return `redacted:${customerId}`;
-}
 
 function anonymizedContactValue(contactId: string): string {
   return `redacted:${contactId}`;
@@ -1559,12 +1562,7 @@ async function scrubCustomerInTransaction(
   input: { customerId: string; userId: string | null; now: Date },
 ): Promise<PrivacyScrubCounts> {
   const { customerId, userId, now } = input;
-  const phonePlaceholder = anonymizedCustomerPhone(customerId);
 
-  const currentCustomer = await tx.customer.findUnique({
-    where: { id: customerId },
-    select: { email: true, phone: true },
-  });
   const userBeforeScrub = userId
     ? await tx.user.findUnique({
         where: { id: userId },
@@ -1572,34 +1570,28 @@ async function scrubCustomerInTransaction(
       })
     : null;
 
-  // Se guardan tipo/primario/valor antes del update de Customer porque el
-  // trigger `sync_customer_primary_contacts` inserta/actualiza contactos con
-  // IDs deterministas. Después se recrean los contactos con IDs aleatorios y
-  // valor redactado para no colisionar con una restauración posterior de PII.
+  // Se guardan tipo/primario/fecha antes de borrar los contactos: se recrean
+  // con IDs aleatorios y valor redactado para no colisionar con una
+  // restauración posterior de PII. CustomerContact es la única autoridad de
+  // contacto; Customer no conserva columnas phone/email.
   const existingContacts = await tx.customerContact.findMany({
     where: { customerId },
     orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
     select: { type: true, value: true, isPrimary: true, createdAt: true },
   });
   const customerEmails = [
-    ...(currentCustomer?.email ? [currentCustomer.email] : []),
     ...(userBeforeScrub?.email ? [userBeforeScrub.email] : []),
     ...existingContacts
       .filter((contact) => contact.type === "email")
       .map((contact) => contact.value),
   ];
-  const customerPhones = [
-    ...(currentCustomer?.phone ? [currentCustomer.phone] : []),
-    ...existingContacts
-      .filter((contact) => contact.type === "phone")
-      .map((contact) => contact.value),
-  ];
+  const customerPhones = existingContacts
+    .filter((contact) => contact.type === "phone")
+    .map((contact) => contact.value);
 
   const customerData: Prisma.CustomerUpdateInput = {
     firstName: ANONYMIZED_CUSTOMER_FIRST_NAME,
     lastName: ANONYMIZED_CUSTOMER_LAST_NAME,
-    phone: phonePlaceholder,
-    email: null,
     internalNotes: null,
     active: false,
     onlineBookingBlocked: false,
@@ -1608,7 +1600,7 @@ async function scrubCustomerInTransaction(
     onlineBookingBlockedAt: null,
     onlineBookingBlockedById: null,
     locale: null,
-    identityStatus: "legacy_unverified",
+    identityStatus: "unverified",
   };
   if (userId) {
     customerData.user = { disconnect: true };
@@ -1618,8 +1610,8 @@ async function scrubCustomerInTransaction(
     data: customerData,
   });
 
-  // Elimina todos los contactos (incluidos los creados por el trigger) y sus
-  // verificaciones; se recrean redactados conservando tipo/primario.
+  // Elimina los contactos y sus verificaciones; se recrean redactados
+  // conservando tipo/primario.
   await tx.customerContactVerification.deleteMany({
     where: { contact: { customerId } },
   });
@@ -1723,7 +1715,6 @@ async function scrubCustomerInTransaction(
       customerNotes: null,
       internalNotes: null,
       cancellationReason: null,
-      interruptionReason: null,
       guestVerificationRequired: false,
       guestEmailVerifiedAt: null,
       guestVerificationExpiresAt: null,
@@ -1733,7 +1724,15 @@ async function scrubCustomerInTransaction(
   if (bookingIds.length > 0) {
     await tx.bookingItem.updateMany({
       where: { bookingId: { in: bookingIds } },
-      data: { cancellationReason: null },
+      data: { cancellationReason: null, interruptionReason: null },
+    });
+    await tx.staffAllocation.updateMany({
+      where: { bookingId: { in: bookingIds } },
+      data: { releaseReason: null },
+    });
+    await tx.bookingGap.updateMany({
+      where: { bookingId: { in: bookingIds } },
+      data: { reason: null },
     });
     await tx.bookingEvent.updateMany({
       where: { bookingId: { in: bookingIds } },
@@ -1876,6 +1875,8 @@ async function scrubCustomerInTransaction(
     await tx.session.deleteMany({ where: { userId: user.id } });
     await tx.account.deleteMany({ where: { userId: user.id } });
     await tx.twoFactor.deleteMany({ where: { userId: user.id } });
+    await tx.passkey.deleteMany({ where: { userId: user.id } });
+    await tx.recoveryCode.deleteMany({ where: { userId: user.id } });
     const verificationWhere: Prisma.VerificationWhereInput[] = [
       { value: user.id },
     ];
@@ -1914,8 +1915,6 @@ async function customerHasResidualPii(
     select: {
       firstName: true,
       lastName: true,
-      phone: true,
-      email: true,
       internalNotes: true,
       active: true,
       onlineBookingBlocked: true,
@@ -1932,8 +1931,6 @@ async function customerHasResidualPii(
   if (
     customer.firstName !== ANONYMIZED_CUSTOMER_FIRST_NAME ||
     customer.lastName !== ANONYMIZED_CUSTOMER_LAST_NAME ||
-    customer.phone !== anonymizedCustomerPhone(customerId) ||
-    customer.email !== null ||
     customer.internalNotes !== null ||
     customer.active !== false ||
     customer.onlineBookingBlocked !== false ||
@@ -1943,7 +1940,7 @@ async function customerHasResidualPii(
     customer.onlineBookingBlockedById !== null ||
     customer.locale !== null ||
     customer.userId !== null ||
-    customer.identityStatus !== "legacy_unverified"
+    customer.identityStatus !== "unverified"
   ) {
     return true;
   }
@@ -1955,18 +1952,12 @@ async function customerHasResidualPii(
   const residualCsvIdentity: CustomerCsvFilterIdentity = {
     customerId,
     userId,
-    emails: [
-      ...(customer.email ? [customer.email] : []),
-      ...contacts
-        .filter((contact) => contact.type === "email")
-        .map((contact) => contact.value),
-    ],
-    phones: [
-      ...(customer.phone ? [customer.phone] : []),
-      ...contacts
-        .filter((contact) => contact.type === "phone")
-        .map((contact) => contact.value),
-    ],
+    emails: contacts
+      .filter((contact) => contact.type === "email")
+      .map((contact) => contact.value),
+    phones: contacts
+      .filter((contact) => contact.type === "phone")
+      .map((contact) => contact.value),
   };
   if (
     contacts.some(
@@ -2089,7 +2080,6 @@ async function customerHasResidualPii(
         { customerNotes: { not: null } },
         { internalNotes: { not: null } },
         { cancellationReason: { not: null } },
-        { interruptionReason: { not: null } },
         { guestVerificationRequired: true },
         { guestEmailVerifiedAt: { not: null } },
         { guestVerificationExpiresAt: { not: null } },
@@ -2101,7 +2091,23 @@ async function customerHasResidualPii(
   if (booking) return true;
   if (
     (await tx.bookingItem.count({
-      where: { booking: { customerId }, cancellationReason: { not: null } },
+      where: {
+        booking: { customerId },
+        OR: [
+          { cancellationReason: { not: null } },
+          { interruptionReason: { not: null } },
+        ],
+      },
+    })) > 0
+  ) {
+    return true;
+  }
+  if (
+    (await tx.staffAllocation.count({
+      where: { booking: { customerId }, releaseReason: { not: null } },
+    })) > 0 ||
+    (await tx.bookingGap.count({
+      where: { booking: { customerId }, reason: { not: null } },
     })) > 0
   ) {
     return true;
@@ -2295,7 +2301,9 @@ async function customerHasResidualPii(
     if (
       (await tx.session.count({ where: { userId } })) > 0 ||
       (await tx.account.count({ where: { userId } })) > 0 ||
-      (await tx.twoFactor.count({ where: { userId } })) > 0
+      (await tx.twoFactor.count({ where: { userId } })) > 0 ||
+      (await tx.passkey.count({ where: { userId } })) > 0 ||
+      (await tx.recoveryCode.count({ where: { userId } })) > 0
     ) {
       return true;
     }
@@ -2327,9 +2335,11 @@ async function rectifyCustomerDataInTransaction(
       id: true,
       firstName: true,
       lastName: true,
-      phone: true,
-      email: true,
       locale: true,
+      contacts: {
+        where: { isPrimary: true },
+        select: { type: true, value: true, isPrimary: true },
+      },
     },
   });
   if (!customer) {
@@ -2349,11 +2359,17 @@ async function rectifyCustomerDataInTransaction(
   const before = {
     firstName: customer.firstName,
     lastName: customer.lastName,
-    phone: customer.phone,
-    email: customer.email ?? null,
+    phone: getPrimaryCustomerPhone(customer.contacts),
+    email: getPrimaryCustomerEmail(customer.contacts),
     locale: customer.locale ?? null,
   };
-  const after = { ...before, ...normalized };
+  const after: typeof before = {
+    firstName: normalized.firstName ?? before.firstName,
+    lastName: normalized.lastName ?? before.lastName,
+    phone: normalized.phone !== undefined ? normalized.phone : before.phone,
+    email: normalized.email !== undefined ? normalized.email : before.email,
+    locale: normalized.locale !== undefined ? normalized.locale : before.locale,
+  };
   const changedFields = computeChangedFields(before, after);
   if (changedFields.length === 0) {
     throw new PrivacyError("No hay cambios que aplicar.");
@@ -2365,10 +2381,6 @@ async function rectifyCustomerDataInTransaction(
   if (changedFields.includes("lastName")) {
     data.lastName = normalized.lastName!;
   }
-  if (changedFields.includes("phone")) {
-    data.phone = normalized.phone!;
-  }
-  if (changedFields.includes("email")) data.email = normalized.email ?? null;
   if (changedFields.includes("locale")) data.locale = normalized.locale ?? null;
   await tx.customer.update({ where: { id: customer.id }, data });
 
@@ -2376,12 +2388,12 @@ async function rectifyCustomerDataInTransaction(
     await syncPrimaryContacts(tx, customer.id, {
       phone: normalized.phone ?? null,
     });
-    if (normalized.phone && normalized.phone !== customer.phone) {
+    if (before.phone && normalized.phone && normalized.phone !== before.phone) {
       await tx.customerContact.deleteMany({
         where: {
           customerId: customer.id,
           type: "phone",
-          value: customer.phone,
+          value: before.phone,
         },
       });
     }
@@ -2390,7 +2402,7 @@ async function rectifyCustomerDataInTransaction(
     await syncPrimaryContacts(tx, customer.id, {
       email: normalized.email ?? null,
     });
-    const oldEmail = customer.email;
+    const oldEmail = before.email;
     if (
       oldEmail &&
       oldEmail.trim().toLowerCase() !== (normalized.email ?? "")
@@ -2414,9 +2426,9 @@ async function rectifyCustomerDataInTransaction(
     actor: input.actor,
     reason: "Rectificación de datos del cliente",
     oldValues: {
-      hasPhone: Boolean(customer.phone),
-      hasEmail: Boolean(customer.email),
-      locale: customer.locale ?? null,
+      hasPhone: Boolean(before.phone),
+      hasEmail: Boolean(before.email),
+      locale: before.locale,
       changedFields,
     },
     newValues: {
@@ -2466,6 +2478,12 @@ export async function rectifyCustomerData(input: {
       now,
     });
   });
+}
+
+function storedAnonymizedUserId(scope: Prisma.JsonValue | null | undefined): string | null {
+  if (!scope || typeof scope !== "object" || Array.isArray(scope)) return null;
+  const value = (scope as Record<string, unknown>).userId;
+  return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 async function anonymizeCustomerInTransaction(
@@ -2538,9 +2556,11 @@ async function anonymizeCustomerInTransaction(
   const existing = await tx.anonymizationRecord.findFirst({
     where: { customerId: customer.id },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, fields: true },
+    select: { id: true, fields: true, scope: true },
   });
-  const residual = await customerHasResidualPii(tx, customer.id, customer.userId);
+  const anonymizedUserId =
+    customer.userId ?? storedAnonymizedUserId(existing?.scope ?? null);
+  const residual = await customerHasResidualPii(tx, customer.id, anonymizedUserId);
   if (existing && !residual) {
     return {
       recordId: existing.id,
@@ -2556,7 +2576,7 @@ async function anonymizeCustomerInTransaction(
 
   const scrubCounts = await scrubCustomerInTransaction(tx, {
     customerId: customer.id,
-    userId: customer.userId,
+    userId: anonymizedUserId,
     now,
   });
 
@@ -2565,7 +2585,14 @@ async function anonymizeCustomerInTransaction(
     recordId = existing.id;
     await tx.anonymizationRecord.update({
       where: { id: existing.id },
-      data: { reappliedAt: now },
+      data: {
+        reappliedAt: now,
+        scope: {
+          tables: [...ANONYMIZATION_TABLES],
+          version: 2,
+          userId: anonymizedUserId,
+        },
+      },
     });
   } else {
     const created = await tx.anonymizationRecord.create({
@@ -2573,7 +2600,11 @@ async function anonymizeCustomerInTransaction(
         customerId: customer.id,
         requestId: input.requestId ?? null,
         actorUserId: input.actorUserId ?? null,
-        scope: { tables: [...ANONYMIZATION_TABLES], version: 1 },
+        scope: {
+          tables: [...ANONYMIZATION_TABLES],
+          version: 2,
+          userId: anonymizedUserId,
+        },
         fields: [...ANONYMIZATION_FIELDS],
         createdAt: now,
       },
@@ -2662,7 +2693,7 @@ export async function reapplyPrivacyAnonymizations(input: {
   const records = await prisma.anonymizationRecord.findMany({
     where: { customerId: { not: null } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, customerId: true, requestId: true },
+    select: { id: true, customerId: true, requestId: true, scope: true },
   });
   let checked = 0;
   let reapplied = 0;
@@ -2680,15 +2711,17 @@ export async function reapplyPrivacyAnonymizations(input: {
         select: { id: true, userId: true },
       });
       if (!customer) return null;
+      const anonymizedUserId =
+        customer.userId ?? storedAnonymizedUserId(record.scope);
       const residual = await customerHasResidualPii(
         tx,
         customer.id,
-        customer.userId,
+        anonymizedUserId,
       );
       if (!residual) return null;
       const scrubCounts = await scrubCustomerInTransaction(tx, {
         customerId: customer.id,
-        userId: customer.userId,
+        userId: anonymizedUserId,
         now,
       });
       await tx.anonymizationRecord.update({

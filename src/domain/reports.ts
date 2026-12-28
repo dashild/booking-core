@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 
-import type { BookingStatus } from "@prisma/client";
 import { Temporal } from "@js-temporal/polyfill";
 
 import { prisma } from "../lib/prisma";
@@ -20,6 +19,7 @@ import {
   type ResolvedPeriodFilters,
   type StaffProductivityRow,
 } from "./dashboard-metrics";
+import type { BookingDisplayStatus } from "./booking-status-view";
 import { currentUserCan, PermissionDeniedError } from "./rbac";
 import {
   buildReportDownloadHeaders,
@@ -234,7 +234,7 @@ export interface NormalizedReportFilters {
   serviceId: string | null;
   resourceId: string | null;
   categoryId: string | null;
-  status: BookingStatus | null;
+  status: BookingDisplayStatus | null;
   compare: boolean;
 }
 
@@ -319,14 +319,14 @@ export function parseReportFilters(
   ) {
     invalidFilters("El rango de fechas está invertido.");
   }
-  let status: BookingStatus | null = null;
+  let status: BookingDisplayStatus | null = null;
   if (source.status !== undefined && source.status !== null && source.status !== "") {
     if (typeof source.status !== "string") invalidFilters("Estado no válido.");
     const candidate = source.status.trim();
     if (!(ALL_BOOKING_STATUSES as readonly string[]).includes(candidate)) {
       invalidFilters("Estado no válido.");
     }
-    status = candidate as BookingStatus;
+    status = candidate as BookingDisplayStatus;
   }
   return {
     from,
@@ -403,7 +403,7 @@ function localized(locale: ReportLocale, es: string, en: string): string {
   return locale === "es" ? es : en;
 }
 
-const STATUS_LABELS: Record<BookingStatus, ReportLocalizedText> = {
+const STATUS_LABELS: Record<BookingDisplayStatus, ReportLocalizedText> = {
   pending: { es: "Pendiente", en: "Pending" },
   confirmed: { es: "Confirmada", en: "Confirmed" },
   in_progress: { es: "En curso", en: "In progress" },
@@ -1786,7 +1786,7 @@ export interface ReportFormOptions {
   services: Array<{ id: string; name: string }>;
   resources: Array<{ id: string; name: string; kind: string }>;
   categories: Array<{ id: string; name: string }>;
-  statuses: readonly BookingStatus[];
+  statuses: readonly BookingDisplayStatus[];
 }
 
 /** Opciones seguras de filtros para la página/API según permisos y scope. */
@@ -2142,7 +2142,7 @@ export function formatReportCellValue(
 
 /** Etiqueta localizada de estado para filtros/página. */
 export function reportStatusLabel(
-  status: BookingStatus,
+  status: BookingDisplayStatus,
   locale: ReportLocale,
 ): string {
   return STATUS_LABELS[status][locale];

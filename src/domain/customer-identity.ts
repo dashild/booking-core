@@ -18,7 +18,10 @@ import {
   resolveAuditActor,
   writeAuditEvent,
 } from "./audit";
-import { isCustomerOnlineBlocked } from "./customer-contacts";
+import {
+  getPrimaryCustomerEmail,
+  isCustomerOnlineBlocked,
+} from "./customer-contacts";
 import { PermissionDeniedError, requireUserPermission } from "./rbac";
 
 type DbClient = Prisma.TransactionClient | PrismaClient;
@@ -588,7 +591,12 @@ async function findOtherMatchingCustomers(
       customerId: { notIn: [...exclude] },
       OR: [
         ...(emails.size > 0
-          ? [{ type: "email" as const, value: { in: [...emails] } }]
+          ? [
+              {
+                type: "email" as const,
+                value: { in: [...emails], mode: "insensitive" as const },
+              },
+            ]
           : []),
         ...(phones.size > 0
           ? [{ type: "phone" as const, value: { in: [...phones] } }]
@@ -600,27 +608,12 @@ async function findOtherMatchingCustomers(
   });
   for (const row of contactMatches) matches.add(row.customerId);
 
-  const legacyMatches = await db.customer.findMany({
-    where: {
-      id: { notIn: [...exclude] },
-      mergedIntoId: null,
-      OR: [
-        ...(emails.size > 0
-          ? [{ email: { in: [...emails], mode: "insensitive" as const } }]
-          : []),
-        ...(phones.size > 0 ? [{ phone: { in: [...phones] } }] : []),
-      ],
-    },
-    select: { id: true },
-  });
-  for (const row of legacyMatches) matches.add(row.id);
-
   return [...matches].sort();
 }
 
 async function customerClaimContacts(
   db: DbClient,
-  customer: { id: string; email: string | null; phone: string },
+  customer: { id: string },
 ): Promise<{ contacts: ClaimContact[]; email: string | null }> {
   const rows = await db.customerContact.findMany({
     where: { customerId: customer.id },
@@ -632,23 +625,8 @@ async function customerClaimContacts(
     value: row.value,
     isPrimary: row.isPrimary,
   }));
-  if (!contacts.some((contact) => contact.type === "phone") && customer.phone) {
-    contacts.push({
-      type: "phone",
-      value: customer.phone,
-      isPrimary: true,
-    });
-  }
-  const legacyEmail = normalizeEmail(customer.email);
-  if (!contacts.some((contact) => contact.type === "email") && legacyEmail) {
-    contacts.push({ type: "email", value: legacyEmail, isPrimary: true });
-  }
-  const email =
-    contacts.find((contact) => contact.type === "email" && contact.isPrimary)
-      ?.value ??
-    contacts.find((contact) => contact.type === "email")?.value ??
-    legacyEmail;
-  return { contacts, email: normalizeEmail(email) };
+  const email = normalizeEmail(getPrimaryCustomerEmail(contacts));
+  return { contacts, email };
 }
 
 export interface StartedCustomerClaim {
@@ -698,8 +676,6 @@ export async function startCustomerClaim(input: {
         id: true,
         userId: true,
         mergedIntoId: true,
-        email: true,
-        phone: true,
       },
     });
     if (!customer) {
@@ -807,10 +783,12 @@ export async function startCustomerClaimByIdentifier(input: {
         where: {
           mergedIntoId: null,
           userId: null,
-          OR: [
-            { email: { equals: email, mode: "insensitive" } },
-            { contacts: { some: { type: "email", value: email } } },
-          ],
+          contacts: {
+            some: {
+              type: "email",
+              value: { equals: email, mode: "insensitive" },
+            },
+          },
         },
         select: { id: true },
         take: 2,
@@ -1247,7 +1225,7 @@ async function mergeCustomerRowsTx(
     });
     await tx.customer.update({
       where: { id: source.id },
-      data: { userId: null, identityStatus: "legacy_unverified" },
+      data: { userId: null, identityStatus: "unverified" },
     });
     await tx.customer.update({
       where: { id: target.id },
@@ -1273,7 +1251,7 @@ async function mergeCustomerRowsTx(
     });
     await tx.customer.update({
       where: { id: source.id },
-      data: { userId: null, identityStatus: "legacy_unverified" },
+      data: { userId: null, identityStatus: "unverified" },
     });
     const mergeActor = await resolveAuditActor(tx, {
       actorUserId: input.actorUserId,
@@ -1843,8 +1821,6 @@ export async function claimCustomerFromVerifiedBooking(input: {
               id: true,
               userId: true,
               mergedIntoId: true,
-              email: true,
-              phone: true,
             },
           },
         },
@@ -1898,7 +1874,7 @@ export async function claimCustomerFromVerifiedBooking(input: {
       ]);
       const target = await tx.customer.findUnique({
         where: { id: booking.customerId },
-        select: { id: true, userId: true, mergedIntoId: true, email: true, phone: true },
+        select: { id: true, userId: true, mergedIntoId: true },
       });
       if (!target || target.mergedIntoId) {
         throw new CustomerIdentityError(

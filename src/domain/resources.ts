@@ -17,6 +17,7 @@ import {
 } from "./audit";
 import { BookingError } from "./booking-error";
 import { bookingStatusesFor } from "./booking-foundation";
+import type { BookingDisplayStatus } from "./booking-status-view";
 import { resolveBookingPolicy } from "./booking-policy";
 import { fitsSharedCapacity } from "./capacity";
 import { resolveEffectiveService } from "./catalog";
@@ -689,7 +690,7 @@ export async function createResourceOnlyBookingInTx(
         name: true,
         priceCents: true,
         durationMinutes: true,
-        bufferMinutes: true,
+        bufferAfterMinutes: true,
         bufferBeforeMinutes: true,
         active: true,
         bookableOnline: true,
@@ -717,13 +718,7 @@ export async function createResourceOnlyBookingInTx(
     if (input.variantId && !variant) {
       throw new BookingError("Variante no disponible.", "unavailable");
     }
-    const effective = serviceSnapshot(
-      {
-        ...service,
-        bufferAfterMinutes: service.bufferMinutes,
-      },
-      variant,
-    );
+    const effective = serviceSnapshot(service, variant);
     if (!effective.enabled) {
       throw new BookingError("El servicio no está disponible.", "unavailable");
     }
@@ -761,7 +756,8 @@ export async function createResourceOnlyBookingInTx(
       variantId: variant?.id ?? null,
     });
     const bookingId = randomUUID();
-    const status = source === "online" && settings?.autoConfirm ? "confirmed" : "pending";
+    const status: BookingDisplayStatus =
+      source === "online" && settings?.autoConfirm ? "confirmed" : "pending";
     const statuses = bookingStatusesFor(status);
     const policy = resolveBookingPolicy({
       settings: {
@@ -772,24 +768,17 @@ export async function createResourceOnlyBookingInTx(
       },
       overrides: [service.policyOverrides],
     });
+    const currency = settings?.currency ?? "EUR";
+    const gapMinutes = settings?.gapMinutes ?? 0;
     const created = await tx.booking.create({
       data: {
         id: bookingId,
         reference: `BK-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`,
         customerId: customer.id,
-        staffId: null,
-        serviceId: service.id,
-        startsAt,
-        endsAt,
-        occupiedUntil,
-        durationMinutes: effective.durationMinutes,
         priceCents: effective.priceCents,
-        bufferMinutes: effective.bufferAfterMinutes + (settings?.gapMinutes ?? 0),
-        status,
         commercialStatus: statuses.commercialStatus,
         fulfillmentStatus: statuses.fulfillmentStatus,
-        snapshotStatus: "complete",
-        currency: settings?.currency ?? "EUR",
+        currency,
         policySnapshot: policy as unknown as Prisma.InputJsonValue,
         pendingExpiresAt:
           status === "pending"
@@ -818,13 +807,12 @@ export async function createResourceOnlyBookingInTx(
         durationMinutes: effective.durationMinutes,
         bufferBeforeMinutes: effective.bufferBeforeMinutes,
         bufferAfterMinutes: effective.bufferAfterMinutes,
-        gapMinutes: settings?.gapMinutes ?? 0,
+        gapMinutes,
         priceCents: effective.priceCents,
-        currency: settings?.currency ?? "EUR",
+        currency,
         serviceNameSnapshot: service.name,
         staffNameSnapshot: null,
         policySnapshot: policy as unknown as Prisma.InputJsonValue,
-        snapshotStatus: "complete",
         fulfillment: "scheduled",
         version: 1,
         createdAt: now,
@@ -835,10 +823,10 @@ export async function createResourceOnlyBookingInTx(
     await tx.bookingEnvelope.create({
       data: {
         bookingId: bookingId,
+        staffId: null,
         envelopeFrom: occupiedFrom,
         envelopeUntil: occupiedUntil,
-        gapMinutes: settings?.gapMinutes ?? 0,
-        snapshotStatus: "complete",
+        gapMinutes,
         createdAt: now,
         updatedAt: now,
       },
@@ -877,12 +865,14 @@ export async function createResourceOnlyBookingInTx(
       actor: auditActor,
       reason: "Reserva de recurso creada",
       newValues: {
-        status: created.status,
+        status,
+        commercialStatus: created.commercialStatus,
+        fulfillmentStatus: created.fulfillmentStatus,
         startsAt,
         endsAt,
         occupiedUntil,
         priceCents: created.priceCents,
-        durationMinutes: created.durationMinutes,
+        durationMinutes: effective.durationMinutes,
         serviceId: service.id,
         customerId: customer.id,
       },

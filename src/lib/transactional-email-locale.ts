@@ -92,7 +92,15 @@ export async function resolveTransactionalEmailLocale(
     }
     if (!customer) {
       const customerRow = await db.customer.findFirst({
-        where: { email: { equals: email, mode: "insensitive" } },
+        where: {
+          contacts: {
+            some: {
+              type: "email",
+              isPrimary: true,
+              value: { equals: email, mode: "insensitive" },
+            },
+          },
+        },
         orderBy: { createdAt: "asc" },
         select: {
           locale: true,

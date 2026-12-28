@@ -390,7 +390,10 @@ async function cleanupTemplate(
   }
   if (seriesFilters.length > 0) {
     const series = await tx.series.deleteMany({
-      where: { OR: seriesFilters },
+      where: {
+        OR: seriesFilters,
+        bookings: { none: {} },
+      },
     });
     result.series += series.count;
   }
@@ -432,6 +435,15 @@ async function cleanupTemplate(
     result.packs += packs.count;
   }
 
+  // Las relaciones StaffService explícitas de profesionales demo se eliminan
+  // antes de borrar servicios; así el guard `staffServices: none` protege
+  // servicios demo que un profesional real siguiera teniendo asignados.
+  if (config.staffIds.length > 0) {
+    await tx.staffService.deleteMany({
+      where: { staffId: { in: [...config.staffIds] } },
+    });
+  }
+
   const serviceFilters: Prisma.ServiceWhereInput[] = [];
   if (config.serviceIds.length > 0) {
     serviceFilters.push({ id: { in: [...config.serviceIds] } });
@@ -448,8 +460,8 @@ async function cleanupTemplate(
     const services = await tx.service.deleteMany({
       where: {
         OR: serviceFilters,
-        bookings: { none: {} },
         bookingItems: { none: {} },
+        staffServices: { none: {} },
         series: { none: {} },
         packItems: { none: {} },
         groupSessions: { none: {} },
@@ -473,6 +485,7 @@ async function cleanupTemplate(
     const resources = await tx.resource.deleteMany({
       where: {
         id: { in: [...config.resourceIds] },
+        requirements: { none: {} },
         exclusiveAllocations: { none: {} },
         sharedUsages: { none: {} },
         blocks: { none: {} },
@@ -493,8 +506,10 @@ async function cleanupTemplate(
     const staff = await tx.staff.deleteMany({
       where: {
         id: { in: [...config.staffIds] },
-        bookings: { none: {} },
+        staffServices: { none: {} },
         bookingItems: { none: {} },
+        bookingEnvelopes: { none: {} },
+        bookingGaps: { none: {} },
         allocations: { none: {} },
         holds: { none: {} },
         groupSessions: { none: {} },
@@ -507,12 +522,21 @@ async function cleanupTemplate(
   }
 
   if (config.customerIds.length > 0) {
+    // CustomerContact es la única autoridad de contacto: se eliminan los
+    // contactos de los clientes demo antes de borrarlos (sin columnas
+    // Customer.phone/email inexistentes en el modelo único).
+    await tx.customerContact.deleteMany({
+      where: { customerId: { in: [...config.customerIds] } },
+    });
     const customers = await tx.customer.deleteMany({
       where: {
         id: { in: [...config.customerIds] },
+        contacts: { none: {} },
         bookings: { none: {} },
         series: { none: {} },
         groupSessionEnrollments: { none: {} },
+        waitlistEntries: { none: {} },
+        holds: { none: {} },
         blockEvents: { none: {} },
         mergeSources: { none: {} },
         mergeTargets: { none: {} },
@@ -561,6 +585,8 @@ export async function cleanupDemoData(
     groupSessions: 0,
     waitlistEntries: 0,
   };
+  // Serializa cleanup con seed/reset cooperantes sobre la misma base demo.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(734002026)`;
   for (const target of uniqueTargets) {
     await cleanupTemplate(tx, DEMO_CLEANUP_CONFIGS[target], result);
   }

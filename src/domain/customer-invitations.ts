@@ -8,6 +8,7 @@ import {
   resolveAuditActor,
   writeAuditEvent,
 } from "./audit";
+import { getPrimaryCustomerEmail } from "./customer-contacts";
 import { PermissionDeniedError, requireUserPermission } from "./rbac";
 import {
   createOrUpdatePendingAccountLink,
@@ -107,13 +108,19 @@ export async function inviteCustomerAccount(
     await requireAccountManager(tx, actorUserId);
     const customer = await tx.customer.findUnique({
       where: { id: customerId },
-      select: { id: true, firstName: true, lastName: true, email: true, userId: true },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        userId: true,
+        contacts: { select: { type: true, value: true, isPrimary: true } },
+      },
     });
     if (!customer) throw new CustomerAccountError("Cliente no encontrado.");
     if (customer.userId) {
       throw new CustomerAccountError("Este cliente ya tiene una cuenta web vinculada.");
     }
-    const email = customerEmail(customer.email);
+    const email = customerEmail(getPrimaryCustomerEmail(customer.contacts));
     const existing = await tx.user.findUnique({
       where: { email },
       select: { id: true, role: true },

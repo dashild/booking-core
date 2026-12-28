@@ -9,6 +9,15 @@ import {
 import { BookingError } from "./booking-error";
 import { bookingStatusesFor } from "./booking-foundation";
 import { assertPanelBookingAccess, lockBookingState } from "./booking-lifecycle";
+import {
+  itemOccupiedRange,
+  primaryBookingStaffId,
+  summarizeBookingItemsTime,
+} from "./booking-occupancy";
+import {
+  assertAllowedStatePair,
+  summarizeBookingFulfillment,
+} from "./booking-status-view";
 import { validatePackPartialCancellation } from "./pricing";
 import { releaseResourcesForBooking } from "./resources";
 import { requireUserPermission } from "./rbac";
@@ -29,15 +38,11 @@ function occupiedRange(item: {
   bufferAfterMinutes: number;
   gapMinutes: number;
 }) {
+  const range = itemOccupiedRange(item);
   return {
-    from: new Date(item.startsAt.getTime() - item.bufferBeforeMinutes * 60_000),
-    until: new Date(
-      item.endsAt.getTime() +
-        (item.bufferAfterMinutes + item.gapMinutes) * 60_000,
-    ),
-    allocationUntil: new Date(
-      item.endsAt.getTime() + item.bufferAfterMinutes * 60_000,
-    ),
+    from: range.occupiedFrom,
+    until: range.occupiedUntil,
+    allocationUntil: range.allocationUntil,
   };
 }
 
@@ -91,15 +96,9 @@ export async function cancelBookingItem(input: {
     await assertPanelBookingAccess(
       tx,
       { userId: input.actorUserId, authorization },
-      state.booking.staffId,
+      state.staffIds,
     );
-    if (!state.booking.staffId) {
-      throw new BookingError("La reserva no tiene profesional para cancelar items.", "unavailable");
-    }
-    const items = await tx.bookingItem.findMany({
-      where: { bookingId: input.bookingId },
-      orderBy: [{ order: "asc" }, { id: "asc" }],
-    });
+    const items = state.items;
     const target = input.itemId
       ? items.find((item) => item.id === input.itemId)
       : items.find((item) => item.order === input.order);
@@ -109,6 +108,14 @@ export async function cancelBookingItem(input: {
     }
     const activeItems = items.filter((item) => item.fulfillment !== "cancelled");
     const remaining = activeItems.filter((item) => item.id !== target.id);
+    const targetStaffId =
+      target.staffId ??
+      primaryBookingStaffId(remaining) ??
+      primaryBookingStaffId(items);
+    const oldSummary = summarizeBookingItemsTime(
+      items,
+      state.envelope,
+    );
     if (remaining.length === 0) {
       // Cancelar el último item equivale a cancelar la reserva completa.
       await tx.bookingItem.update({
@@ -117,6 +124,7 @@ export async function cancelBookingItem(input: {
           fulfillment: "cancelled",
           cancelledAt: now,
           cancellationReason: reason,
+          version: { increment: 1 },
         },
       });
       const released = await releaseItemAllocations(tx, {
@@ -129,9 +137,9 @@ export async function cancelBookingItem(input: {
       await tx.booking.update({
         where: { id: input.bookingId },
         data: {
-          status: "cancelled",
           commercialStatus: statuses.commercialStatus,
           fulfillmentStatus: statuses.fulfillmentStatus,
+          priceCents: 0,
           cancelledAt: now,
           cancellationReason: reason,
           version: { increment: 1 },
@@ -141,6 +149,15 @@ export async function cancelBookingItem(input: {
         where: { bookingId: input.bookingId, releasedAt: null },
         data: { releasedAt: now, releaseReason: reason },
       });
+      await releaseResourcesForBooking(tx, {
+        bookingId: input.bookingId,
+        now,
+        reason,
+      });
+      await tx.bookingEnvelope.updateMany({
+        where: { bookingId: input.bookingId },
+        data: { staffId: targetStaffId ?? null },
+      });
       await writeAuditEvent(tx, {
         eventType: AUDIT_EVENT_TYPES.bookingItemCancelled,
         entityType: "Booking",
@@ -148,8 +165,17 @@ export async function cancelBookingItem(input: {
         bookingId: input.bookingId,
         actor,
         reason,
-        oldValues: { itemOrder: target.order, remainingItems: 0 },
-        newValues: { status: "cancelled", itemOrder: target.order },
+        oldValues: {
+          itemOrder: target.order,
+          remainingItems: 0,
+          priceCents: state.booking.priceCents,
+          occupiedUntil: oldSummary?.occupiedUntil ?? null,
+        },
+        newValues: {
+          status: "cancelled",
+          itemOrder: target.order,
+          priceCents: 0,
+        },
         customerVisible: true,
         createdAt: now,
       });
@@ -193,11 +219,14 @@ export async function cancelBookingItem(input: {
     const lastRange = occupiedRange(last);
     const targetRange = occupiedRange(target);
     const internal = target.order > first.order && target.order < last.order;
+    const envelopeStaffId =
+      primaryBookingStaffId(remaining) ?? targetStaffId ?? null;
     let gap: BookingGap | null = null;
     if (internal) {
       gap = await tx.bookingGap.create({
         data: {
           bookingId: input.bookingId,
+          staffId: target.staffId ?? targetStaffId ?? null,
           startsAt: targetRange.from,
           endsAt: targetRange.allocationUntil,
           reason,
@@ -206,36 +235,46 @@ export async function cancelBookingItem(input: {
         },
       });
     }
-    await tx.bookingEnvelope.updateMany({
+    await tx.bookingEnvelope.upsert({
       where: { bookingId: input.bookingId },
-      data: {
+      update: {
+        staffId: envelopeStaffId,
         envelopeFrom: firstRange.from,
         envelopeUntil: lastRange.until,
         gapMinutes: last.gapMinutes,
       },
+      create: {
+        bookingId: input.bookingId,
+        staffId: envelopeStaffId,
+        envelopeFrom: firstRange.from,
+        envelopeUntil: lastRange.until,
+        gapMinutes: last.gapMinutes,
+        createdAt: now,
+        updatedAt: now,
+      },
     });
     const totalPrice = remaining.reduce((sum, item) => sum + item.priceCents, 0);
-    const totalDuration = remaining.reduce(
-      (sum, item) => sum + item.durationMinutes,
-      0,
+    const nextFulfillment = summarizeBookingFulfillment(
+      items.map((item) =>
+        item.id === target.id ? "cancelled" : item.fulfillment,
+      ),
     );
+    const nextPair = assertAllowedStatePair({
+      commercialStatus: state.booking.commercialStatus,
+      fulfillmentStatus: nextFulfillment,
+    });
     await tx.booking.update({
       where: { id: input.bookingId },
       data: {
-        serviceId: first.serviceId,
-        startsAt: first.startsAt,
-        endsAt: last.endsAt,
-        occupiedUntil: lastRange.until,
-        durationMinutes: totalDuration,
         priceCents: totalPrice,
-        bufferMinutes: last.bufferAfterMinutes + last.gapMinutes,
+        fulfillmentStatus: nextPair.fulfillmentStatus,
         version: { increment: 1 },
       },
     });
     await notifyWaitlistBestEffort(tx, {
       startsAt: targetRange.from,
       endsAt: targetRange.until,
-      staffId: state.booking.staffId,
+      staffId: targetStaffId,
       serviceId: target.serviceId,
       now,
       actorUserId: input.actorUserId,
@@ -250,12 +289,13 @@ export async function cancelBookingItem(input: {
       oldValues: {
         itemOrder: target.order,
         priceCents: state.booking.priceCents,
-        occupiedUntil: state.booking.occupiedUntil,
+        occupiedUntil: oldSummary?.occupiedUntil ?? null,
       },
       newValues: {
         itemOrder: target.order,
         remainingItems: remaining.length,
         priceCents: totalPrice,
+        fulfillmentStatus: nextPair.fulfillmentStatus,
         occupiedUntil: lastRange.until,
         gapId: gap?.id ?? null,
       },
@@ -305,53 +345,57 @@ export async function releaseInternalHole(input: {
     await assertPanelBookingAccess(
       tx,
       { userId: input.actorUserId, authorization },
-      state.booking.staffId,
+      state.staffIds,
     );
-    if (!state.booking.staffId) {
-      throw new BookingError("Reserva sin profesional no admite huecos internos.", "unavailable");
-    }
     const gap = await tx.bookingGap.findFirst({
       where: { id: input.gapId, bookingId: input.bookingId },
     });
     if (!gap) throw new BookingError("Hueco interno no encontrado.", "invalid");
     if (gap.releasedAt) throw new BookingError("El hueco ya está liberado.", "conflict");
+    const staffId = gap.staffId;
     const conflicts = await Promise.all([
-      tx.staffAllocation.findFirst({
-        where: {
-          staffId: state.booking.staffId,
-          bookingId: { not: input.bookingId },
-          releasedAt: null,
-          occupiedFrom: { lt: gap.endsAt },
-          occupiedUntil: { gt: gap.startsAt },
-        },
-        select: { id: true },
-      }),
-      tx.booking.findFirst({
-        where: {
-          staffId: state.booking.staffId,
-          id: { not: input.bookingId },
-          status: { notIn: ["cancelled", "expired"] },
-          startsAt: { lt: gap.endsAt },
-          occupiedUntil: { gt: gap.startsAt },
-        },
-        select: { id: true },
-      }),
+      staffId
+        ? tx.staffAllocation.findFirst({
+            where: {
+              staffId,
+              bookingId: { not: input.bookingId },
+              releasedAt: null,
+              occupiedFrom: { lt: gap.endsAt },
+              occupiedUntil: { gt: gap.startsAt },
+            },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+      staffId
+        ? tx.bookingGap.findFirst({
+            where: {
+              staffId,
+              bookingId: { not: input.bookingId },
+              releasedAt: null,
+              startsAt: { lt: gap.endsAt },
+              endsAt: { gt: gap.startsAt },
+            },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
       tx.manualBlock.findFirst({
         where: {
-          OR: [{ staffId: null }, { staffId: state.booking.staffId }],
+          OR: [{ staffId: null }, ...(staffId ? [{ staffId }] : [])],
           startsAt: { lt: gap.endsAt },
           endsAt: { gt: gap.startsAt },
         },
         select: { id: true },
       }),
-      tx.staffAbsence.findFirst({
-        where: {
-          staffId: state.booking.staffId,
-          startsAt: { lt: gap.endsAt },
-          endsAt: { gt: gap.startsAt },
-        },
-        select: { id: true },
-      }),
+      staffId
+        ? tx.staffAbsence.findFirst({
+            where: {
+              staffId,
+              startsAt: { lt: gap.endsAt },
+              endsAt: { gt: gap.startsAt },
+            },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
       tx.businessClosure.findFirst({
         where: { startsAt: { lt: gap.endsAt }, endsAt: { gt: gap.startsAt } },
         select: { id: true },
@@ -360,7 +404,7 @@ export async function releaseInternalHole(input: {
         where: {
           status: "active",
           expiresAt: { gt: now },
-          OR: [{ staffId: state.booking.staffId }, { staffId: null }],
+          OR: [{ staffId: null }, ...(staffId ? [{ staffId }] : [])],
           startsAt: { lt: gap.endsAt },
           endsAt: { gt: gap.startsAt },
         },
@@ -393,15 +437,11 @@ export async function releaseInternalHole(input: {
       where: { id: gap.id },
       data: { releasedAt: now, reason },
     });
-    await tx.booking.update({
-      where: { id: input.bookingId },
-      data: { occupancyExempt: true },
-    });
     await notifyWaitlistBestEffort(tx, {
       startsAt: gap.startsAt,
       endsAt: gap.endsAt,
-      staffId: state.booking.staffId,
-      serviceId: state.booking.serviceId,
+      staffId,
+      serviceId: state.item.serviceId,
       now,
       actorUserId: input.actorUserId,
     });

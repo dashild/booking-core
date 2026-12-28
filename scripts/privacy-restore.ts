@@ -51,10 +51,6 @@ const ANONYMIZED_CUSTOMER_LAST_NAME = "Anonimizado";
 const ANONYMIZED_BENEFICIARY_FIRST_NAME = "Beneficiario";
 const ANONYMIZED_ACCOUNT_NAME = "Cuenta anonimizada";
 
-function anonymizedCustomerPhone(customerId: string): string {
-  return `redacted:${customerId}`;
-}
-
 function anonymizedContactValue(contactId: string): string {
   return `redacted:${contactId}`;
 }
@@ -481,9 +477,16 @@ interface CustomerResidualInspection {
   category: string | null;
 }
 
+function storedAnonymizedUserId(scope: unknown): string | null {
+  if (!scope || typeof scope !== "object" || Array.isArray(scope)) return null;
+  const value = (scope as Record<string, unknown>).userId;
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
 async function inspectCustomerResiduals(
   db: DbClient,
   customerId: string,
+  storedUserId: string | null = null,
 ): Promise<CustomerResidualInspection> {
   const customer = await db.customer.findUnique({
     where: { id: customerId },
@@ -491,8 +494,6 @@ async function inspectCustomerResiduals(
       id: true,
       firstName: true,
       lastName: true,
-      phone: true,
-      email: true,
       internalNotes: true,
       active: true,
       onlineBookingBlocked: true,
@@ -506,13 +507,11 @@ async function inspectCustomerResiduals(
     },
   });
   if (!customer) return { missing: true, category: null };
-  const userId = customer.userId;
+  const userId = customer.userId ?? storedUserId;
 
   if (
     customer.firstName !== ANONYMIZED_CUSTOMER_FIRST_NAME ||
     customer.lastName !== ANONYMIZED_CUSTOMER_LAST_NAME ||
-    customer.phone !== anonymizedCustomerPhone(customerId) ||
-    customer.email !== null ||
     customer.internalNotes !== null ||
     customer.active !== false ||
     customer.onlineBookingBlocked !== false ||
@@ -522,7 +521,7 @@ async function inspectCustomerResiduals(
     customer.onlineBookingBlockedById !== null ||
     customer.locale !== null ||
     customer.userId !== null ||
-    customer.identityStatus !== "legacy_unverified"
+    customer.identityStatus !== "unverified"
   ) {
     return { missing: false, category: "Customer" };
   }
@@ -655,7 +654,6 @@ async function inspectCustomerResiduals(
         { customerNotes: { not: null } },
         { internalNotes: { not: null } },
         { cancellationReason: { not: null } },
-        { interruptionReason: { not: null } },
         { guestVerificationRequired: true },
         { guestEmailVerifiedAt: { not: null } },
         { guestVerificationExpiresAt: { not: null } },
@@ -669,10 +667,30 @@ async function inspectCustomerResiduals(
   }
   if (
     (await db.bookingItem.count({
-      where: { booking: { customerId }, cancellationReason: { not: null } },
+      where: {
+        booking: { customerId },
+        OR: [
+          { cancellationReason: { not: null } },
+          { interruptionReason: { not: null } },
+        ],
+      },
     })) > 0
   ) {
     return { missing: false, category: "BookingItem" };
+  }
+  if (
+    (await db.staffAllocation.count({
+      where: { booking: { customerId }, releaseReason: { not: null } },
+    })) > 0
+  ) {
+    return { missing: false, category: "StaffAllocation" };
+  }
+  if (
+    (await db.bookingGap.count({
+      where: { booking: { customerId }, reason: { not: null } },
+    })) > 0
+  ) {
+    return { missing: false, category: "BookingGap" };
   }
   if (
     (await db.bookingEvent.count({
@@ -840,18 +858,12 @@ async function inspectCustomerResiduals(
   const residualCsvIdentity: CustomerCsvFilterIdentity = {
     customerId,
     userId,
-    emails: [
-      ...(customer.email ? [customer.email] : []),
-      ...contacts
-        .filter((contact) => contact.type === "email")
-        .map((contact) => contact.value),
-    ],
-    phones: [
-      ...(customer.phone ? [customer.phone] : []),
-      ...contacts
-        .filter((contact) => contact.type === "phone")
-        .map((contact) => contact.value),
-    ],
+    emails: contacts
+      .filter((contact) => contact.type === "email")
+      .map((contact) => contact.value),
+    phones: contacts
+      .filter((contact) => contact.type === "phone")
+      .map((contact) => contact.value),
   };
   const csvResidual = await hasResidualCsvArtifactsForCustomer(
     db,
@@ -885,7 +897,9 @@ async function inspectCustomerResiduals(
     if (
       (await db.session.count({ where: { userId } })) > 0 ||
       (await db.account.count({ where: { userId } })) > 0 ||
-      (await db.twoFactor.count({ where: { userId } })) > 0
+      (await db.twoFactor.count({ where: { userId } })) > 0 ||
+      (await db.passkey.count({ where: { userId } })) > 0 ||
+      (await db.recoveryCode.count({ where: { userId } })) > 0
     ) {
       return { missing: false, category: "UserSession" };
     }
@@ -941,14 +955,18 @@ async function scanDatabase(db: DbClient): Promise<ScanResult> {
   const records = await db.anonymizationRecord.findMany({
     where: { customerId: { not: null } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { customerId: true },
+    select: { customerId: true, scope: true },
   });
   const ledger = await loadLedgerSummary(db);
   let customersMissing = 0;
   const residualChecks: Record<string, number> = {};
   for (const record of records) {
     if (!record.customerId) continue;
-    const inspection = await inspectCustomerResiduals(db, record.customerId);
+    const inspection = await inspectCustomerResiduals(
+      db,
+      record.customerId,
+      storedAnonymizedUserId(record.scope),
+    );
     if (inspection.missing) {
       customersMissing += 1;
       continue;

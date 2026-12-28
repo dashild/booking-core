@@ -1,6 +1,5 @@
 import type {
   BookingFulfillmentStatus,
-  BookingStatus,
   Prisma,
   PrismaClient,
 } from "@prisma/client";
@@ -15,6 +14,12 @@ import {
   type ScheduleSeasonLike,
   type WeeklyRangeLike,
 } from "./h3-schedules";
+import {
+  deriveBookingDisplayStatus,
+  displayStatusWhere,
+  isActiveDisplayStatus,
+  type BookingDisplayStatus,
+} from "./booking-status-view";
 import { currentUserCan } from "./rbac";
 import { dateInTimeZone, localTimeToInstant, nextLocalDate } from "./time";
 
@@ -31,22 +36,24 @@ type DbClient = Prisma.TransactionClient | PrismaClient;
  *   esas fechas; una entrada inválida o invertida cae al mes actual.
  *   `compare=true` añade el periodo anterior equivalente con el mismo número
  *   de días inmediatamente anterior.
- * - Reservas: una reserva cuenta una vez por `Booking.startsAt` en el periodo
- *   (sin doble conteo). Se desglosa por `Booking.status`.
+ * - Reservas: una reserva cuenta una vez por el inicio de su primer item
+ *   activo derivado de `BookingItem`/`BookingEnvelope` en el periodo (sin doble
+ *   conteo). El estado de presentación se deriva de
+ *   `commercialStatus`+`fulfillmentStatus` (`booking-status-view`).
  * - Servicios realizados: `BookingItem.fulfillment = completed` de reservas
- *   del periodo. Compatibilidad legacy: una reserva `completed` sin items
- *   cuenta como 1 servicio (no se suma si ya tiene items).
- * - Cancelaciones/no-show: reservas `cancelled` / `no_show` del periodo; las
- *   tasas usan como denominador las reservas con desenlace
- *   (`completed + cancelled + no_show + interrupted`), nunca `expired`.
+ *   del periodo (cada reserva tiene items; sin compatibilidad legacy).
+ * - Cancelaciones/no-show: reservas con estado de presentación `cancelled` /
+ *   `no_show` del periodo; las tasas usan como denominador las reservas con
+ *   desenlace (`completed + cancelled + no_show + interrupted`), nunca
+ *   `expired`.
  * - Clientes nuevos/recurrentes: clientes distintos con al menos una reserva
  *   válida (`confirmed`, `in_progress`, `completed`, `no_show`, `interrupted`)
  *   en el periodo, excluyendo fichas fusionadas (`Customer.mergedIntoId` no
  *   nulo). Nuevo = sin reserva válida anterior a `from`; recurrente = con al
  *   menos una reserva válida anterior a `from` en el mismo ámbito.
- * - Ocupación prevista: minutos de `[startsAt, endsAt)` de reservas activas
- *   (`pending`, `confirmed`, `in_progress`, `completed`) no exentas de
- *   ocupación, recortados al periodo. Disponibilidad: ventanas efectivas
+ * - Ocupación prevista: minutos de `[startsAt, endsAt)` derivados de items
+ *   activos de reservas activas (`pending`, `confirmed`, `in_progress`,
+ *   `completed`), recortados al periodo. Disponibilidad: ventanas efectivas
  *   resueltas con `resolveEffectiveScheduleWindows` para cada profesional
  *   activo y día (reglas/temporadas/excepciones/cierres) menos ausencias y
  *   bloqueos manuales. `occupancyRate = bookedMinutes / availableMinutes`
@@ -64,18 +71,18 @@ type DbClient = Prisma.TransactionClient | PrismaClient;
  * - Importes: `forecastCents` suma `BookingItem.priceCents` (items no
  *   cancelados) de reservas comprometidas pendientes de realizar
  *   (`pending`, `confirmed`, `in_progress`) del periodo; `realizedCents` suma
- *   items `completed` (legacy: reserva completed sin items usa
- *   `Booking.priceCents`). `collectedCents` es SIEMPRE `null` y
+ *   items `completed`. `collectedCents` es SIEMPRE `null` y
  *   `collectedAvailable=false` en 1.0: no hay pagos/cobros registrados y el
  *   previsto nunca se presenta como cobrado. Si no hay permiso financiero
  *   (`report.financial`), `forecastCents`/`realizedCents` son `null`.
  * - Ámbito: `business` para owner/recepción con `booking.view_all` o
- *   `booking.view_others`; `staff` (solo `Staff.userId = user.id`) para el
- *   resto con `booking.view`/`report.view`/`calendar.view`. El scope explícito
- *   se aplica en todas las consultas, además del cliente Prisma scopeado.
+ *   `booking.view_others`; `staff` (solo `Staff.userId = user.id`, resuelto
+ *   contra items/allocations/envelope) para el resto con
+ *   `booking.view`/`report.view`/`calendar.view`. El scope explícito se aplica
+ *   en todas las consultas, además del cliente Prisma scopeado.
  */
 
-export const ALL_BOOKING_STATUSES: readonly BookingStatus[] = [
+export const ALL_BOOKING_STATUSES: readonly BookingDisplayStatus[] = [
   "pending",
   "confirmed",
   "in_progress",
@@ -87,7 +94,7 @@ export const ALL_BOOKING_STATUSES: readonly BookingStatus[] = [
 ] as const;
 
 /** Reservas activas no canceladas (incluye completadas) para ocupación/estado. */
-export const ACTIVE_BOOKING_STATUSES: readonly BookingStatus[] = [
+export const ACTIVE_BOOKING_STATUSES: readonly BookingDisplayStatus[] = [
   "pending",
   "confirmed",
   "in_progress",
@@ -98,14 +105,14 @@ export const ACTIVE_BOOKING_STATUSES: readonly BookingStatus[] = [
  * Reservas comprometidas aún no realizadas para importe previsto. Las
  * completadas ya forman parte del valor realizado y no se duplican en previsto.
  */
-export const FORECAST_STATUSES: readonly BookingStatus[] = [
+export const FORECAST_STATUSES: readonly BookingDisplayStatus[] = [
   "pending",
   "confirmed",
   "in_progress",
 ] as const;
 
 /** Reservas válidas para clientes nuevos/recurrentes. */
-export const VALID_CUSTOMER_BOOKING_STATUSES: readonly BookingStatus[] = [
+export const VALID_CUSTOMER_BOOKING_STATUSES: readonly BookingDisplayStatus[] = [
   "confirmed",
   "in_progress",
   "completed",
@@ -121,7 +128,7 @@ export const ACTIVE_SEAT_STATUSES: readonly string[] = [
   "no_show",
 ] as const;
 
-const OUTCOME_STATUSES: readonly BookingStatus[] = [
+const OUTCOME_STATUSES: readonly BookingDisplayStatus[] = [
   "completed",
   "cancelled",
   "no_show",
@@ -197,7 +204,7 @@ export interface NormalizedMetricFilters {
   serviceId: string | null;
   resourceId: string | null;
   categoryId: string | null;
-  status: BookingStatus | null;
+  status: BookingDisplayStatus | null;
 }
 
 export type MetricsScope =
@@ -317,7 +324,7 @@ function normalizeFilters(filters: DashboardMetricFilters | undefined): Normaliz
       : null;
   const rawStatus = typeof filters?.status === "string" ? filters.status.trim() : "";
   const status = (ALL_BOOKING_STATUSES as readonly string[]).includes(rawStatus)
-    ? (rawStatus as BookingStatus)
+    ? (rawStatus as BookingDisplayStatus)
     : null;
   return { staffId, serviceId, resourceId, categoryId, status };
 }
@@ -375,6 +382,7 @@ export interface MetricBookingItemRow {
   id: string;
   serviceId: string;
   variantId: string | null;
+  staffId?: string | null;
   fulfillment: BookingFulfillmentStatus | string;
   priceCents: number;
   durationMinutes: number;
@@ -385,24 +393,26 @@ export interface MetricBookingItemRow {
 
 export interface MetricBookingRow {
   id: string;
+  /** Rango efectivo derivado de items activos / envelope. */
   startsAt: Date;
   endsAt: Date;
-  occupiedUntil?: Date;
-  status: BookingStatus | string;
+  status: BookingDisplayStatus | string;
+  /** Profesional principal (primer item/allocation) para compatibilidad. */
   staffId: string | null;
+  /** Todos los profesionales implicados en items/allocations/envelope. */
+  staffIds?: string[];
   serviceId: string;
   customerId: string;
   customerMergedIntoId?: string | null;
   priceCents: number;
   packId: string | null;
   durationMinutes: number;
-  occupancyExempt?: boolean;
   items: MetricBookingItemRow[];
 }
 
 export interface BookingStatusStats {
   total: number;
-  byStatus: Record<BookingStatus, number>;
+  byStatus: Record<BookingDisplayStatus, number>;
   active: number;
   pending: number;
   confirmed: number;
@@ -419,10 +429,10 @@ export function countBookingsByStatus(
 ): BookingStatusStats {
   const byStatus = Object.fromEntries(
     ALL_BOOKING_STATUSES.map((status) => [status, 0]),
-  ) as Record<BookingStatus, number>;
+  ) as Record<BookingDisplayStatus, number>;
   for (const booking of bookings) {
     if ((ALL_BOOKING_STATUSES as readonly string[]).includes(booking.status)) {
-      byStatus[booking.status as BookingStatus] += 1;
+      byStatus[booking.status as BookingDisplayStatus] += 1;
     }
   }
   const total = Object.values(byStatus).reduce((sum, count) => sum + count, 0);
@@ -467,10 +477,6 @@ export function countServicesPerformed(
     totalItems: 0,
   };
   for (const booking of bookings) {
-    if (booking.items.length === 0) {
-      if (booking.status === "completed") counts.legacyCompletedBookings += 1;
-      continue;
-    }
     for (const item of booking.items) {
       counts.totalItems += 1;
       switch (item.fulfillment) {
@@ -658,7 +664,6 @@ export interface OccupancyStats {
 }
 
 export function computeOccupancy(input: OccupancyInput): OccupancyStats {
-  const activeStatuses = new Set<string>(ACTIVE_BOOKING_STATUSES);
   const dates = [...input.dates];
   const dailyMap = new Map<string, DailyOccupancy>();
   for (const date of dates) {
@@ -674,7 +679,8 @@ export function computeOccupancy(input: OccupancyInput): OccupancyStats {
     const localDate = dateInTimeZone(booking.startsAt, input.timezone);
     const day = dailyMap.get(localDate);
     if (day) day.bookings += 1;
-    if (!activeStatuses.has(booking.status) || booking.occupancyExempt) continue;
+    const status = booking.status as BookingDisplayStatus;
+    if (!isActiveDisplayStatus(status) && status !== "completed") continue;
     const bookingStart = Math.max(booking.startsAt.getTime(), input.from.getTime());
     const bookingEnd = Math.min(booking.endsAt.getTime(), input.to.getTime());
     if (bookingEnd <= bookingStart) continue;
@@ -1134,8 +1140,7 @@ export interface AmountStats {
 /**
  * Importe previsto = items no cancelados de reservas pendientes de realizar
  * (`pending`, `confirmed`, `in_progress`; las completadas van a realizado).
- * Valor realizado = items completados (legacy completed sin items usa
- * `Booking.priceCents`). Cobros siempre no disponible en 1.0.
+ * Valor realizado = items completados. Cobros siempre no disponible en 1.0.
  */
 export function computeAmounts(
   bookings: readonly MetricBookingRow[],
@@ -1152,10 +1157,6 @@ export function computeAmounts(
       }
     }
     if (booking.status === "cancelled" || booking.status === "expired") continue;
-    if (booking.items.length === 0) {
-      if (booking.status === "completed") realized += booking.priceCents;
-      continue;
-    }
     for (const item of booking.items) {
       if (item.fulfillment === "completed") realized += item.priceCents;
     }
@@ -1225,6 +1226,21 @@ function listDates(fromDate: string, toDate: string): string[] {
   return dates;
 }
 
+function bookingStaffMatchWhere(staffId: string): Prisma.BookingWhereInput {
+  return {
+    OR: [
+      { items: { some: { staffId } } },
+      { allocations: { some: { staffId, releasedAt: null } } },
+      { envelope: { is: { staffId } } },
+    ],
+  };
+}
+
+function statusInWhere(statuses: readonly BookingDisplayStatus[]): Prisma.BookingWhereInput {
+  if (statuses.length === 0) return { id: { in: [] } };
+  return { OR: statuses.map((status) => displayStatusWhere(status)) };
+}
+
 function bookingFilterConditions(
   filters: NormalizedMetricFilters,
   options: { includeStatus: boolean },
@@ -1232,18 +1248,12 @@ function bookingFilterConditions(
   const conditions: Prisma.BookingWhereInput[] = [];
   if (filters.serviceId) {
     conditions.push({
-      OR: [
-        { serviceId: filters.serviceId },
-        { items: { some: { serviceId: filters.serviceId } } },
-      ],
+      items: { some: { serviceId: filters.serviceId } },
     });
   }
   if (filters.categoryId) {
     conditions.push({
-      OR: [
-        { service: { categoryId: filters.categoryId } },
-        { items: { some: { service: { categoryId: filters.categoryId } } } },
-      ],
+      items: { some: { service: { categoryId: filters.categoryId } } },
     });
   }
   if (filters.resourceId) {
@@ -1263,7 +1273,7 @@ function bookingFilterConditions(
     });
   }
   if (options.includeStatus && filters.status) {
-    conditions.push({ status: filters.status });
+    conditions.push(displayStatusWhere(filters.status));
   }
   return conditions;
 }
@@ -1279,7 +1289,7 @@ function bookingScopeWhere(input: {
   if (input.emptyScope) {
     conditions.push({ id: "__metrics_no_scope__" });
   }
-  if (staffId) conditions.push({ staffId });
+  if (staffId) conditions.push(bookingStaffMatchWhere(staffId));
   conditions.push(
     ...bookingFilterConditions(input.filters, { includeStatus: true }),
   );
@@ -1498,26 +1508,25 @@ async function loadMetricBookings(
 ): Promise<MetricBookingRow[]> {
   const bookingRows = await db.booking.findMany({
     where,
-    orderBy: { startsAt: "asc" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
       id: true,
-      startsAt: true,
-      endsAt: true,
-      occupiedUntil: true,
-      status: true,
-      staffId: true,
-      serviceId: true,
+      commercialStatus: true,
+      fulfillmentStatus: true,
       customerId: true,
       priceCents: true,
       packId: true,
-      durationMinutes: true,
-      occupancyExempt: true,
       customer: { select: { mergedIntoId: true } },
+      envelope: {
+        select: { envelopeFrom: true, envelopeUntil: true, staffId: true },
+      },
       items: {
+        orderBy: [{ order: "asc" }, { id: "asc" }],
         select: {
           id: true,
           serviceId: true,
           variantId: true,
+          staffId: true,
           fulfillment: true,
           priceCents: true,
           durationMinutes: true,
@@ -1526,24 +1535,52 @@ async function loadMetricBookings(
           serviceNameSnapshot: true,
         },
       },
+      allocations: {
+        where: { releasedAt: null },
+        select: { staffId: true },
+      },
     },
   });
-  return bookingRows.map((row) => ({
-    id: row.id,
-    startsAt: row.startsAt,
-    endsAt: row.endsAt,
-    occupiedUntil: row.occupiedUntil,
-    status: row.status,
-    staffId: row.staffId,
-    serviceId: row.serviceId,
-    customerId: row.customerId,
-    customerMergedIntoId: row.customer?.mergedIntoId ?? null,
-    priceCents: row.priceCents,
-    packId: row.packId,
-    durationMinutes: row.durationMinutes,
-    occupancyExempt: row.occupancyExempt,
-    items: row.items,
-  }));
+  return bookingRows.map((row) => {
+    const activeItems = row.items.filter((item) => item.fulfillment !== "cancelled");
+    const items = activeItems.length > 0 ? activeItems : row.items;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const startsAt =
+      first?.startsAt ?? row.envelope?.envelopeFrom ?? new Date(0);
+    const endsAt = last?.endsAt ?? row.envelope?.envelopeUntil ?? startsAt;
+    const staffIds = new Set<string>();
+    if (row.envelope?.staffId) staffIds.add(row.envelope.staffId);
+    for (const item of row.items) {
+      if (item.staffId) staffIds.add(item.staffId);
+    }
+    for (const allocation of row.allocations) {
+      staffIds.add(allocation.staffId);
+    }
+    const staffIdList = [...staffIds];
+    const durationMinutes = items.reduce(
+      (sum, item) => sum + item.durationMinutes,
+      0,
+    );
+    return {
+      id: row.id,
+      startsAt,
+      endsAt,
+      status: deriveBookingDisplayStatus({
+        commercialStatus: row.commercialStatus,
+        fulfillmentStatus: row.fulfillmentStatus,
+      }),
+      staffId: staffIdList[0] ?? null,
+      staffIds: staffIdList,
+      serviceId: first?.serviceId ?? "",
+      customerId: row.customerId,
+      customerMergedIntoId: row.customer?.mergedIntoId ?? null,
+      priceCents: row.priceCents,
+      packId: row.packId,
+      durationMinutes,
+      items: row.items,
+    };
+  });
 }
 
 async function computeSnapshotBase(input: {
@@ -1563,15 +1600,28 @@ async function computeSnapshotBase(input: {
   const baseWhere = bookingScopeWhere({ scope, filters, emptyScope });
   const where: Prisma.BookingWhereInput = emptyScope
     ? baseWhere
-    : { ...baseWhere, startsAt: { gte: period.from, lt: period.to } };
+    : {
+        AND: [
+          baseWhere,
+          {
+            items: {
+              some: { startsAt: { gte: period.from, lt: period.to } },
+            },
+          },
+        ],
+      };
 
   const capacityConditions: Prisma.BookingWhereInput[] = [];
-  if (effectiveStaffId) capacityConditions.push({ staffId: effectiveStaffId });
+  if (effectiveStaffId) {
+    capacityConditions.push(bookingStaffMatchWhere(effectiveStaffId));
+  }
   capacityConditions.push(
     ...bookingFilterConditions(filters, { includeStatus: true }),
   );
   if (!filters.status) {
-    capacityConditions.push({ status: { notIn: ["cancelled", "expired"] } });
+    capacityConditions.push({
+      commercialStatus: { notIn: ["cancelled", "expired"] },
+    });
   }
   const capacityBookingWhere: Prisma.BookingWhereInput = emptyScope
     ? { id: "__metrics_no_scope__" }
@@ -1587,7 +1637,15 @@ async function computeSnapshotBase(input: {
     sharedRows,
     staffRows,
   ] = await Promise.all([
-    emptyScope ? Promise.resolve([]) : loadMetricBookings(db, where),
+    emptyScope
+      ? Promise.resolve([])
+      : loadMetricBookings(db, where).then((rows) =>
+          rows.filter(
+            (booking) =>
+              booking.startsAt.getTime() >= period.from.getTime() &&
+              booking.startsAt.getTime() < period.to.getTime(),
+          ),
+        ),
     emptyScope
       ? Promise.resolve([])
       : db.groupSession.findMany({
@@ -1659,10 +1717,12 @@ async function computeSnapshotBase(input: {
     ...(candidateCustomerIds.length > 0
       ? { customerId: { in: candidateCustomerIds } }
       : { id: "__metrics_no_customers__" }),
-    startsAt: { lt: period.from },
-    status: { in: [...VALID_CUSTOMER_BOOKING_STATUSES] },
-    ...(effectiveStaffId ? { staffId: effectiveStaffId } : {}),
-    ...(priorConditions.length > 0 ? { AND: priorConditions } : {}),
+    AND: [
+      { items: { some: { startsAt: { lt: period.from } } } },
+      statusInWhere(VALID_CUSTOMER_BOOKING_STATUSES),
+      ...(effectiveStaffId ? [bookingStaffMatchWhere(effectiveStaffId)] : []),
+      ...priorConditions,
+    ],
   };
 
   const sessionIds = sessionRows.map((row) => row.id);
@@ -1933,8 +1993,10 @@ export function computeStaffProductivity(input: {
 }): StaffProductivityRow[] {
   return input.staff
     .map((person) => {
-      const staffBookings = input.bookings.filter(
-        (booking) => booking.staffId === person.id,
+      const staffBookings = input.bookings.filter((booking) =>
+        booking.staffIds
+          ? booking.staffIds.includes(person.id)
+          : booking.staffId === person.id,
       );
       const availableMinutesByDate = {
         ...(input.availableMinutesByStaffDate[person.id] ?? {}),
@@ -2008,11 +2070,23 @@ export async function getStaffReportBreakdown(
   const dates = listDates(period.fromDate, period.toDate);
   const baseWhere = bookingScopeWhere({ scope, filters, emptyScope: false });
   const where: Prisma.BookingWhereInput = {
-    ...baseWhere,
-    startsAt: { gte: period.from, lt: period.to },
+    AND: [
+      baseWhere,
+      {
+        items: {
+          some: { startsAt: { gte: period.from, lt: period.to } },
+        },
+      },
+    ],
   };
   const [bookings, staffRows] = await Promise.all([
-    loadMetricBookings(db, where),
+    loadMetricBookings(db, where).then((rows) =>
+      rows.filter(
+        (booking) =>
+          booking.startsAt.getTime() >= period.from.getTime() &&
+          booking.startsAt.getTime() < period.to.getTime(),
+      ),
+    ),
     effectiveStaffId
       ? db.staff.findMany({
           where: { id: effectiveStaffId },

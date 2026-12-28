@@ -36,7 +36,8 @@ export interface ExportBusinessCliOptions {
 export const EXPORT_BUSINESS_USAGE = `Uso: pnpm exec tsx scripts/export-business.ts --out <dir> [--actor <userId>]
 
   --out <dir>       Directorio de salida (debe no existir o estar vacío). Se
-                    escriben manifest.json, entities/*.ndjson y media/*.bin.
+                    escriben manifest.json (formato v2, modelo único),
+                    entities/*.ndjson y media/*.bin.
   --actor <userId>  Usuario con permiso settings.manage para autorizar y
                     auditar la exportación. Si se omite, se usa actor system
                     de operación (CLI) y se audita como system/cli.
@@ -114,7 +115,9 @@ export const IMPORT_BUSINESS_USAGE = `Uso: pnpm exec tsx scripts/import-business
   --in <dir>        Directorio del paquete portable (manifest.json, entities/,
                     media/).
   --dry-run         Valida manifiesto, checksums, referencias, campos
-                    prohibidos y estado de la base sin escribir nada.
+                    prohibidos, invariantes semánticas del modelo único y
+                    estado de la base sin escribir nada. Solo se acepta el
+                    formato v2; los paquetes v1 se rechazan.
   --replace         Permite importar sobre una base con datos: trunca las
                     tablas de negocio (CASCADE limpia tablas dependientes
                     excluidas como tokens/outbox/ledgers) dentro de la misma
@@ -133,7 +136,9 @@ Variables de entorno:
 
 La importación es transaccional: cualquier error revierte todo. Las cuentas
 auth (User/sesiones/tokens) no se importan; Customer/Staff quedan sin userId y
-las cuentas se recrean o invitan después.
+las cuentas se recrean o invitan después. Las retenciones (Hold) tampoco se
+importan: son ocupación efímera y se recalculan en destino. StaffService es la
+única autoridad del catálogo profesional-servicio.
 
 Límites del paquete: manifiesto <=5 MiB, NDJSON por entidad <=200 MiB, línea
 <=2 MiB, <=500.000 registros por entidad, media total <=1 GiB, media por
