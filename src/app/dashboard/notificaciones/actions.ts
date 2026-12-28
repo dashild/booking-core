@@ -98,6 +98,7 @@ export async function markPanelNotificationReadAction(
     });
   }
   revalidatePath(PATH);
+  revalidatePath("/dashboard/settings");
 }
 
 export async function dismissPanelNotificationAction(
@@ -114,6 +115,7 @@ export async function dismissPanelNotificationAction(
     });
   }
   revalidatePath(PATH);
+  revalidatePath("/dashboard/settings");
 }
 
 export async function markAllPanelNotificationsReadAction(): Promise<void> {
@@ -126,6 +128,7 @@ export async function markAllPanelNotificationsReadAction(): Promise<void> {
     });
   }
   revalidatePath(PATH);
+  revalidatePath("/dashboard/settings");
 }
 
 export async function previewTemplateAction(
@@ -184,6 +187,7 @@ export async function saveTemplateAction(
       ...(parsed.value.reason ? { reason: parsed.value.reason } : {}),
     });
     revalidatePath(PATH);
+    revalidatePath("/dashboard/settings");
     return {
       status: "success",
       message: t("saved", { version: saved.version }),
@@ -213,6 +217,7 @@ export async function restoreTemplateAction(
       ...(parsed.value.version !== undefined ? { version: parsed.value.version } : {}),
     });
     revalidatePath(PATH);
+    revalidatePath("/dashboard/settings");
     return {
       status: "success",
       message: t("restored", { version: restored.version }),
@@ -238,6 +243,7 @@ export async function createReminderRuleAction(
       ...parsed.value,
     });
     revalidatePath(PATH);
+    revalidatePath("/dashboard/settings");
     return {
       status: "success",
       message: t("ruleCreated", { minutes: created.offsetMinutes }),
@@ -265,6 +271,7 @@ export async function updateReminderRuleAction(
       ...parsed.value,
     });
     revalidatePath(PATH);
+    revalidatePath("/dashboard/settings");
     return {
       status: "success",
       message: t("ruleUpdated", { minutes: updated.offsetMinutes }),
@@ -289,6 +296,7 @@ export async function deleteReminderRuleAction(
       id,
     });
     revalidatePath(PATH);
+    revalidatePath("/dashboard/settings");
     return { status: "success", message: t("ruleDeleted") };
   } catch (error) {
     return actionError(error, t("deleteRuleFallback"), t("permissionDenied"));
@@ -316,6 +324,7 @@ export async function updateCustomerPreferencesAction(
       reason: "Preferencias actualizadas desde el centro de notificaciones",
     });
     revalidatePath(PATH);
+    revalidatePath("/dashboard/settings");
     return {
       status: "success",
       message: t("preferencesUpdated", { count: saved.length }),

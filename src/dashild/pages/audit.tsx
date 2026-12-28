@@ -3,6 +3,10 @@ import Link from "next/link";
 import { definePage } from "@dashild/core";
 
 import {
+  AuditLogViewer,
+  type AuditLogViewerEvent,
+} from "../../components/dashild/audit-log-viewer";
+import {
   AUDIT_ACTOR_LABELS,
   AUDIT_EVENT_LABELS,
   canViewAudit,
@@ -18,8 +22,8 @@ function first(value: string | string[] | undefined): string {
   return value ?? "";
 }
 
-function formatJson(value: unknown): string {
-  if (value === null || value === undefined) return "—";
+function formatJson(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
   return JSON.stringify(value, null, 2);
 }
 
@@ -50,6 +54,24 @@ export const auditPage = definePage({
       timeStyle: "medium",
       timeZone: timezone ?? "Europe/Madrid",
     });
+    const viewerEvents: AuditLogViewerEvent[] = events.map((event) => ({
+      id: event.id,
+      eventLabel: AUDIT_EVENT_LABELS[event.eventType] ?? event.eventType,
+      eventType: event.eventType,
+      entityType: event.entityType,
+      entityId: event.entityId,
+      bookingId: event.bookingId ?? null,
+      actorLabel: AUDIT_ACTOR_LABELS[event.actorType] ?? event.actorType,
+      actorRole: event.actorRole ?? null,
+      actorUserId: event.actorUserId ?? null,
+      channel: event.channel ?? null,
+      customerVisible: event.customerVisible,
+      redactionCount: event.redactionCount,
+      reason: event.reason ?? null,
+      oldValues: formatJson(event.oldValues),
+      newValues: formatJson(event.newValues),
+      createdAtLabel: formatter.format(event.createdAt),
+    }));
 
     return (
       <div className="flex min-w-0 max-w-5xl flex-col gap-5">
@@ -140,72 +162,12 @@ export const auditPage = definePage({
           </div>
         </form>
 
-        {events.length === 0 ? (
+        {viewerEvents.length === 0 ? (
           <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
             No hay eventos de auditoría con estos filtros.
           </p>
         ) : (
-          <ol className="flex flex-col gap-3">
-            {events.map((event) => (
-              <li key={event.id} className="rounded-lg border p-4 text-sm">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="font-semibold">
-                      {AUDIT_EVENT_LABELS[event.eventType] ?? event.eventType}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {event.entityType} · {event.entityId}
-                      {event.bookingId ? ` · reserva ${event.bookingId}` : ""}
-                    </p>
-                  </div>
-                  <time className="text-xs text-muted-foreground">
-                    {formatter.format(event.createdAt)}
-                  </time>
-                </div>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {AUDIT_ACTOR_LABELS[event.actorType] ?? event.actorType}
-                  {event.actorRole ? ` (${event.actorRole})` : ""}
-                  {event.actorUserId ? ` · usuario ${event.actorUserId}` : ""}
-                  {event.channel ? ` · canal ${event.channel}` : ""}
-                  {event.customerVisible ? " · visible al cliente" : ""}
-                  {event.redactionCount > 0
-                    ? ` · redactado ${event.redactionCount} veces`
-                    : ""}
-                </p>
-                {event.reason ? (
-                  <p className="mt-2">
-                    <span className="text-muted-foreground">Motivo:</span>{" "}
-                    {event.reason}
-                  </p>
-                ) : null}
-                {event.oldValues !== null || event.newValues !== null ? (
-                  <details className="mt-2">
-                    <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
-                      Valores anteriores y nuevos
-                    </summary>
-                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                      <div>
-                        <p className="text-xs font-medium text-muted-foreground">
-                          Antes
-                        </p>
-                        <pre className="mt-1 overflow-x-auto rounded-md bg-muted p-2 text-xs">
-                          {formatJson(event.oldValues)}
-                        </pre>
-                      </div>
-                      <div>
-                        <p className="text-xs font-medium text-muted-foreground">
-                          Después
-                        </p>
-                        <pre className="mt-1 overflow-x-auto rounded-md bg-muted p-2 text-xs">
-                          {formatJson(event.newValues)}
-                        </pre>
-                      </div>
-                    </div>
-                  </details>
-                ) : null}
-              </li>
-            ))}
-          </ol>
+          <AuditLogViewer events={viewerEvents} />
         )}
       </div>
     );

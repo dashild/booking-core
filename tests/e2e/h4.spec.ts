@@ -796,10 +796,10 @@ test.describe("H4 — Seguridad, privacidad, clientes, notificaciones y CSV", ()
         .getByRole("button", { name: "Eliminar política", exact: true })
         .click();
       await expect(
-        policyCard()
-          .getByRole("status")
-          .filter({ hasText: "Política de retención eliminada." }),
-      ).toBeVisible();
+        page.locator("li").filter({
+          has: page.locator(`input[name="policyId"][value="${policyId}"]`),
+        }),
+      ).toHaveCount(0);
       const deletedPolicy = await db.query(
         'SELECT "id" FROM "RetentionPolicy" WHERE "id" = $1',
         [policyId],
@@ -1215,6 +1215,14 @@ test.describe("H4 — Seguridad, privacidad, clientes, notificaciones y CSV", ()
       await page.goto("/dashboard/notificaciones");
       await expect(
         page.getByRole("heading", { level: 1, name: "Notificaciones" }).first(),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Plantillas de notificación", exact: true }),
+      ).toHaveCount(0);
+
+      await page.goto("/dashboard/settings?tab=notifications");
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Configuración del negocio" }).first(),
       ).toBeVisible();
       await expect(
         page.getByRole("heading", { name: "Plantillas de notificación", exact: true }),

@@ -326,8 +326,13 @@ test("Panel: reprogramar reserva y reenviar notificación fallida", async ({ pag
     expect(modifiedNotification.rows.length).toBeGreaterThan(0);
     await page.goto(`/dashboard/audit?bookingId=${bookingId}`);
     await expect(page.getByRole("heading", { name: "Auditoría" })).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Eventos de auditoría" }),
+    ).toBeVisible();
     await expect(page.getByText("Reserva reprogramada").first()).toBeVisible();
     await expect(page.getByText("Valores anteriores y nuevos").first()).toBeVisible();
+    await expect(page.getByText("Antes", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Después", { exact: true }).first()).toBeVisible();
     await waitForEmail(customerEmail, "Reserva modificada");
 
     // A failed notification is visible in the panel and can be resent manually.

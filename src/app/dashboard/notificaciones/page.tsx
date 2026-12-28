@@ -6,16 +6,6 @@ import { notFound } from "next/navigation";
 import { AdminShell } from "@dashild/admin";
 import { resolveLocalized, translate } from "@dashild/core";
 
-import {
-  CustomerPreferencesForm,
-  ReminderRuleCreateForm,
-  ReminderRuleRow,
-  TemplateEditor,
-  type PreferenceDTO,
-  type ReminderRuleDTO,
-  type ServiceOption,
-  type TemplateDTO,
-} from "../../../components/dashild/notification-management";
 import { AppIconProvider } from "../../../dashild/icons";
 import { loadPanelNavigation } from "../../../dashild/navigation";
 import { panel } from "../../../dashild/panel";
@@ -23,29 +13,15 @@ import { loadPanelRequest } from "../../../dashild/panel-request";
 import { policies } from "../../../dashild/policies";
 import { AppRegistryProvider } from "../../../dashild/registry";
 import { toggleTheme } from "../../../dashild/server";
-import { listNotificationPreferences } from "../../../domain/notification-preferences";
 import {
-  ensureDefaultReminderRules,
-  listNotificationReminderRules,
-} from "../../../domain/notification-reminders";
-import {
-  ALLOWED_TEMPLATE_VARIABLES,
-  ensureDefaultTemplates,
-  listNotificationTemplates,
-} from "../../../domain/notification-templates";
-import {
-  canUserManageNotifications,
   canUserViewNotifications,
   listOwnerNotificationsWithCount,
 } from "../../../lib/notification-center";
 import {
   formatNotificationDateTime,
-  groupTemplatesByKey,
-  parseEntityId,
   parseNotificationFilter,
   type NotificationFilter,
 } from "../../../lib/notification-ui";
-import { prisma } from "../../../lib/prisma";
 import {
   dismissPanelNotificationAction,
   markAllPanelNotificationsReadAction,
@@ -89,11 +65,6 @@ const KIND_KEYS = {
   privacy_request: "privacy_request",
 } as const;
 
-const inputClass =
-  "min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
-const labelClass = "flex flex-col gap-1.5 text-sm font-medium";
-const secondaryButtonClassPanel =
-  "inline-flex min-h-11 items-center justify-center rounded-md border border-input px-4 text-sm font-medium hover:bg-accent hover:text-accent-foreground disabled:opacity-50";
 const secondaryButtonClassSmall =
   "inline-flex min-h-9 items-center justify-center rounded-md border border-input px-3 text-sm font-medium hover:bg-accent hover:text-accent-foreground disabled:opacity-50";
 const dangerButtonClassSmall =
@@ -106,13 +77,11 @@ export default async function PanelNotificationsRoute({
 }) {
   const params = await searchParams;
   const t = await getTranslations("notifications.panel");
-  const templatesT = await getTranslations("notifications.templates");
   const statusT = await getTranslations("notifications.statuses");
   const kindsT = await getTranslations("notifications.kinds");
   const { user, theme, timezone, locale, formatLocale, panelAppearance } =
     await loadPanelRequest(`${panel.path}/notificaciones`);
   if (!(await canUserViewNotifications(user))) notFound();
-  const canManage = await canUserManageNotifications(user);
   const { groups } = await loadPanelNavigation(panel, policies, user, locale);
 
   const filter = parseNotificationFilter(first(params.filtro));
@@ -121,90 +90,6 @@ export default async function PanelNotificationsRoute({
     filter,
     { limit: 100 },
   );
-
-  let templates: TemplateDTO[] = [];
-  let reminderRules: ReminderRuleDTO[] = [];
-  let services: Array<{ id: string; name: string }> = [];
-  let preferences: { customerId: string; rows: PreferenceDTO[] } | null = null;
-  let customerLookupError: string | null = null;
-
-  if (canManage) {
-    let templateRows = await listNotificationTemplates({
-      actorUserId: user.id,
-      includeVersions: true,
-    });
-    if (templateRows.length === 0) {
-      await ensureDefaultTemplates();
-      templateRows = await listNotificationTemplates({
-        actorUserId: user.id,
-        includeVersions: true,
-      });
-    }
-    templates = groupTemplatesByKey(
-      templateRows.map((row) => ({
-        id: row.id,
-        key: row.key,
-        locale: row.locale === "en" ? ("en" as const) : ("es" as const),
-        channel: row.channel === "in_app" ? ("in_app" as const) : ("email" as const),
-        subject: row.subject,
-        bodyText: row.bodyText,
-        bodyHtml: row.bodyHtml ?? "",
-        version: row.version,
-        updatedAt: row.updatedAt.toISOString(),
-        versions: (row.versions ?? []).map((version) => ({
-          version: version.version,
-          createdAt: version.createdAt.toISOString(),
-        })),
-      })),
-    ).flatMap((group) => group.entries);
-
-    let ruleRows = await listNotificationReminderRules({ actorUserId: user.id });
-    if (ruleRows.length === 0) {
-      await ensureDefaultReminderRules();
-      ruleRows = await listNotificationReminderRules({ actorUserId: user.id });
-    }
-    reminderRules = ruleRows.map((rule) => ({
-      id: rule.id,
-      scope: rule.scope,
-      serviceId: rule.serviceId,
-      offsetMinutes: rule.offsetMinutes,
-      enabled: rule.enabled,
-      essential: rule.essential,
-    }));
-
-    services = await prisma.service.findMany({
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-    });
-
-    const rawCustomerId = first(params.cliente)?.trim();
-    if (rawCustomerId) {
-      const customerId = parseEntityId(rawCustomerId);
-      if (!customerId) {
-        customerLookupError = t("lookupInvalid");
-      } else {
-        const customer = await prisma.customer.findUnique({
-          where: { id: customerId },
-          select: { id: true },
-        });
-        if (!customer) {
-          customerLookupError = t("lookupNotFound");
-        } else {
-          const rows = await listNotificationPreferences({ customerId: customer.id });
-          preferences = {
-            customerId: customer.id,
-            rows: rows.map((row) => ({
-              category: row.category,
-              channel: row.channel,
-              enabled: row.enabled,
-            })),
-          };
-        }
-      }
-    }
-  }
-
-  const serviceOptions: ServiceOption[] = services;
 
   return (
     <AppRegistryProvider>
@@ -354,109 +239,6 @@ export default async function PanelNotificationsRoute({
               )}
             </section>
 
-            {canManage ? (
-              <>
-                <section id="plantillas" className="flex flex-col gap-4">
-                  <div>
-                    <h2 className="text-lg font-semibold">{templatesT("title")}</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {t("templatesDescription")}
-                    </p>
-                  </div>
-                  {templates.length === 0 ? (
-                    <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                      {t("templatesEmpty")}
-                    </p>
-                  ) : (
-                    <div className="grid gap-4">
-                      {templates.map((template) => (
-                        <TemplateEditor
-                          key={`${template.id}:${template.version}`}
-                          template={template}
-                          variables={ALLOWED_TEMPLATE_VARIABLES}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </section>
-
-                <section id="recordatorios" className="flex flex-col gap-4">
-                  <div>
-                    <h2 className="text-lg font-semibold">{t("reminderRulesTitle")}</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {t("reminderRulesDescription")}
-                    </p>
-                  </div>
-                  <ReminderRuleCreateForm services={serviceOptions} />
-                  {reminderRules.length === 0 ? (
-                    <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                      {t("reminderRulesEmpty")}
-                    </p>
-                  ) : (
-                    <ul className="flex flex-col gap-3">
-                      {reminderRules.map((rule) => (
-                        <ReminderRuleRow
-                          key={rule.id}
-                          rule={rule}
-                          services={serviceOptions}
-                        />
-                      ))}
-                    </ul>
-                  )}
-                </section>
-
-                <section id="preferencias" className="flex flex-col gap-4">
-                  <div>
-                    <h2 className="text-lg font-semibold">{t("customerPreferencesTitle")}</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {t("customerPreferencesDescription")}
-                    </p>
-                  </div>
-                  <form
-                    method="get"
-                    action={`${panel.path}/notificaciones#preferencias`}
-                    className="flex flex-wrap items-end gap-3 rounded-xl border p-5"
-                  >
-                    <label className={`${labelClass} min-w-64 flex-1`}>
-                      <span>{t("customerIdLabel")}</span>
-                      <input
-                        name="cliente"
-                        type="text"
-                        required
-                        maxLength={64}
-                        defaultValue={preferences?.customerId ?? first(params.cliente) ?? ""}
-                        className={inputClass}
-                      />
-                    </label>
-                    <button type="submit" className={secondaryButtonClassPanel}>
-                      {t("lookupPreferences")}
-                    </button>
-                  </form>
-                  {customerLookupError ? (
-                    <p
-                      role="alert"
-                      className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-                    >
-                      {customerLookupError}
-                    </p>
-                  ) : null}
-                  {preferences ? (
-                    <CustomerPreferencesForm
-                      customerId={preferences.customerId}
-                      preferences={preferences.rows}
-                    />
-                  ) : (
-                    <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                      {t("lookupPrompt")}
-                    </p>
-                  )}
-                </section>
-              </>
-            ) : (
-              <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                {t("readOnlyNotice")}
-              </p>
-            )}
           </div>
         </AdminShell>
       </AppIconProvider>

@@ -8,6 +8,16 @@ import {
 } from "@dashild/core";
 
 import {
+  CustomerPreferencesForm,
+  ReminderRuleCreateForm,
+  ReminderRuleRow,
+  TemplateEditor,
+  type PreferenceDTO,
+  type ReminderRuleDTO,
+  type ServiceOption,
+  type TemplateDTO,
+} from "../../components/dashild/notification-management";
+import {
   addBusinessHour,
   deleteBusinessHour,
   updateBookingSettings,
@@ -16,8 +26,23 @@ import {
   updatePanelSettings,
 } from "../actions/settings";
 import { readPanelAppearance } from "../../domain/panel-appearance";
+import { listNotificationPreferences } from "../../domain/notification-preferences";
+import {
+  ensureDefaultReminderRules,
+  listNotificationReminderRules,
+} from "../../domain/notification-reminders";
+import {
+  ALLOWED_TEMPLATE_VARIABLES,
+  ensureDefaultTemplates,
+  listNotificationTemplates,
+} from "../../domain/notification-templates";
 import { currentUserCan } from "../../domain/rbac";
 import { DAY_NAMES, formatMinute, readLabels } from "../../domain/settings";
+import { canUserManageNotifications } from "../../lib/notification-center";
+import {
+  groupTemplatesByKey,
+  parseEntityId,
+} from "../../lib/notification-ui";
 import { prisma } from "../../lib/prisma";
 
 const tabs = [
@@ -26,6 +51,7 @@ const tabs = [
   { id: "labels", label: "Terminología" },
   { id: "booking", label: "Reservas" },
   { id: "hours", label: "Horarios" },
+  { id: "notifications", label: "Notificaciones" },
 ] as const;
 
 const GENERAL_FIELDS: FieldDefinition[] = [
@@ -160,10 +186,21 @@ export const settingsPage = definePage({
   icon: "settings",
   group: "Negocio",
   order: 50,
-  canView: ({ user }) => currentUserCan(user, "settings.manage"),
-  async render({ path, searchParams, timezone }) {
+  canView: ({ user }) =>
+    currentUserCan(user, "settings.manage") ||
+    currentUserCan(user, "notification.manage"),
+  async render({ user, path, searchParams, timezone }) {
+    const canManageSettings = currentUserCan(user, "settings.manage");
+    const canManageNotifications = await canUserManageNotifications(user);
+    const visibleTabs = tabs.filter((item) =>
+      item.id === "notifications"
+        ? canManageNotifications
+        : canManageSettings,
+    );
     const requestedTab = Array.isArray(searchParams.tab) ? searchParams.tab[0] : searchParams.tab;
-    const tab = tabs.some((item) => item.id === requestedTab) ? requestedTab! : "general";
+    const tab = visibleTabs.some((item) => item.id === requestedTab)
+      ? requestedTab!
+      : (visibleTabs[0]?.id ?? "general");
     const error = Array.isArray(searchParams.error) ? searchParams.error[0] : searchParams.error;
     const saved = searchParams.saved === "1";
 
@@ -181,17 +218,105 @@ export const settingsPage = definePage({
       timezone,
     );
 
+    let templates: TemplateDTO[] = [];
+    let reminderRules: ReminderRuleDTO[] = [];
+    let serviceOptions: ServiceOption[] = [];
+    let preferences: { customerId: string; rows: PreferenceDTO[] } | null = null;
+    let customerLookupError: string | null = null;
+
+    if (tab === "notifications" && canManageNotifications) {
+      let templateRows = await listNotificationTemplates({
+        actorUserId: user.id,
+        includeVersions: true,
+      });
+      if (templateRows.length === 0) {
+        await ensureDefaultTemplates();
+        templateRows = await listNotificationTemplates({
+          actorUserId: user.id,
+          includeVersions: true,
+        });
+      }
+      templates = groupTemplatesByKey(
+        templateRows.map((row) => ({
+          id: row.id,
+          key: row.key,
+          locale: row.locale === "en" ? ("en" as const) : ("es" as const),
+          channel: row.channel === "in_app" ? ("in_app" as const) : ("email" as const),
+          subject: row.subject,
+          bodyText: row.bodyText,
+          bodyHtml: row.bodyHtml ?? "",
+          version: row.version,
+          updatedAt: row.updatedAt.toISOString(),
+          versions: (row.versions ?? []).map((version) => ({
+            version: version.version,
+            createdAt: version.createdAt.toISOString(),
+          })),
+        })),
+      ).flatMap((group) => group.entries);
+
+      let ruleRows = await listNotificationReminderRules({ actorUserId: user.id });
+      if (ruleRows.length === 0) {
+        await ensureDefaultReminderRules();
+        ruleRows = await listNotificationReminderRules({ actorUserId: user.id });
+      }
+      reminderRules = ruleRows.map((rule) => ({
+        id: rule.id,
+        scope: rule.scope,
+        serviceId: rule.serviceId,
+        offsetMinutes: rule.offsetMinutes,
+        enabled: rule.enabled,
+        essential: rule.essential,
+      }));
+
+      serviceOptions = await prisma.service.findMany({
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      });
+
+      const rawCustomerId = Array.isArray(searchParams.cliente)
+        ? searchParams.cliente[0]
+        : searchParams.cliente;
+      if (rawCustomerId?.trim()) {
+        const customerId = parseEntityId(rawCustomerId.trim());
+        if (!customerId) {
+          customerLookupError = "El ID de cliente no es válido.";
+        } else {
+          const customer = await prisma.customer.findUnique({
+            where: { id: customerId },
+            select: { id: true },
+          });
+          if (!customer) {
+            customerLookupError = "No se encontró el cliente indicado.";
+          } else {
+            const rows = await listNotificationPreferences({ customerId: customer.id });
+            preferences = {
+              customerId: customer.id,
+              rows: rows.map((row) => ({
+                category: row.category,
+                channel: row.channel,
+                enabled: row.enabled,
+              })),
+            };
+          }
+        }
+      }
+    }
+
     return (
       <div className="flex min-w-0 max-w-4xl flex-col gap-5">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Configuración del negocio</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {canManageSettings ? "Configuración del negocio" : "Configuración de notificaciones"}
+          </h1>
           <p className="text-sm text-muted-foreground">
-            Una única configuración general para esta instalación.
+            {canManageSettings
+              ? "Una única configuración general para esta instalación."
+              : "Plantillas, recordatorios y preferencias de notificación."}
           </p>
         </div>
 
         <nav aria-label="Secciones de configuración" className="flex flex-wrap gap-2 border-b pb-3">
-          {tabs.map((item) => (
+          {visibleTabs.map((item) => (
             <Link
               key={item.id}
               href={`${path}/settings?tab=${item.id}`}
@@ -450,6 +575,113 @@ export const settingsPage = definePage({
               <p className="mt-3 text-xs text-muted-foreground">
                 Puedes añadir varias franjas para horarios partidos. Los descansos, vacaciones y excepciones del personal se gestionarán con los recursos de personal.
               </p>
+            </section>
+          </div>
+        ) : null}
+ 
+        {tab === "notifications" ? (
+          <div className="flex flex-col gap-6">
+            <section id="plantillas" className="flex flex-col gap-4">
+              <div>
+                <h2 className="text-lg font-semibold">Plantillas de notificación</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Personaliza los emails y avisos internos por idioma. Cada guardado crea una versión recuperable.
+                </p>
+              </div>
+              {templates.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                  No hay plantillas configuradas para esta instalación.
+                </p>
+              ) : (
+                <div className="grid gap-4">
+                  {templates.map((template) => (
+                    <TemplateEditor
+                      key={`${template.id}:${template.version}`}
+                      template={template}
+                      variables={ALLOWED_TEMPLATE_VARIABLES}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section id="recordatorios" className="flex flex-col gap-4">
+              <div>
+                <h2 className="text-lg font-semibold">Recordatorios</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Define cuándo se envían los recordatorios antes de cada cita.
+                </p>
+              </div>
+              <ReminderRuleCreateForm services={serviceOptions} />
+              {reminderRules.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                  No hay reglas de recordatorio configuradas.
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-3">
+                  {reminderRules.map((rule) => (
+                    <ReminderRuleRow
+                      key={rule.id}
+                      rule={rule}
+                      services={serviceOptions}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section id="preferencias" className="flex flex-col gap-4">
+              <div>
+                <h2 className="text-lg font-semibold">Preferencias del cliente</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Consulta y ajusta las preferencias de notificación de un cliente concreto.
+                </p>
+              </div>
+              <form
+                method="get"
+                action={`${path}/settings#preferencias`}
+                className="flex flex-wrap items-end gap-3 rounded-xl border p-5"
+              >
+                <input type="hidden" name="tab" value="notifications" />
+                <label className={`${labelClass} min-w-64 flex-1`}>
+                  <span>ID de cliente</span>
+                  <input
+                    name="cliente"
+                    type="text"
+                    required
+                    maxLength={64}
+                    defaultValue={
+                      preferences?.customerId ??
+                      (Array.isArray(searchParams.cliente)
+                        ? searchParams.cliente[0]
+                        : searchParams.cliente) ??
+                      ""
+                    }
+                    className={inputClass}
+                  />
+                </label>
+                <button type="submit" className={buttonClass}>
+                  Consultar preferencias
+                </button>
+              </form>
+              {customerLookupError ? (
+                <p
+                  role="alert"
+                  className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                >
+                  {customerLookupError}
+                </p>
+              ) : null}
+              {preferences ? (
+                <CustomerPreferencesForm
+                  customerId={preferences.customerId}
+                  preferences={preferences.rows}
+                />
+              ) : (
+                <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                  Introduce el ID de un cliente para consultar sus preferencias.
+                </p>
+              )}
             </section>
           </div>
         ) : null}
