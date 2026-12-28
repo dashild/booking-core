@@ -92,39 +92,68 @@ test("BC-SEC-06: guardas del runtime bloquean CRUD/CSV/relaciones genéricas sob
       data: {
         firstName: "Guards",
         lastName: suffix,
-        services: { connect: { id: service.id } },
       },
       select: { id: true },
     });
     created.staffIds.push(staff.id);
+    await prisma.staffService.create({
+      data: { staffId: staff.id, serviceId: service.id, enabled: true },
+    });
     const customer = await prisma.customer.create({
       data: {
         firstName: "Cliente",
         lastName: suffix,
-        phone: `+3461${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: `guards-${suffix}@example.test`,
-        identityStatus: "legacy_unverified",
+        identityStatus: "unverified",
       },
       select: { id: true },
     });
     created.customerIds.push(customer.id);
+    await prisma.customerContact.createMany({
+      data: [
+        {
+          customerId: customer.id,
+          type: "phone",
+          value: `+3461${Math.floor(1000000 + Math.random() * 8999999)}`,
+          isPrimary: true,
+        },
+        {
+          customerId: customer.id,
+          type: "email",
+          value: `guards-${suffix}@example.test`,
+          isPrimary: true,
+        },
+      ],
+    });
     const startsAt = new Date(Date.now() + 50 * 86_400_000);
     const endsAt = new Date(startsAt.getTime() + 30 * 60_000);
     const booking = await prisma.booking.create({
       data: {
         reference: `GU-${suffix.toUpperCase()}`,
         customerId: customer.id,
-        staffId: staff.id,
-        serviceId: service.id,
-        startsAt,
-        endsAt,
-        occupiedUntil: endsAt,
-        durationMinutes: 30,
+        currency: "EUR",
+        policySnapshot: {},
         priceCents: 1500,
-        status: "confirmed",
         source: "manual",
+        commercialStatus: "confirmed",
+        fulfillmentStatus: "scheduled",
+        items: {
+          create: {
+            serviceId: service.id,
+            staffId: staff.id,
+            order: 1,
+            startsAt,
+            endsAt,
+            durationMinutes: 30,
+            priceCents: 1500,
+            currency: "EUR",
+            policySnapshot: {},
+            fulfillment: "scheduled",
+            serviceNameSnapshot: "Servicio guards",
+            staffNameSnapshot: `Guards ${suffix}`,
+          },
+        },
       },
-      select: { id: true, priceCents: true, status: true },
+      select: { id: true, priceCents: true, commercialStatus: true, fulfillmentStatus: true },
     });
     created.bookingIds.push(booking.id);
 
@@ -154,11 +183,15 @@ test("BC-SEC-06: guardas del runtime bloquean CRUD/CSV/relaciones genéricas sob
     assert.equal(updateAttempt.ok, false);
     const savedBooking = await prisma.booking.findUniqueOrThrow({
       where: { id: booking.id },
-      select: { status: true, priceCents: true },
+      select: { commercialStatus: true, fulfillmentStatus: true, priceCents: true },
     });
-    assert.equal(savedBooking.status, "confirmed");
+    assert.equal(savedBooking.commercialStatus, "confirmed");
+    assert.equal(savedBooking.fulfillmentStatus, "scheduled");
     assert.equal(savedBooking.priceCents, 1500);
-    assert.equal(await prisma.booking.count({ where: { staffId: staff.id } }), 1);
+    assert.equal(
+      await prisma.booking.count({ where: { items: { some: { staffId: staff.id } } } }),
+      1,
+    );
 
     // Borrado genérico bloqueado.
     const deleteAttempt = await runtime.remove({ slug: "bookings", id: booking.id }, owner);
@@ -184,14 +217,16 @@ test("BC-SEC-06: guardas del runtime bloquean CRUD/CSV/relaciones genéricas sob
     assert.equal(importResult.ok, false);
     assert.equal(importResult.imported ?? 0, 0);
     assert.equal(
-      await prisma.customer.count({ where: { email: "csv@example.test" } }),
+      await prisma.customerContact.count({
+        where: { type: "email", value: "csv@example.test" },
+      }),
       0,
     );
     const exportResult = await runtime.exportCsv(customerResource, {}, owner);
     assert.equal(exportResult.ok, false);
 
-    // Relaciones genéricas: Booking y Staff.user bloqueadas; Staff.services permitida
-    // para owner con staff.manage (y además exige política de Service en Dashild).
+    // Relaciones genéricas: sin relaciones editables; Staff.services se sustituyó
+    // por la autoridad única StaffService y todo falla cerrado.
     const bookingRelation = await runtime.relationAction(
       {
         parentSlug: "bookings",
@@ -224,7 +259,7 @@ test("BC-SEC-06: guardas del runtime bloquean CRUD/CSV/relaciones genéricas sob
       },
       owner,
     );
-    assert.equal(servicesRelation.ok, true);
+    assert.equal(servicesRelation.ok, false);
     const mutation = await runtime.relationMutation(
       { parentSlug: "bookings", parentId: booking.id, relation: "staff", plan: [] } as never,
       owner,
@@ -249,7 +284,7 @@ test("BC-SEC-06: guardas del runtime bloquean CRUD/CSV/relaciones genéricas sob
       where: { id: customer.id },
       select: { identityStatus: true, userId: true, onlineBookingBlocked: true },
     });
-    assert.equal(untouched.identityStatus, "legacy_unverified");
+    assert.equal(untouched.identityStatus, "unverified");
     assert.equal(untouched.userId, null);
     assert.equal(untouched.onlineBookingBlocked, false);
 
@@ -294,17 +329,32 @@ test("BC-SEC-06: Customer genérico no permite editar contacto/notas sin permiso
       permissions: limitedAuth.permissions,
     };
     const runtime = createRuntime();
+    const originalEmail = `campo-${randomUUID().slice(0, 6)}@example.test`;
     const customer = await prisma.customer.create({
       data: {
         firstName: "Campo",
         lastName: "Limitado",
-        phone: `+3462${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: `campo-${randomUUID().slice(0, 6)}@example.test`,
         internalNotes: "Nota original",
       },
-      select: { id: true, email: true, internalNotes: true },
+      select: { id: true, internalNotes: true },
     });
     created.customerIds.push(customer.id);
+    await prisma.customerContact.createMany({
+      data: [
+        {
+          customerId: customer.id,
+          type: "phone",
+          value: `+3462${Math.floor(1000000 + Math.random() * 8999999)}`,
+          isPrimary: true,
+        },
+        {
+          customerId: customer.id,
+          type: "email",
+          value: originalEmail,
+          isPrimary: true,
+        },
+      ],
+    });
 
     const contactAttempt = await runtime.save(
       {
@@ -328,10 +378,14 @@ test("BC-SEC-06: Customer genérico no permite editar contacto/notas sin permiso
     assert.ok(notesAttempt.fieldErrors?.internalNotes);
     const saved = await prisma.customer.findUniqueOrThrow({
       where: { id: customer.id },
-      select: { email: true, internalNotes: true },
+      select: { internalNotes: true },
     });
-    assert.equal(saved.email, customer.email);
     assert.equal(saved.internalNotes, "Nota original");
+    const savedEmail = await prisma.customerContact.findFirstOrThrow({
+      where: { customerId: customer.id, type: "email" },
+      select: { value: true },
+    });
+    assert.equal(savedEmail.value, originalEmail);
     // El campo permitido (nombre) sí se puede editar con customer.edit.
     const nameAttempt = await runtime.save(
       { slug: "customers", id: customer.id, values: { firstName: "Permitido" } },

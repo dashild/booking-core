@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 
+import {
+  addCustomerContact,
+  createCustomerInPanel,
+  createStaffInPanel,
+  findResourceIdBySearch,
+} from "./helpers/panel-actions";
+
 async function signIn(page: Page) {
   const email = process.env.E2E_OWNER_EMAIL;
   const password = process.env.E2E_OWNER_PASSWORD;
@@ -17,15 +24,35 @@ test("Cliente: alta, búsqueda y borrado real de campos opcionales", async ({ pa
   const suffix = randomUUID().slice(0, 8);
   const firstName = `Cliente ${suffix}`;
   const phone = `+3460${Math.floor(1000000 + Math.random() * 8999999)}`;
+  const email = `${suffix}@example.test`;
 
-  await page.goto("/dashboard/customers/create");
-  await page.getByLabel("Nombre", { exact: true }).fill(firstName);
-  await page.getByLabel("Apellidos", { exact: true }).fill("Prueba");
-  await page.getByRole("textbox", { name: "Teléfono", exact: true }).fill(phone);
-  await page.getByLabel("Correo electrónico", { exact: true }).fill(`${suffix}@example.test`);
-  await page.getByLabel("Notas internas", { exact: true }).fill("Nota que se eliminará");
-  await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/customers(?:\?flash=saved)?$/);
+  const customerId = await createCustomerInPanel(page, {
+    firstName,
+    lastName: "Prueba",
+    phone,
+  });
+  // Contacto secundario opcional: se añade y se elimina de verdad.
+  await addCustomerContact(page, customerId, "email", email, {
+    primary: false,
+  });
+  await page.goto(
+    `/dashboard/clientes-extensiones?cliente=${encodeURIComponent(customerId)}`,
+  );
+  const contactCard = page
+    .locator("article")
+    .filter({ hasText: `Correo: ${email}` })
+    .first();
+  await expect(contactCard).toBeVisible();
+  await contactCard
+    .getByRole("button", { name: "Eliminar contacto", exact: true })
+    .click();
+  await expect(
+    page.locator("article").filter({ hasText: `Correo: ${email}` }),
+  ).toHaveCount(0);
+  await page.reload();
+  await expect(
+    page.locator("article").filter({ hasText: `Correo: ${email}` }),
+  ).toHaveCount(0);
 
   await page.goto(`/dashboard/customers?q=${encodeURIComponent(firstName)}`);
   const editHref = await page
@@ -33,17 +60,21 @@ test("Cliente: alta, búsqueda y borrado real de campos opcionales", async ({ pa
     .getAttribute("href");
   expect(editHref).toBeTruthy();
   await page.goto(`${editHref}/edit`);
-  await expect(page.getByLabel("Notas internas", { exact: true })).toHaveValue("Nota que se eliminará");
-  await page.getByLabel("Correo electrónico", { exact: true }).fill("");
+  await page.getByLabel("Notas internas", { exact: true }).fill("Nota que se eliminará");
+  await page.getByRole("button", { name: "Guardar" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/customers(?:\?flash=saved)?$/);
+  await page.goto(`${editHref}/edit`);
+  await expect(page.getByLabel("Notas internas", { exact: true })).toHaveValue(
+    "Nota que se eliminará",
+  );
   await page.getByLabel("Notas internas", { exact: true }).fill("");
   await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page).toHaveURL(/\/dashboard\/customers(?:\?flash=saved)?$/);
   await page.goto(`${editHref}/edit`);
-  await expect(page.getByLabel("Correo electrónico", { exact: true })).toHaveValue("");
   await expect(page.getByLabel("Notas internas", { exact: true })).toHaveValue("");
 });
 
-test("Personal: alta con servicio asignado desde el formulario nativo", async ({ page }) => {
+test("Personal: alta y servicio asignado mediante la acción del panel", async ({ page }) => {
   await signIn(page);
   const suffix = randomUUID().slice(0, 8);
   const serviceName = `Servicio staff ${suffix}`;
@@ -57,13 +88,18 @@ test("Personal: alta con servicio asignado desde el formulario nativo", async ({
   await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page).toHaveURL(/\/dashboard\/services(?:\?flash=saved)?$/);
 
-  await page.goto("/dashboard/staff/create");
-  await page.getByLabel("Nombre", { exact: true }).fill(firstName);
-  await page.getByLabel("Apellidos", { exact: true }).fill("Prueba");
-  await page.getByLabel("Cargo o especialidad", { exact: true }).fill("Especialista");
-  await page.getByRole("group", { name: "Selección múltiple" }).getByLabel(serviceName, { exact: true }).check();
-  await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/staff(?:\?flash=saved)?$/);
+  const serviceId = await findResourceIdBySearch(
+    page,
+    "/dashboard/services",
+    serviceName,
+    serviceName,
+  );
+  await createStaffInPanel(page, {
+    firstName,
+    lastName: "Prueba",
+    specialty: "Especialista",
+    serviceId,
+  });
 
   await page.setViewportSize({ width: 375, height: 844 });
   await page.goto(`/dashboard/staff?q=${encodeURIComponent(firstName)}`);

@@ -63,7 +63,7 @@ test("Ciclo de vida: iniciar, finalizar, liberar temprano, no-show y corrección
     const secondOccupiedUntil = new Date(secondEnd.getTime() + 15 * 60_000);
 
     await db.query(
-      `INSERT INTO "Service" ("id","name","slug","priceCents","durationMinutes","bufferMinutes","bufferBeforeMinutes","updatedAt")
+      `INSERT INTO "Service" ("id","name","slug","priceCents","durationMinutes","bufferAfterMinutes","bufferBeforeMinutes","updatedAt")
        VALUES ($1,$2,$3,3000,30,10,5,NOW())`,
       [serviceId, `Lifecycle E2E ${suffix}`, `lifecycle-e2e-${suffix}`],
     );
@@ -73,9 +73,18 @@ test("Ciclo de vida: iniciar, finalizar, liberar temprano, no-show y corrección
       [staffId],
     );
     await db.query(
-      `INSERT INTO "Customer" ("id","firstName","lastName","phone","updatedAt")
-       VALUES ($1,'Cliente','Lifecycle',$2,NOW())`,
-      [customerId, `+3466${Math.floor(1000000 + Math.random() * 8999999)}`],
+      `INSERT INTO "Customer" ("id","firstName","lastName","updatedAt")
+       VALUES ($1,'Cliente','Lifecycle',NOW())`,
+      [customerId],
+    );
+    await db.query(
+      `INSERT INTO "CustomerContact" ("id","customerId","type","value","isPrimary","updatedAt")
+       VALUES ($1,$2,'phone',$3,true,NOW())`,
+      [
+        `e2e-life-ctc-${suffix}`,
+        customerId,
+        `+3466${Math.floor(1000000 + Math.random() * 8999999)}`,
+      ],
     );
     for (const [day, id] of hourIds.entries()) {
       await db.query(
@@ -98,32 +107,21 @@ test("Ciclo de vida: iniciar, finalizar, liberar temprano, no-show y corrección
       const allocationId = `${input.id}-alloc`;
       await db.query(
         `INSERT INTO "Booking"
-          ("id","reference","customerId","staffId","serviceId","startsAt","endsAt","occupiedUntil",
-           "durationMinutes","priceCents","bufferMinutes","status","source","commercialStatus",
-           "fulfillmentStatus","snapshotStatus","currency","version","policySnapshot","createdAt","updatedAt")
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,30,3000,15,'confirmed','manual',
-           'confirmed','scheduled','complete','EUR',1,
+          ("id","reference","customerId","priceCents","source","commercialStatus",
+           "fulfillmentStatus","currency","version","policySnapshot","createdAt","updatedAt")
+         VALUES ($1,$2,$3,3000,'manual','confirmed','scheduled','EUR',1,
            '{"allowCancellation":true,"allowRescheduling":true,"cancellationMinutes":60,"reschedulingMinutes":60}'::jsonb,
            NOW(),NOW())`,
-        [
-          input.id,
-          input.reference,
-          customerId,
-          staffId,
-          serviceId,
-          input.startsAt,
-          input.endsAt,
-          input.occupiedUntil,
-        ],
+        [input.id, input.reference, customerId],
       );
       await db.query(
         `INSERT INTO "BookingItem"
           ("id","bookingId","serviceId","staffId","order","startsAt","endsAt","originalStartsAt","originalEndsAt",
            "durationMinutes","bufferBeforeMinutes","bufferAfterMinutes","gapMinutes","priceCents","currency",
-           "serviceNameSnapshot","staffNameSnapshot","policySnapshot","snapshotStatus","fulfillment","version","createdAt","updatedAt")
+           "serviceNameSnapshot","staffNameSnapshot","policySnapshot","fulfillment","version","createdAt","updatedAt")
          VALUES ($1,$2,$3,$4,1,$5,$6,$5,$6,30,5,10,5,3000,'EUR',
            $7,'Lifecycle E2E','{"allowCancellation":true,"allowRescheduling":true,"cancellationMinutes":60,"reschedulingMinutes":60}'::jsonb,
-           'complete','scheduled',1,NOW(),NOW())`,
+           'scheduled',1,NOW(),NOW())`,
         [
           itemId,
           input.id,
@@ -149,9 +147,9 @@ test("Ciclo de vida: iniciar, finalizar, liberar temprano, no-show y corrección
       );
       await db.query(
         `INSERT INTO "BookingEnvelope"
-          ("id","bookingId","envelopeFrom","envelopeUntil","gapMinutes","snapshotStatus","createdAt","updatedAt")
-         VALUES ($1,$2,$3,$4,5,'complete',NOW(),NOW())`,
-        [envelopeId, input.id, input.occupiedFrom, input.occupiedUntil],
+          ("id","bookingId","staffId","envelopeFrom","envelopeUntil","gapMinutes","createdAt","updatedAt")
+         VALUES ($1,$2,$3,$4,$5,5,NOW(),NOW())`,
+        [envelopeId, input.id, staffId, input.occupiedFrom, input.occupiedUntil],
       );
     };
 
@@ -184,25 +182,53 @@ test("Ciclo de vida: iniciar, finalizar, liberar temprano, no-show y corrección
     await page.goto(`/dashboard/bookings?q=${encodeURIComponent(reference1)}`);
     await openRowAction(page, reference1, "Iniciar");
     await waitFor(
-      'SELECT "status"::text AS status, "actualStartedAt" IS NOT NULL AS started FROM "Booking" WHERE "id" = $1',
+      `SELECT b."commercialStatus"::text AS "commercialStatus",
+              b."fulfillmentStatus"::text AS "fulfillmentStatus",
+              i."fulfillment"::text AS "itemFulfillment",
+              i."actualStartedAt" IS NOT NULL AS started
+         FROM "Booking" b
+         JOIN "BookingItem" i ON i."bookingId" = b."id" AND i."order" = 1
+        WHERE b."id" = $1`,
       [booking1Id],
-      { status: "in_progress", started: true },
+      {
+        commercialStatus: "confirmed",
+        fulfillmentStatus: "in_progress",
+        itemFulfillment: "in_progress",
+        started: true,
+      },
     );
 
     await page.goto(`/dashboard/bookings?q=${encodeURIComponent(reference1)}`);
     await openRowAction(page, reference1, "Finalizar");
     await waitFor(
-      'SELECT "status"::text AS status, "actualEndedAt" IS NOT NULL AS ended FROM "Booking" WHERE "id" = $1',
+      `SELECT b."commercialStatus"::text AS "commercialStatus",
+              b."fulfillmentStatus"::text AS "fulfillmentStatus",
+              i."fulfillment"::text AS "itemFulfillment",
+              i."actualEndedAt" IS NOT NULL AS ended
+         FROM "Booking" b
+         JOIN "BookingItem" i ON i."bookingId" = b."id" AND i."order" = 1
+        WHERE b."id" = $1`,
       [booking1Id],
-      { status: "completed", ended: true },
+      {
+        commercialStatus: "confirmed",
+        fulfillmentStatus: "completed",
+        itemFulfillment: "completed",
+        ended: true,
+      },
     );
     const kept = await db.query(
-      'SELECT "occupiedUntil", "actualEndedAt" FROM "Booking" WHERE "id" = $1',
+      `SELECT a."occupiedUntil", i."actualEndedAt"
+         FROM "StaffAllocation" a
+         JOIN "BookingItem" i ON i."id" = a."bookingItemId"
+        WHERE a."bookingId" = $1 AND a."releasedAt" IS NULL
+        ORDER BY a."createdAt" ASC
+        LIMIT 1`,
       [booking1Id],
     );
     expect(new Date(kept.rows[0].occupiedUntil).getTime()).toBe(
       firstOccupiedUntil.getTime(),
     );
+    expect(kept.rows[0].actualEndedAt).not.toBeNull();
 
     await page.goto(`/dashboard/bookings?q=${encodeURIComponent(reference1)}`);
     await openRowAction(page, reference1, "Liberar ocupación restante");
@@ -211,7 +237,11 @@ test("Ciclo de vida: iniciar, finalizar, liberar temprano, no-show y corrección
     await expect
       .poll(async () => {
         const result = await db.query(
-          'SELECT "occupiedUntil" FROM "Booking" WHERE "id" = $1',
+          `SELECT "occupiedUntil"
+             FROM "StaffAllocation"
+            WHERE "bookingId" = $1 AND "releasedAt" IS NULL
+            ORDER BY "createdAt" ASC
+            LIMIT 1`,
           [booking1Id],
         );
         return new Date(result.rows[0].occupiedUntil).getTime();
@@ -222,9 +252,9 @@ test("Ciclo de vida: iniciar, finalizar, liberar temprano, no-show y corrección
     await openRowAction(page, reference2, "No presentado");
     await confirmDialog(page);
     await waitFor(
-      'SELECT "status"::text AS status FROM "Booking" WHERE "id" = $1',
+      'SELECT "commercialStatus"::text AS "commercialStatus", "fulfillmentStatus"::text AS "fulfillmentStatus" FROM "Booking" WHERE "id" = $1',
       [booking2Id],
-      { status: "no_show" },
+      { commercialStatus: "confirmed", fulfillmentStatus: "no_show" },
     );
 
     await page.goto(`/dashboard/bookings?q=${encodeURIComponent(reference2)}`);
@@ -238,9 +268,9 @@ test("Ciclo de vida: iniciar, finalizar, liberar temprano, no-show y corrección
     await page.getByLabel("Motivo de la corrección", { exact: true }).fill("Corrección E2E");
     await confirmDialog(page);
     await waitFor(
-      'SELECT "status"::text AS status FROM "Booking" WHERE "id" = $1',
+      'SELECT "commercialStatus"::text AS "commercialStatus", "fulfillmentStatus"::text AS "fulfillmentStatus" FROM "Booking" WHERE "id" = $1',
       [booking2Id],
-      { status: "completed" },
+      { commercialStatus: "confirmed", fulfillmentStatus: "completed" },
     );
     const corrections = await db.query(
       `SELECT count(*)::int AS count FROM "AuditEvent"
@@ -249,7 +279,9 @@ test("Ciclo de vida: iniciar, finalizar, liberar temprano, no-show y corrección
     );
     expect(corrections.rows[0].count).toBe(1);
   } finally {
-    await db.query('DELETE FROM "Booking" WHERE "staffId" = $1', [staffId]);
+    await db.query('DELETE FROM "Booking" WHERE "customerId" = $1', [
+      customerId,
+    ]);
     await db.query('DELETE FROM "Staff" WHERE "id" = $1', [staffId]);
     await db.query('DELETE FROM "Service" WHERE "id" = $1', [serviceId]);
     await db.query('DELETE FROM "Customer" WHERE "id" = $1', [customerId]);

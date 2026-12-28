@@ -41,6 +41,13 @@ import { bookingSettingsSchema } from "../../src/domain/settings";
 import { saveBusinessSettingsWithAudit } from "../../src/domain/settings-admin";
 import { prisma } from "../../src/lib/prisma";
 
+const POLICY_SNAPSHOT = {
+  allowCancellation: false,
+  allowRescheduling: false,
+  cancellationMinutes: 1440,
+  reschedulingMinutes: 1440,
+};
+
 const ISOLATED_DATABASE = "booking_core_testing_extui";
 
 before(async () => {
@@ -125,11 +132,25 @@ async function createCustomer(input: {
     data: {
       firstName: "Cliente",
       lastName: input.label.slice(0, 40),
-      phone,
-      email,
       ...(input.userId ? { userId: input.userId } : {}),
     },
     select: { id: true },
+  });
+  await prisma.customerContact.createMany({
+    data: [
+      {
+        customerId: customer.id,
+        type: "phone",
+        value: phone,
+        isPrimary: true,
+      },
+      {
+        customerId: customer.id,
+        type: "email",
+        value: email,
+        isPrimary: true,
+      },
+    ],
   });
   return { id: customer.id, phone, email };
 }
@@ -165,27 +186,56 @@ test("settings: modalidad pública y terceros desactivados por defecto; flag act
       slug: `ui-tp-${suffix}`,
       priceCents: 1200,
       durationMinutes: 30,
-      bufferMinutes: 0,
+      bufferAfterMinutes: 0,
     },
-    select: { id: true },
+    select: { id: true, name: true },
   });
   const start = new Date("2027-05-10T10:00:00.000Z");
+  const end = new Date(start.getTime() + 30 * 60_000);
   let bookingId = "";
   try {
-    const booking = await prisma.booking.create({
-      data: {
-        reference: `UITP-${suffix}`,
-        customerId: customer.id,
-        serviceId: service.id,
-        startsAt: start,
-        endsAt: new Date(start.getTime() + 30 * 60_000),
-        occupiedUntil: new Date(start.getTime() + 30 * 60_000),
-        durationMinutes: 30,
-        priceCents: 1200,
-        status: "confirmed",
-        source: "manual",
-      },
-      select: { id: true },
+    const booking = await prisma.$transaction(async (tx) => {
+      const root = await tx.booking.create({
+        data: {
+          reference: `UITP-${suffix}`,
+          customerId: customer.id,
+          priceCents: 1200,
+          currency: "EUR",
+          policySnapshot: POLICY_SNAPSHOT,
+          commercialStatus: "confirmed",
+          fulfillmentStatus: "scheduled",
+          source: "manual",
+        },
+        select: { id: true },
+      });
+      await tx.bookingItem.create({
+        data: {
+          bookingId: root.id,
+          serviceId: service.id,
+          staffId: null,
+          order: 1,
+          startsAt: start,
+          endsAt: end,
+          originalStartsAt: start,
+          originalEndsAt: end,
+          durationMinutes: 30,
+          currency: "EUR",
+          serviceNameSnapshot: service.name,
+          policySnapshot: POLICY_SNAPSHOT,
+          fulfillment: "scheduled",
+          priceCents: 1200,
+        },
+      });
+      await tx.bookingEnvelope.create({
+        data: {
+          bookingId: root.id,
+          staffId: null,
+          envelopeFrom: start,
+          envelopeUntil: end,
+          gapMinutes: 0,
+        },
+      });
+      return root;
     });
     bookingId = booking.id;
 

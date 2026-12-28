@@ -80,17 +80,15 @@ test("BC-LIFE-01: márgenes planificados y rango real de interrupción", () => {
     bufferBeforeMinutes: 5,
     bufferAfterMinutes: 10,
     gapMinutes: 5,
+    actualEndedAt: new Date("2027-03-08T10:12:00.000Z"),
   } as never;
   assert.deepEqual(plannedRangeFor(item), {
     occupiedFrom: new Date("2027-03-08T09:55:00.000Z"),
     allocationUntil: new Date("2027-03-08T10:40:00.000Z"),
     occupiedUntil: new Date("2027-03-08T10:45:00.000Z"),
   });
-  const booking = {
-    actualEndedAt: new Date("2027-03-08T10:12:00.000Z"),
-  } as never;
   assert.deepEqual(
-    rangeForCorrection(booking, item, "interrupted", new Date("2027-03-08T11:00:00.000Z")),
+    rangeForCorrection(item, "interrupted", new Date("2027-03-08T11:00:00.000Z")),
     {
       occupiedFrom: new Date("2027-03-08T09:55:00.000Z"),
       allocationUntil: new Date("2027-03-08T10:22:00.000Z"),
@@ -98,7 +96,11 @@ test("BC-LIFE-01: márgenes planificados y rango real de interrupción", () => {
     },
   );
   assert.deepEqual(
-    rangeForCorrection(booking, item, "completed", new Date("2027-03-08T11:00:00.000Z")),
+    rangeForCorrection(
+      { ...(item as object), actualEndedAt: null } as never,
+      "completed",
+      new Date("2027-03-08T11:00:00.000Z"),
+    ),
     plannedRangeFor(item),
   );
 });

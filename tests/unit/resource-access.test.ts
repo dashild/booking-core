@@ -13,15 +13,12 @@ test("resource-access: searchable oculta contacto/notas sin permiso de campo", (
   });
   assert.deepEqual(customerLimited.table.searchable, ["firstName", "lastName"]);
 
+  // El contacto ya no es columna de Customer (autoridad única: CustomerContact),
+  // por lo que el permiso de contacto no añade phone/email a la búsqueda.
   const customerContact = resourceForUser(customerResource, {
     permissions: ["customer.view", "customer.view_contact"],
   });
-  assert.deepEqual(customerContact.table.searchable, [
-    "firstName",
-    "lastName",
-    "phone",
-    "email",
-  ]);
+  assert.deepEqual(customerContact.table.searchable, ["firstName", "lastName"]);
 
   const bookingLimited = resourceForUser(bookingResource, {
     permissions: ["booking.view"],
@@ -51,6 +48,7 @@ test("resource-access: searchable oculta contacto/notas sin permiso de campo", (
   const owner = resourceForUser(customerResource, {
     permissions: [...BUILT_IN_ROLE_PERMISSIONS.owner],
   });
-  assert.equal(owner.table.searchable?.includes("phone"), true);
-  assert.equal(owner.table.searchable?.includes("email"), true);
+  assert.equal(owner.table.searchable?.includes("phone"), false);
+  assert.equal(owner.table.searchable?.includes("email"), false);
+  assert.equal(owner.table.searchable?.includes("internalNotes"), false);
 });

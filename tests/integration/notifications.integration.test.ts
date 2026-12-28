@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import type { BookingStatus, Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 
 import {
   deliverPendingNotifications,
@@ -59,7 +59,7 @@ test("notificaciones: deduplicación, reintentos, aviso al negocio, reenvío y r
         slug: `notif-${suffix}`,
         priceCents: 1500,
         durationMinutes: 30,
-        bufferMinutes: 0,
+        bufferAfterMinutes: 0,
       },
     });
     serviceId = service.id;
@@ -67,42 +67,79 @@ test("notificaciones: deduplicación, reintentos, aviso al negocio, reenvío y r
       data: {
         firstName: "Notif",
         lastName: suffix,
-        services: { connect: { id: service.id } },
       },
     });
     staffId = staff.id;
+    await prisma.staffService.create({
+      data: { staffId: staff.id, serviceId: service.id, enabled: true },
+    });
     const customer = await prisma.customer.create({
       data: {
         firstName: "Cliente",
         lastName: suffix,
-        phone: `+3462${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: customerEmail,
+      },
+    });
+    await prisma.customerContact.create({
+      data: {
+        customerId: customer.id,
+        type: "phone",
+        value: `+3462${Math.floor(1000000 + Math.random() * 8999999)}`,
+        isPrimary: true,
+      },
+    });
+    await prisma.customerContact.create({
+      data: {
+        customerId: customer.id,
+        type: "email",
+        value: customerEmail,
+        isPrimary: true,
       },
     });
     customerId = customer.id;
 
     const now = new Date();
     const referenceFor = (kind: string) => `NT-${kind}-${suffix}`;
+    const statusPairs = {
+      pending: { commercialStatus: "pending", fulfillmentStatus: "scheduled" },
+      confirmed: { commercialStatus: "confirmed", fulfillmentStatus: "scheduled" },
+      cancelled: { commercialStatus: "cancelled", fulfillmentStatus: "cancelled" },
+    } as const;
     const createBooking = async (input: {
       kind: string;
       startsAt: Date;
-      status: BookingStatus;
+      status: keyof typeof statusPairs;
     }) => {
       const endsAt = new Date(input.startsAt.getTime() + 30 * 60_000);
+      const pair = statusPairs[input.status];
       const booking = await prisma.booking.create({
         data: {
           reference: referenceFor(input.kind),
           customerId,
-          staffId,
-          serviceId,
-          startsAt: input.startsAt,
-          endsAt,
-          occupiedUntil: endsAt,
-          durationMinutes: 30,
+          currency: "EUR",
+          policySnapshot: {},
           priceCents: 1500,
-          bufferMinutes: 0,
-          status: input.status,
           source: "manual",
+          commercialStatus: pair.commercialStatus,
+          fulfillmentStatus: pair.fulfillmentStatus,
+          items: {
+            create: {
+              serviceId,
+              staffId,
+              order: 1,
+              startsAt: input.startsAt,
+              endsAt,
+              durationMinutes: 30,
+              priceCents: 1500,
+              currency: "EUR",
+              policySnapshot: {},
+              fulfillment: pair.fulfillmentStatus,
+              ...(input.status === "cancelled"
+                ? { cancelledAt: endsAt }
+                : {}),
+              serviceNameSnapshot: "Servicio notif",
+              staffNameSnapshot: `Notif ${suffix}`,
+            },
+          },
         },
       });
       createdBookings.push(booking.id);
@@ -185,9 +222,10 @@ test("notificaciones: deduplicación, reintentos, aviso al negocio, reenvío y r
     // Recordatorio: solo reservas confirmadas dentro de la ventana de 30 min,
     // y una única vez aunque el cron se ejecute de nuevo.
     const reminderNow = new Date(now.getTime() + 10 * 86_400_000);
+    const dueStartsAt = new Date(reminderNow.getTime() + 20 * 60_000);
     const dueBooking = await createBooking({
       kind: "due",
-      startsAt: new Date(reminderNow.getTime() + 20 * 60_000),
+      startsAt: dueStartsAt,
       status: "confirmed",
     });
     const lateBooking = await createBooking({
@@ -210,7 +248,7 @@ test("notificaciones: deduplicación, reintentos, aviso al negocio, reenvío y r
     });
     assert.equal(
       queuedReminder.dedupeKey,
-      `${dueBooking.id}:reminder:${dueBooking.startsAt.toISOString()}`,
+      `${dueBooking.id}:reminder:${dueStartsAt.toISOString()}`,
     );
     assert.equal(queuedReminder.status, "pending");
     await deliverPendingNotifications(50, { now: reminderNow });

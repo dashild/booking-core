@@ -72,8 +72,8 @@ async function setup() {
       slug: `series-${suffix}`,
       priceCents: 2500,
       durationMinutes: 30,
-      bufferMinutes: 0,
       bufferBeforeMinutes: 0,
+      bufferAfterMinutes: 0,
     },
     select: { id: true },
   });
@@ -81,16 +81,30 @@ async function setup() {
     data: {
       firstName: "Serie",
       lastName: suffix,
-      services: { connect: { id: service.id } },
     },
     select: { id: true },
+  });
+  await prisma.staffService.create({
+    data: { staffId: staff.id, serviceId: service.id, enabled: true },
   });
   const customer = await prisma.customer.create({
     data: {
       firstName: "Cliente",
       lastName: suffix,
-      phone: `+3464${Math.floor(1000000 + Math.random() * 8999999)}`,
-      email: `series-${suffix}@example.test`,
+      contacts: {
+        create: [
+          {
+            type: "phone",
+            value: `+3464${Math.floor(1000000 + Math.random() * 8999999)}`,
+            isPrimary: true,
+          },
+          {
+            type: "email",
+            value: `series-${suffix}@example.test`,
+            isPrimary: true,
+          },
+        ],
+      },
     },
     select: { id: true },
   });
@@ -116,7 +130,7 @@ async function setup() {
     const bookings = await prisma.booking.findMany({
       where: {
         OR: [
-          { staffId: staff.id },
+          { items: { some: { staffId: staff.id } } },
           { customerId: customer.id },
           ...(series.length > 0
             ? [{ seriesId: { in: series.map((row) => row.id) } }]
@@ -234,7 +248,12 @@ test("H3 horarios: regla, temporada y excepción de fecha; impacto detectado sin
     await assert.doesNotReject(() => assertQuoteAvailability(prisma, quote, new Date()));
     const booking = await confirmBookingQuote({ quote, actor: f.actor });
     const before = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
-    assert.equal(before.status, "pending");
+    const beforeItem = await prisma.bookingItem.findFirstOrThrow({
+      where: { bookingId: booking.id },
+      orderBy: [{ order: "asc" }, { id: "asc" }],
+    });
+    assert.equal(before.commercialStatus, "pending");
+    assert.equal(before.fulfillmentStatus, "scheduled");
 
     // Cerrar el día afecta a la reserva existente: solo análisis, sin mutarla.
     await createScheduleException({
@@ -253,8 +272,12 @@ test("H3 horarios: regla, temporada y excepción de fecha; impacto detectado sin
     });
     assert.ok(impact.impacted.some((row) => row.bookingId === booking.id));
     const after = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
-    assert.equal(after.startsAt.getTime(), before.startsAt.getTime());
-    assert.equal(after.status, "pending");
+    const afterItem = await prisma.bookingItem.findUniqueOrThrow({
+      where: { id: beforeItem.id },
+    });
+    assert.equal(afterItem.startsAt.getTime(), beforeItem.startsAt.getTime());
+    assert.equal(after.commercialStatus, "pending");
+    assert.equal(after.fulfillmentStatus, "scheduled");
   } finally {
     await f.cleanup();
   }
@@ -296,8 +319,18 @@ test("H3 series: creación atómica todo-o-nada, occurrenceKey único y rollback
     assert.equal(created.bookingIds.length, 3);
     const bookings = await prisma.booking.findMany({
       where: { seriesId: created.series.id },
-      orderBy: { startsAt: "asc" },
+      include: {
+        items: {
+          orderBy: [{ order: "asc" }, { id: "asc" }],
+          select: { startsAt: true },
+        },
+      },
     });
+    bookings.sort(
+      (left, right) =>
+        (left.items[0]?.startsAt.getTime() ?? 0) -
+        (right.items[0]?.startsAt.getTime() ?? 0),
+    );
     assert.equal(bookings.length, 3);
     assert.equal(new Set(bookings.map((row) => row.occurrenceKey)).size, 3);
     assert.ok(bookings.every((row) => row.seriesId === created.series.id));
@@ -358,8 +391,16 @@ test("H3 series: creación atómica todo-o-nada, occurrenceKey único y rollback
       startsAt: localTimeToInstant(d6, 10 * 60, "Europe/Madrid"),
       actorUserId: f.owner.id,
     });
+    assert.equal(rescheduled.id, bookings[1]!.id);
     const moved = await prisma.booking.findUniqueOrThrow({ where: { id: bookings[1]!.id } });
-    assert.equal(moved.startsAt.getTime(), rescheduled.startsAt.getTime());
+    const movedItem = await prisma.bookingItem.findFirstOrThrow({
+      where: { bookingId: moved.id },
+      orderBy: [{ order: "asc" }, { id: "asc" }],
+    });
+    assert.equal(
+      movedItem.startsAt.getTime(),
+      localTimeToInstant(d6, 10 * 60, "Europe/Madrid").getTime(),
+    );
     assert.equal(moved.occurrenceKey, `${created.series.id}:${d6}`);
     assert.equal(moved.seriesId, created.series.id);
 
@@ -376,8 +417,18 @@ test("H3 series: creación atómica todo-o-nada, occurrenceKey único y rollback
     });
     const followingBookings = await prisma.booking.findMany({
       where: { seriesId: seriesForFollowing.series.id },
-      orderBy: { startsAt: "asc" },
+      include: {
+        items: {
+          orderBy: [{ order: "asc" }, { id: "asc" }],
+          select: { startsAt: true },
+        },
+      },
     });
+    followingBookings.sort(
+      (left, right) =>
+        (left.items[0]?.startsAt.getTime() ?? 0) -
+        (right.items[0]?.startsAt.getTime() ?? 0),
+    );
     const followingResult = await cancelSeriesOccurrences({
       seriesId: seriesForFollowing.series.id,
       mode: "following",
@@ -388,17 +439,27 @@ test("H3 series: creación atómica todo-o-nada, occurrenceKey único y rollback
     assert.equal(followingResult.cancelledBookingIds.length, 2);
     const followingStatuses = await prisma.booking.findMany({
       where: { seriesId: seriesForFollowing.series.id },
-      orderBy: { startsAt: "asc" },
-      select: { id: true, status: true },
+      orderBy: { occurrenceKey: "asc" },
+      select: {
+        id: true,
+        occurrenceKey: true,
+        commercialStatus: true,
+        fulfillmentStatus: true,
+      },
     });
-    assert.equal(followingStatuses[0]!.status !== "cancelled", true);
-    assert.equal(followingStatuses[1]!.status, "cancelled");
-    assert.equal(followingStatuses[2]!.status, "cancelled");
+    assert.equal(
+      followingStatuses[0]!.commercialStatus !== "cancelled",
+      true,
+    );
+    assert.equal(followingStatuses[1]!.commercialStatus, "cancelled");
+    assert.equal(followingStatuses[1]!.fulfillmentStatus, "cancelled");
+    assert.equal(followingStatuses[2]!.commercialStatus, "cancelled");
+    assert.equal(followingStatuses[2]!.fulfillmentStatus, "cancelled");
 
     // Pasado inmutable: aunque una ocurrencia haya quedado en el pasado,
     // no se cancela ni se modifica; "all" solo afecta a las futuras.
-    await prisma.booking.update({
-      where: { id: bookings[0]!.id },
+    await prisma.bookingItem.updateMany({
+      where: { bookingId: bookings[0]!.id },
       data: {
         startsAt: new Date(Date.now() - 86_400_000),
         endsAt: new Date(Date.now() - 86_400_000 + 1_800_000),
@@ -423,7 +484,8 @@ test("H3 series: creación atómica todo-o-nada, occurrenceKey único y rollback
     assert.equal(allResult.cancelledBookingIds.includes(bookings[1]!.id), true);
     assert.equal(allResult.cancelledBookingIds.includes(bookings[2]!.id), true);
     const pastRow = await prisma.booking.findUniqueOrThrow({ where: { id: bookings[0]!.id } });
-    assert.notEqual(pastRow.status, "cancelled");
+    assert.notEqual(pastRow.commercialStatus, "cancelled");
+    assert.notEqual(pastRow.fulfillmentStatus, "cancelled");
     assert.equal(allResult.series.status, "completed");
 
     // Límite configurado del negocio (seriesMaxOccurrences) se respeta.

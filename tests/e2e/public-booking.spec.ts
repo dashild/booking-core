@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 
+import {
+  createStaffInPanel,
+  findResourceIdBySearch,
+} from "./helpers/panel-actions";
+
 async function signIn(page: Page) {
   const email = process.env.E2E_OWNER_EMAIL;
   const password = process.env.E2E_OWNER_PASSWORD;
@@ -36,12 +41,17 @@ test("Landing y reserva pública como invitado", async ({ browser, page }) => {
   await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page).toHaveURL(/\/dashboard\/services(?:\?flash=saved)?$/);
 
-  await page.goto("/dashboard/staff/create");
-  await page.getByLabel("Nombre", { exact: true }).fill(staffFirst);
-  await page.getByLabel("Apellidos", { exact: true }).fill(staffLast);
-  await page.getByRole("group", { name: "Selección múltiple" }).getByLabel(serviceName, { exact: true }).check();
-  await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/staff(?:\?flash=saved)?$/);
+  const serviceId = await findResourceIdBySearch(
+    page,
+    "/dashboard/services",
+    serviceName,
+    serviceName,
+  );
+  await createStaffInPanel(page, {
+    firstName: staffFirst,
+    lastName: staffLast,
+    serviceId,
+  });
 
   await page.goto("/dashboard/settings?tab=booking");
   await page.getByLabel("Permitir reservas online", { exact: true }).check();

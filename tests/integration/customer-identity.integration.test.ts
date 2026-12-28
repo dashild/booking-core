@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 
 import { prisma } from "../../src/lib/prisma";
+import { createBookingFoundation } from "../../src/domain/booking-foundation";
 import { linkCustomerForVerifiedUser } from "../../src/domain/customer-accounts";
 import {
   CustomerIdentityError,
@@ -20,6 +21,13 @@ import {
 import {
   unlinkCustomerAccount,
 } from "../../src/domain/customer-invitations";
+
+const POLICY_SNAPSHOT = {
+  allowCancellation: false,
+  allowRescheduling: false,
+  cancellationMinutes: 1440,
+  reschedulingMinutes: 1440,
+};
 
 type Ids = {
   customers: string[];
@@ -176,29 +184,47 @@ async function createCustomer(
     firstName?: string;
     lastName?: string;
     userId?: string | null;
-    identityStatus?: "legacy_unverified" | "verified";
+    identityStatus?: "unverified" | "verified";
     internalNotes?: string;
   } = {},
 ): Promise<{ id: string; email: string | null }> {
   const suffix = randomUUID().slice(0, 8);
-  const email =
+  const rawEmail =
     input.email === undefined
       ? `cliente-${suffix}@example.test`
       : input.email;
+  const email = rawEmail ? rawEmail.trim().toLowerCase() : null;
   const customer = await prisma.customer.create({
     data: {
       firstName: input.firstName ?? "Cliente",
       lastName: input.lastName ?? suffix,
-      phone: input.phone ?? uniquePhone(),
-      email,
       ...(input.userId ? { userId: input.userId } : {}),
       ...(input.identityStatus ? { identityStatus: input.identityStatus } : {}),
       ...(input.internalNotes ? { internalNotes: input.internalNotes } : {}),
     },
-    select: { id: true, email: true },
+    select: { id: true },
   });
   created.customers.push(customer.id);
-  return customer;
+  const contacts = [
+    {
+      customerId: customer.id,
+      type: "phone" as const,
+      value: input.phone ?? uniquePhone(),
+      isPrimary: true,
+    },
+    ...(email
+      ? [
+          {
+            customerId: customer.id,
+            type: "email" as const,
+            value: email,
+            isPrimary: true,
+          },
+        ]
+      : []),
+  ];
+  await prisma.customerContact.createMany({ data: contacts });
+  return { id: customer.id, email };
 }
 
 async function createOwnedCustomer(
@@ -230,42 +256,71 @@ async function createBookingFixture(
       slug: `identidad-${suffix}`,
       priceCents: 2000,
       durationMinutes: 30,
-      bufferMinutes: 0,
+      bufferAfterMinutes: 0,
     },
-    select: { id: true },
+    select: { id: true, name: true },
   });
   created.services.push(service.id);
   const staff = await prisma.staff.create({
     data: {
       firstName: "Profesional",
       lastName: suffix,
-      services: { connect: { id: service.id } },
     },
-    select: { id: true },
+    select: { id: true, firstName: true, lastName: true },
   });
   created.staff.push(staff.id);
+  await prisma.staffService.create({
+    data: { staffId: staff.id, serviceId: service.id },
+  });
   const startsAt = new Date(
     Date.now() + (40 + Math.floor(Math.random() * 300)) * 86_400_000,
   );
+  const endsAt = new Date(startsAt.getTime() + 30 * 60_000);
   const reference = input.reference ?? `ID-${suffix.toUpperCase()}`;
-  const booking = await prisma.booking.create({
-    data: {
-      reference,
-      customerId: input.customerId,
-      staffId: staff.id,
-      serviceId: service.id,
+  const now = new Date();
+  const booking = await prisma.$transaction(async (tx) => {
+    const root = await tx.booking.create({
+      data: {
+        reference,
+        customerId: input.customerId,
+        priceCents: 2000,
+        currency: "EUR",
+        policySnapshot: POLICY_SNAPSHOT,
+        commercialStatus: "pending",
+        fulfillmentStatus: "scheduled",
+        source: "online",
+        guestVerificationRequired: true,
+        guestEmailVerifiedAt: input.guestEmailVerifiedAt ?? null,
+      },
+      select: { id: true, reference: true },
+    });
+    await createBookingFoundation(tx, {
+      bookingId: root.id,
+      service: {
+        id: service.id,
+        name: service.name,
+        durationMinutes: 30,
+        priceCents: 2000,
+      },
+      staff: {
+        id: staff.id,
+        firstName: staff.firstName,
+        lastName: staff.lastName,
+      },
       startsAt,
-      endsAt: new Date(startsAt.getTime() + 30 * 60_000),
-      occupiedUntil: new Date(startsAt.getTime() + 30 * 60_000),
-      durationMinutes: 30,
-      priceCents: 2000,
-      bufferMinutes: 0,
+      endsAt,
+      occupiedFrom: startsAt,
+      allocationUntil: endsAt,
+      occupiedUntil: endsAt,
+      bufferBeforeMinutes: 0,
+      bufferAfterMinutes: 0,
+      gapMinutes: 0,
+      currency: "EUR",
+      policySnapshot: POLICY_SNAPSHOT,
       status: "pending",
-      source: "online",
-      guestVerificationRequired: true,
-      guestEmailVerifiedAt: input.guestEmailVerifiedAt ?? null,
-    },
-    select: { id: true, reference: true },
+      now,
+    });
+    return root;
   });
   return { bookingId: booking.id, reference: booking.reference };
 }
@@ -276,7 +331,7 @@ test("claim OTP sobre ficha legacy: intentos at√≥micos, un solo uso y v√≠nculo s
     const user = await createUser(created, { emailVerified: true });
     const legacy = await createCustomer(created, {
       email: user.email,
-      identityStatus: "legacy_unverified",
+      identityStatus: "unverified",
     });
     const otherUser = await createUser(created, { emailVerified: true });
 
@@ -964,14 +1019,25 @@ test("merge mueve todas las relaciones del origen al destino y audita contadores
     });
     const booking = await prisma.booking.findUniqueOrThrow({
       where: { id: fixture.bookingId },
-      select: { id: true, staffId: true, serviceId: true, startsAt: true },
+      select: {
+        id: true,
+        items: {
+          orderBy: { order: "asc" },
+          take: 1,
+          select: { staffId: true, serviceId: true, startsAt: true },
+        },
+      },
     });
+    const firstItem = booking.items[0];
+    assert.ok(firstItem);
+    const firstItemStaffId = firstItem.staffId;
+    const firstItemServiceId = firstItem.serviceId;
     const future = new Date(Date.now() + 120 * 86_400_000);
     const session = await prisma.groupSession.create({
       data: {
         name: `Sesi√≥n ${randomUUID().slice(0, 6)}`,
-        serviceId: booking.serviceId,
-        staffId: booking.staffId,
+        serviceId: firstItemServiceId,
+        staffId: firstItemStaffId,
         startsAt: future,
         endsAt: new Date(future.getTime() + 60 * 60_000),
         capacityMax: 5,
@@ -993,8 +1059,8 @@ test("merge mueve todas las relaciones del origen al destino y audita contadores
     const series = await prisma.series.create({
       data: {
         customerId: source.id,
-        serviceId: booking.serviceId,
-        staffId: booking.staffId,
+        serviceId: firstItemServiceId,
+        staffId: firstItemStaffId,
         frequency: "weekly",
         startDate: new Date(),
         timeOfDayMinute: 600,
@@ -1007,8 +1073,8 @@ test("merge mueve todas las relaciones del origen al destino y audita contadores
       data: {
         customerId: source.id,
         targetType: "service",
-        serviceId: booking.serviceId,
-        staffId: booking.staffId,
+        serviceId: firstItemServiceId,
+        staffId: firstItemStaffId,
         status: "waiting",
       },
       select: { id: true },
@@ -1018,7 +1084,7 @@ test("merge mueve todas las relaciones del origen al destino y audita contadores
       data: {
         bookingId: booking.id,
         customerId: source.id,
-        staffId: booking.staffId,
+        staffId: firstItemStaffId,
         kind: "general",
         startsAt: holdStart,
         endsAt: new Date(holdStart.getTime() + 30 * 60_000),
@@ -1112,7 +1178,7 @@ test("claim por identificador: correo, ID de ficha, ambiguo y listado de revisi√
     const userByEmail = await createUser(created, { emailVerified: true });
     const legacyEmail = await createCustomer(created, {
       email: userByEmail.email.toUpperCase(),
-      identityStatus: "legacy_unverified",
+      identityStatus: "unverified",
     });
     const startedByEmail = await startCustomerClaimByIdentifier({
       userId: userByEmail.id,
@@ -1132,7 +1198,7 @@ test("claim por identificador: correo, ID de ficha, ambiguo y listado de revisi√
     const userById = await createUser(created, { emailVerified: true });
     const legacyId = await createCustomer(created, {
       email: userById.email,
-      identityStatus: "legacy_unverified",
+      identityStatus: "unverified",
     });
     const startedById = await startCustomerClaimByIdentifier({
       userId: userById.id,

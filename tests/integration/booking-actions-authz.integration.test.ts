@@ -107,7 +107,7 @@ async function setup() {
         slug: `authz-${label.toLowerCase()}-${suffix}`,
         priceCents,
         durationMinutes,
-        bufferMinutes: 0,
+        bufferAfterMinutes: 0,
         bufferBeforeMinutes: 0,
       },
       select: { id: true },
@@ -125,7 +125,6 @@ async function setup() {
       firstName: "StaffA",
       lastName: suffix,
       userId: staffAUser.id,
-      services: { connect: [{ id: serviceA.id }, { id: serviceB.id }] },
     },
     select: { id: true },
   });
@@ -134,16 +133,35 @@ async function setup() {
       firstName: "StaffB",
       lastName: suffix,
       userId: staffBUser.id,
-      services: { connect: [{ id: serviceA.id }, { id: serviceB.id }] },
     },
     select: { id: true },
+  });
+  await prisma.staffService.createMany({
+    data: [
+      { staffId: staffA.id, serviceId: serviceA.id },
+      { staffId: staffA.id, serviceId: serviceB.id },
+      { staffId: staffB.id, serviceId: serviceA.id },
+      { staffId: staffB.id, serviceId: serviceB.id },
+    ],
   });
   const customer = await prisma.customer.create({
     data: {
       firstName: "Cliente",
       lastName: suffix,
-      phone: `+3465${Math.floor(1000000 + Math.random() * 8999999)}`,
-      email: `authz-${suffix}@example.test`,
+      contacts: {
+        create: [
+          {
+            type: "phone",
+            value: `+3465${Math.floor(1000000 + Math.random() * 8999999)}`,
+            isPrimary: true,
+          },
+          {
+            type: "email",
+            value: `authz-${suffix}@example.test`,
+            isPrimary: true,
+          },
+        ],
+      },
     },
     select: { id: true },
   });
@@ -157,7 +175,11 @@ async function setup() {
       where: {
         OR: [
           { customerId: customer.id },
-          { staffId: { in: [staffA.id, staffB.id] } },
+          {
+            items: {
+              some: { staffId: { in: [staffA.id, staffB.id] } },
+            },
+          },
         ],
       },
       select: { id: true },
@@ -236,7 +258,8 @@ test(
 
       // 1. Transición (confirmar): staff A no puede confirmar reserva de B.
       const pending = await quoteSingle(600);
-      assert.equal(pending.status, "pending");
+      assert.equal(pending.commercialStatus, "pending");
+      assert.equal(pending.fulfillmentStatus, "scheduled");
       const deniedConfirm = await runtime.runAction(
         { slug: "bookings", name: "confirmBooking", id: pending.id },
         f.staffAUser,
@@ -244,9 +267,9 @@ test(
       assert.equal(deniedConfirm.ok, false);
       const afterDeniedConfirm = await prisma.booking.findUniqueOrThrow({
         where: { id: pending.id },
-        select: { status: true, version: true },
+        select: { commercialStatus: true, version: true },
       });
-      assert.equal(afterDeniedConfirm.status, "pending");
+      assert.equal(afterDeniedConfirm.commercialStatus, "pending");
       assert.equal(afterDeniedConfirm.version, pending.version);
 
       // El dominio también rechaza la llamada directa, sin capa Dashild.
@@ -264,10 +287,10 @@ test(
         (
           await prisma.booking.findUniqueOrThrow({
             where: { id: pending.id },
-            select: { status: true },
+            select: { commercialStatus: true, fulfillmentStatus: true },
           })
-        ).status,
-        "pending",
+        ).fulfillmentStatus,
+        "scheduled",
       );
 
       // Owner con permisos sí puede confirmar (y staff B dueño también).
@@ -278,9 +301,9 @@ test(
       assert.equal(ownConfirm.ok, true);
       const confirmed = await prisma.booking.findUniqueOrThrow({
         where: { id: pending.id },
-        select: { status: true },
+        select: { commercialStatus: true },
       });
-      assert.equal(confirmed.status, "confirmed");
+      assert.equal(confirmed.commercialStatus, "confirmed");
       const ownerCancelPending = await runtime.runAction(
         {
           slug: "bookings",
@@ -306,9 +329,9 @@ test(
       assert.equal(deniedCancel.ok, false);
       const afterDeniedCancel = await prisma.booking.findUniqueOrThrow({
         where: { id: toCancel.id },
-        select: { status: true, cancellationReason: true, version: true },
+        select: { commercialStatus: true, cancellationReason: true, version: true },
       });
-      assert.equal(afterDeniedCancel.status, "pending");
+      assert.equal(afterDeniedCancel.commercialStatus, "pending");
       assert.equal(afterDeniedCancel.cancellationReason, null);
       assert.equal(afterDeniedCancel.version, toCancel.version);
 
@@ -325,9 +348,10 @@ test(
       assert.equal(receptionCancel.ok, true);
       const cancelled = await prisma.booking.findUniqueOrThrow({
         where: { id: toCancel.id },
-        select: { status: true },
+        select: { commercialStatus: true, fulfillmentStatus: true },
       });
-      assert.equal(cancelled.status, "cancelled");
+      assert.equal(cancelled.commercialStatus, "cancelled");
+      assert.equal(cancelled.fulfillmentStatus, "cancelled");
 
       // 3. releaseEarly: staff A denegado; owner autorizado.
       // Reserva completada con ocupación futura (startsAt en el pasado para
@@ -340,20 +364,38 @@ test(
         data: {
           reference: `AUTHZ-REL-${f.suffix.toUpperCase()}`,
           customerId: f.customer.id,
-          staffId: f.staffB.id,
+          priceCents: 1000,
+          currency: "EUR",
+          policySnapshot: {},
+          commercialStatus: "confirmed",
+          fulfillmentStatus: "completed",
+          source: "manual",
+        },
+        select: { id: true },
+      });
+      await prisma.bookingItem.create({
+        data: {
+          bookingId: toRelease.id,
           serviceId: f.serviceA.id,
+          staffId: f.staffB.id,
+          order: 1,
           startsAt: releaseStartsAt,
           endsAt: releaseEndsAt,
-          occupiedUntil: releaseOccupiedUntil,
+          originalStartsAt: releaseStartsAt,
+          originalEndsAt: releaseEndsAt,
           durationMinutes: 30,
+          bufferBeforeMinutes: 0,
+          bufferAfterMinutes: 10,
+          gapMinutes: 0,
           priceCents: 1000,
-          bufferMinutes: 10,
-          status: "completed",
-          source: "manual",
+          currency: "EUR",
+          serviceNameSnapshot: "Authz A",
+          staffNameSnapshot: "StaffB",
+          policySnapshot: {},
+          fulfillment: "completed",
           actualStartedAt: releaseStartsAt,
           actualEndedAt: releaseEndsAt,
         },
-        select: { id: true },
       });
       await prisma.staffAllocation.create({
         data: {
@@ -363,11 +405,20 @@ test(
           occupiedUntil: releaseOccupiedUntil,
         },
       });
+      await prisma.bookingEnvelope.create({
+        data: {
+          bookingId: toRelease.id,
+          staffId: f.staffB.id,
+          envelopeFrom: releaseStartsAt,
+          envelopeUntil: releaseOccupiedUntil,
+          gapMinutes: 0,
+        },
+      });
       const beforeRelease = await prisma.booking.findUniqueOrThrow({
         where: { id: toRelease.id },
-        select: { status: true, occupiedUntil: true, version: true },
+        select: { fulfillmentStatus: true, version: true, envelope: true },
       });
-      assert.equal(beforeRelease.status, "completed");
+      assert.equal(beforeRelease.fulfillmentStatus, "completed");
       const deniedRelease = await runtime.runAction(
         {
           slug: "bookings",
@@ -380,11 +431,11 @@ test(
       assert.equal(deniedRelease.ok, false);
       const afterDeniedRelease = await prisma.booking.findUniqueOrThrow({
         where: { id: toRelease.id },
-        select: { occupiedUntil: true, version: true },
+        select: { envelope: true, version: true },
       });
       assert.equal(
-        afterDeniedRelease.occupiedUntil.toISOString(),
-        beforeRelease.occupiedUntil.toISOString(),
+        afterDeniedRelease.envelope?.envelopeUntil.toISOString(),
+        beforeRelease.envelope?.envelopeUntil.toISOString(),
       );
       assert.equal(afterDeniedRelease.version, beforeRelease.version);
 
@@ -400,11 +451,11 @@ test(
       assert.equal(ownerRelease.ok, true);
       const afterOwnerRelease = await prisma.booking.findUniqueOrThrow({
         where: { id: toRelease.id },
-        select: { occupiedUntil: true },
+        select: { envelope: true },
       });
       assert.ok(
-        afterOwnerRelease.occupiedUntil.getTime() <
-          beforeRelease.occupiedUntil.getTime(),
+        afterOwnerRelease.envelope!.envelopeUntil.getTime() <
+          beforeRelease.envelope!.envelopeUntil.getTime(),
       );
 
       // 4. cancelBookingItem y releaseInternalHole sobre reserva multi-item de B.
@@ -539,9 +590,10 @@ test(
       assert.equal(gapAfterDenied.releasedAt, null);
       const bookingAfterDeniedHole = await prisma.booking.findUniqueOrThrow({
         where: { id: multi.id },
-        select: { occupancyExempt: true },
+        select: { commercialStatus: true, fulfillmentStatus: true },
       });
-      assert.equal(bookingAfterDeniedHole.occupancyExempt, false);
+      assert.equal(bookingAfterDeniedHole.commercialStatus, "confirmed");
+      assert.equal(bookingAfterDeniedHole.fulfillmentStatus, "scheduled");
 
       const ownerHoleRelease = await runtime.runAction(
         {

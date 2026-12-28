@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
 // @ts-expect-error pg no incluye declaraciones de tipos en este proyecto.
 import { Client } from "pg";
 
 import { prisma } from "../../src/lib/prisma";
+import {
+  BASELINE_MIGRATION,
+  readMigrationSql,
+} from "./helpers/foundation-regression";
 
 test("BC-FND-02: catálogo, StaffService, variantes, packs y recursos con constraints", async () => {
   const suffix = randomUUID().slice(0, 8);
@@ -41,8 +43,8 @@ test("BC-FND-02: catálogo, StaffService, variantes, packs y recursos con constr
         slug: `catalog-${suffix}`,
         priceCents: 2000,
         durationMinutes: 30,
-        bufferMinutes: 10,
         bufferBeforeMinutes: 5,
+        bufferAfterMinutes: 10,
         bookableOnline: true,
         categoryId: category.id,
         policyOverrides: { cancellationMinutes: 120 },
@@ -104,16 +106,17 @@ test("BC-FND-02: catálogo, StaffService, variantes, packs y recursos con constr
       data: {
         firstName: "Catálogo",
         lastName: suffix,
-        services: { connect: { id: service.id } },
       },
       select: { id: true },
     });
     created.staff.push(staff.id);
-    // El trigger del expand mantiene StaffService sincronizado al usar la relación legacy.
-    const linked = await prisma.staffService.findUniqueOrThrow({
-      where: { staffId_serviceId: { staffId: staff.id, serviceId: service.id } },
+    // StaffService es la autoridad explícita: no hay relación Staff.services.
+    const linked = await prisma.staffService.create({
+      data: { staffId: staff.id, serviceId: service.id, enabled: true },
     });
     assert.equal(linked.enabled, true);
+    assert.equal(linked.priceCents, null);
+    assert.equal(linked.durationMinutes, null);
     const staffService = await prisma.staffService.update({
       where: { id: linked.id },
       data: {
@@ -294,11 +297,26 @@ test("BC-FND-02: catálogo, StaffService, variantes, packs y recursos con constr
       /ServiceResourceRequirement_valid_target/,
     );
 
-    // La relación legacy Staff.services sigue sincronizando StaffService.
-    await prisma.staff.update({
-      where: { id: staff.id },
-      data: { services: { disconnect: { id: service.id } } },
+    // Deshabilitar/archivar y eliminar StaffService no altera el Servicio.
+    await prisma.staffService.update({
+      where: { id: staffService.id },
+      data: { enabled: false, archivedAt: new Date() },
     });
+    assert.equal(
+      await prisma.staffService.count({
+        where: {
+          staffId: staff.id,
+          serviceId: service.id,
+          enabled: true,
+          archivedAt: null,
+        },
+      }),
+      0,
+    );
+    assert.ok(
+      await prisma.service.findUnique({ where: { id: service.id } }),
+    );
+    await prisma.staffService.delete({ where: { id: staffService.id } });
     assert.equal(
       await prisma.staffService.count({
         where: { staffId: staff.id, serviceId: service.id },
@@ -332,113 +350,103 @@ test("BC-FND-02: catálogo, StaffService, variantes, packs y recursos con constr
   }
 });
 
-test("BC-FND-02: backfill de StaffService desde _ServiceToStaff en esquema aislado", async () => {
+test("BC-FND-02: línea base limpia sin _ServiceToStaff ni triggers legacy; StaffService es autoridad", async () => {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("Falta DATABASE_URL.");
-  const schema = `catalog_legacy_${randomUUID().slice(0, 8)}`;
+  const schema = `catalog_clean_${randomUUID().slice(0, 8)}`;
   const client = new Client({ connectionString });
   await client.connect();
-  const migrationsDir = join(process.cwd(), "prisma", "migrations");
-  const catalogMigration = "20261225230000_catalog_resources";
   try {
+    await client.query(`CREATE EXTENSION IF NOT EXISTS btree_gist`);
     await client.query(`CREATE SCHEMA "${schema}"`);
     await client.query(`SET search_path TO "${schema}", public`);
-    for (const name of readdirSync(migrationsDir)
-      .filter((entry) => /^\d+_/.test(entry))
-      .sort()) {
-      if (name >= catalogMigration) continue;
-      await client.query(readFileSync(join(migrationsDir, name, "migration.sql"), "utf8"));
-    }
-    const serviceId = `svc-${randomUUID()}`;
-    const staffId = `stf-${randomUUID()}`;
-    const serviceId2 = `svc2-${randomUUID()}`;
-    const staffId2 = `stf2-${randomUUID()}`;
+    await client.query(readMigrationSql(BASELINE_MIGRATION));
+
+    const legacy = await client.query(
+      `SELECT
+         to_regclass('"_ServiceToStaff"') AS legacy_join_table,
+         (SELECT count(*)::int FROM information_schema.columns
+          WHERE table_schema = current_schema() AND table_name = 'Service'
+            AND column_name = 'bufferMinutes') AS legacy_service_buffer,
+         (SELECT count(*)::int FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = current_schema() AND NOT t.tgisinternal
+            AND t.tgname IN ('legacy_staff_services_sync',
+              'customer_primary_contacts_sync',
+              'booking_sync_foundation_statuses',
+              'booking_release_allocations_on_cancel')) AS legacy_triggers,
+         (SELECT count(*)::int FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = current_schema()
+            AND p.proname IN ('sync_staff_service_from_legacy',
+              'sync_customer_primary_contacts',
+              'sync_booking_foundation_statuses',
+              'release_booking_allocations_on_cancel')) AS legacy_functions`,
+    );
+    assert.deepEqual(legacy.rows[0], {
+      legacy_join_table: null,
+      legacy_service_buffer: 0,
+      legacy_triggers: 0,
+      legacy_functions: 0,
+    });
+
+    const suffix = randomUUID().slice(0, 8);
+    const serviceId = `svc-${suffix}`;
+    const staffId = `stf-${suffix}`;
+    const staffServiceId = `ss-${suffix}`;
     await client.query(
-      `INSERT INTO "Service" ("id","name","slug","priceCents","durationMinutes","updatedAt")
-       VALUES ($1,'Legacy',$2,1000,30,NOW()), ($3,'Legacy2',$4,1500,45,NOW())`,
-      [serviceId, `legacy-${serviceId}`, serviceId2, `legacy2-${serviceId2}`],
+      `INSERT INTO "Service"
+        ("id","name","slug","priceCents","durationMinutes","bufferBeforeMinutes",
+         "bufferAfterMinutes","bookableOnline","updatedAt")
+       VALUES ($1,'Limpio',$2,1000,30,0,10,true,NOW())`,
+      [serviceId, `clean-${serviceId}`],
     );
     await client.query(
       `INSERT INTO "Staff" ("id","firstName","lastName","updatedAt")
-       VALUES ($1,'A','B',NOW()), ($2,'C','D',NOW())`,
-      [staffId, staffId2],
+       VALUES ($1,'A','B',NOW())`,
+      [staffId],
     );
-    await client.query(
-      `INSERT INTO "_ServiceToStaff" ("A","B") VALUES ($1,$2)`,
-      [serviceId, staffId],
+    const created = await client.query(
+      `INSERT INTO "StaffService"
+        ("id","staffId","serviceId","enabled","priceCents","durationMinutes",
+         "bufferBeforeMinutes","bufferAfterMinutes","bookableOnline","updatedAt")
+       VALUES ($1,$2,$3,true,NULL,NULL,NULL,NULL,NULL,NOW())
+       RETURNING "id","enabled","priceCents","durationMinutes","bookableOnline"`,
+      [staffServiceId, staffId, serviceId],
     );
-    await client.query(
-      readFileSync(join(migrationsDir, catalogMigration, "migration.sql"), "utf8"),
-    );
-
-    const pairs = await client.query(
-      `SELECT "staffId","serviceId","enabled","priceCents","durationMinutes",
-              "bufferBeforeMinutes","bufferAfterMinutes","bookableOnline"
-       FROM "StaffService" ORDER BY "staffId"`,
-    );
-    assert.equal(pairs.rows.length, 1);
-    assert.deepEqual(pairs.rows[0], {
-      staffId: staffId,
-      serviceId: serviceId,
+    assert.deepEqual(created.rows[0], {
+      id: staffServiceId,
       enabled: true,
       priceCents: null,
       durationMinutes: null,
-      bufferBeforeMinutes: null,
-      bufferAfterMinutes: null,
       bookableOnline: null,
     });
-    const legacyCompare = await client.query(
-      `SELECT (SELECT count(*) FROM "_ServiceToStaff") AS legacy,
-              (SELECT count(*) FROM "StaffService") AS explicit`,
-    );
-    assert.equal(legacyCompare.rows[0].legacy, legacyCompare.rows[0].explicit);
 
-    const services = await client.query(
-      `SELECT "bufferBeforeMinutes","bookableOnline","archivedAt",
-              "policyOverrides","translations","categoryId"
-       FROM "Service" ORDER BY "slug"`,
+    await assert.rejects(
+      client.query(
+        `INSERT INTO "StaffService" ("id","staffId","serviceId","updatedAt")
+         VALUES ($1,$2,$3,NOW())`,
+        [`ss-dup-${suffix}`, staffId, serviceId],
+      ),
+      /StaffService_staffId_serviceId_key/,
     );
-    for (const row of services.rows) {
-      assert.equal(row.bufferBeforeMinutes, 0);
-      assert.equal(row.bookableOnline, true);
-      assert.equal(row.archivedAt, null);
-      assert.equal(row.policyOverrides, null);
-      assert.deepEqual(row.translations, {});
-      assert.equal(row.categoryId, null);
-    }
-    const staffRow = await client.query(
-      `SELECT "archivedAt" FROM "Staff" WHERE "id" = $1`,
-      [staffId],
+    await assert.rejects(
+      client.query(
+        `UPDATE "StaffService" SET "durationMinutes" = 0 WHERE "id" = $1`,
+        [staffServiceId],
+      ),
+      /StaffService_valid_overrides/,
     );
-    assert.equal(staffRow.rows[0].archivedAt, null);
 
-    // El trigger replica altas/bajas posteriores del join legacy.
-    await client.query(
-      `INSERT INTO "_ServiceToStaff" ("A","B") VALUES ($1,$2)`,
-      [serviceId2, staffId2],
+    // La eliminación del profesional arrastra StaffService (autoridad única) y
+    // no existe _ServiceToStaff que sincronizar.
+    await client.query(`DELETE FROM "Staff" WHERE "id" = $1`, [staffId]);
+    const remaining = await client.query(
+      `SELECT count(*)::int AS count FROM "StaffService" WHERE "id" = $1`,
+      [staffServiceId],
     );
-    assert.equal(
-      (
-        await client.query(
-          `SELECT count(*)::int AS n FROM "StaffService" WHERE "staffId"=$1 AND "serviceId"=$2`,
-          [staffId2, serviceId2],
-        )
-      ).rows[0].n,
-      1,
-    );
-    await client.query(
-      `DELETE FROM "_ServiceToStaff" WHERE "A"=$1 AND "B"=$2`,
-      [serviceId, staffId],
-    );
-    assert.equal(
-      (
-        await client.query(
-          `SELECT count(*)::int AS n FROM "StaffService" WHERE "staffId"=$1 AND "serviceId"=$2`,
-          [staffId, serviceId],
-        )
-      ).rows[0].n,
-      0,
-    );
+    assert.equal(remaining.rows[0]?.count, 0);
   } finally {
     await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     await client.end();

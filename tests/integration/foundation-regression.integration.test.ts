@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,77 +9,22 @@ import { PrismaClient } from "@prisma/client";
 // @ts-expect-error pg no incluye declaraciones de tipos en este proyecto.
 import { Client } from "pg";
 
+import { verifyMigrationData } from "../../scripts/lib/migration-verification";
 import { localTimeToInstant } from "../../src/domain/availability";
 import { calculateAvailabilityForStaff } from "../../src/domain/availability-engine";
-import { verifyMigrationData } from "../../scripts/lib/migration-verification";
 import {
+  applyMigrations,
+  BASELINE_MIGRATION,
+  CLEAN_NOW,
+  CLEAN_TIMEZONE,
   createTempDatabase,
   dropTempDatabase,
   dumpDatabase,
-  LEGACY_NOW,
-  LEGACY_TIMEZONE,
-  legacyAvailability,
-  loadLegacyAvailabilityInput,
+  listMigrationNames,
   restoreDatabase,
-  seedLegacyFixture,
-  snapshotLegacy,
-  type LegacyFixture,
+  seedCleanFixture,
+  snapshotClean,
 } from "./helpers/foundation-regression";
-
-const FOUNDATION_MIGRATION = "20261225220000_foundation_schema";
-
-function applyMigrations(
-  db: { query(sql: string): Promise<unknown> },
-  names: readonly string[],
-): Promise<void> {
-  return (async () => {
-    const migrationsDir = join(process.cwd(), "prisma", "migrations");
-    for (const name of names) {
-      const sql = readFileSync(join(migrationsDir, name, "migration.sql"), "utf8");
-      await db.query(sql);
-    }
-  })();
-}
-
-function slotKey(slot: {
-  staffId: string;
-  startsAt: Date | string;
-  endsAt: Date | string;
-  occupiedUntil: Date | string;
-}) {
-  return {
-    staffId: slot.staffId,
-    startsAt:
-      slot.startsAt instanceof Date
-        ? slot.startsAt.toISOString()
-        : slot.startsAt,
-    endsAt: slot.endsAt instanceof Date ? slot.endsAt.toISOString() : slot.endsAt,
-    occupiedUntil:
-      slot.occupiedUntil instanceof Date
-        ? slot.occupiedUntil.toISOString()
-        : slot.occupiedUntil,
-  };
-}
-
-async function availabilityFromEngine(
-  prisma: PrismaClient,
-  fixture: LegacyFixture,
-) {
-  const slots = await calculateAvailabilityForStaff(prisma, {
-    date: fixture.date,
-    serviceId: fixture.serviceId,
-    service: {
-      durationMinutes: fixture.service1.durationMinutes,
-      bufferMinutes: fixture.service1.bufferMinutes,
-      bufferBeforeMinutes: 0,
-      bufferAfterMinutes: fixture.service1.bufferMinutes,
-    },
-    staffIds: [fixture.staffId],
-    settings: fixture.settings,
-    now: LEGACY_NOW,
-  });
-  return slots.map(slotKey);
-}
 
 function createSchemaPrisma(databaseUrl: string): PrismaClient {
   return new PrismaClient({
@@ -87,192 +32,67 @@ function createSchemaPrisma(databaseUrl: string): PrismaClient {
   });
 }
 
-test("BC-FND-04: fixture legacy completa migra sin pérdida, conserva disponibilidad/auditoría y ensaya restore y rollback", async () => {
+test("BC-FND-04: línea base limpia, invariantes por modalidad, constraints y restore drill", async () => {
   const baseUrl = process.env.DATABASE_URL;
   if (!baseUrl) throw new Error("Falta DATABASE_URL.");
   const tag = randomUUID().replaceAll("-", "").slice(0, 8);
   const databases = {
-    source: `booking_fnd_src_${tag}`,
-    restore: `booking_fnd_rst_${tag}`,
-    rollback: `booking_fnd_rbk_${tag}`,
+    source: `booking_fnd_clean_src_${tag}`,
+    restore: `booking_fnd_clean_rst_${tag}`,
   };
   const createdDatabases: string[] = [];
-  const tempDir = mkdtempSync(join(tmpdir(), "booking-fnd-"));
+  const tempDir = mkdtempSync(join(tmpdir(), "booking-fnd-clean-"));
   let source: InstanceType<typeof Client> | null = null;
   let restored: InstanceType<typeof Client> | null = null;
-  let rolledBack: InstanceType<typeof Client> | null = null;
   let prismaSource: PrismaClient | null = null;
-  let prismaRestored: PrismaClient | null = null;
 
   try {
-    const migrationsDir = join(process.cwd(), "prisma", "migrations");
-    const migrations = readdirSync(migrationsDir)
-      .filter((name) => /^\d+_/.test(name))
-      .sort();
-    const beforeFoundation = migrations.filter(
-      (name) => name < FOUNDATION_MIGRATION,
-    );
-    const fromFoundation = migrations.filter(
-      (name) => name >= FOUNDATION_MIGRATION,
-    );
-    assert.ok(beforeFoundation.length > 0);
-    assert.ok(fromFoundation.includes(FOUNDATION_MIGRATION));
+    const migrations = listMigrationNames();
     assert.ok(
-      fromFoundation.includes("20261225230000_catalog_resources"),
-      "El fixture debe aplicar también la migración de catálogo/StaffService.",
+      migrations.includes(BASELINE_MIGRATION),
+      "La línea base 1.0 debe existir en prisma/migrations.",
     );
 
     const sourceUrl = await createTempDatabase(baseUrl, databases.source);
     createdDatabases.push(databases.source);
     source = new Client({ connectionString: sourceUrl });
     await source.connect();
-    await applyMigrations(source, beforeFoundation);
+    await applyMigrations(source, migrations);
 
-    const fixture = await seedLegacyFixture(source);
-    const preMigration = await snapshotLegacy(source);
-    const preExpectedSlots = legacyAvailability(
-      await loadLegacyAvailabilityInput(source, fixture),
-    );
-    assert.ok(preExpectedSlots.length > 0);
-    const cancelledSlot = localTimeToInstant(
-      fixture.date,
-      13 * 60,
-      LEGACY_TIMEZONE,
-    ).toISOString();
-    assert.ok(
-      preExpectedSlots.some((slot) => slot.startsAt === cancelledSlot),
-      "La reserva cancelada legacy no debe bloquear una franja libre.",
-    );
+    const fixture = await seedCleanFixture(source);
+    const preSnapshot = await snapshotClean(source);
 
-    const preBackup = join(tempDir, "pre-migration.dump");
-    dumpDatabase(sourceUrl, preBackup);
-
-    await applyMigrations(source, fromFoundation);
-
-    // 1) Ningún dato legacy existente cambia de conteo, importe ni contenido.
-    const postMigration = await snapshotLegacy(source);
-    assert.deepEqual(postMigration, preMigration);
-
-    // 2) Backfill honesto completo y trazable.
-    const backfill = await source.query(`
-      SELECT
-        (SELECT count(*)::int FROM "BookingItem") AS items,
-        (SELECT count(*)::int FROM "BookingItem" WHERE "snapshotStatus" = 'legacy_incomplete') AS legacy_items,
-        (SELECT count(*)::int FROM "BookingEnvelope") AS envelopes,
-        (SELECT count(*)::int FROM "BookingEnvelope" WHERE "snapshotStatus" = 'legacy_incomplete' AND "gapMinutes" = 0) AS legacy_envelopes,
-        (SELECT count(*)::int FROM "StaffAllocation") AS allocations,
-        (SELECT count(*)::int FROM "StaffAllocation" WHERE "releasedAt" IS NOT NULL AND "releaseReason" = 'legacy_cancelled') AS released_cancelled,
-        (SELECT count(*)::int FROM "StaffService" WHERE "enabled" = true) AS staff_services,
-        (SELECT count(*)::int FROM "StaffService" WHERE "archivedAt" IS NULL) AS active_staff_services,
-        (SELECT count(*)::int FROM "Service" WHERE "bufferBeforeMinutes" = 0 AND "bookableOnline" = true AND "archivedAt" IS NULL AND "translations" = '{}'::jsonb) AS migrated_services,
-        (SELECT count(*)::int FROM "Staff" WHERE "archivedAt" IS NULL) AS migrated_staff,
-        (SELECT count(*)::int FROM "AuditEvent") AS audit_events,
-        (SELECT to_regclass('public."AuditEvent"') IS NOT NULL) AS audit_table
-    `);
-    assert.deepEqual(backfill.rows[0], {
-      items: 7,
-      legacy_items: 7,
-      envelopes: 7,
-      legacy_envelopes: 7,
-      allocations: 7,
-      released_cancelled: 1,
-      staff_services: 3,
-      active_staff_services: 3,
-      migrated_services: 2,
-      migrated_staff: 2,
-      audit_events: 0,
-      audit_table: true,
-    });
-
-    const legacyDetails = await source.query(
-      `SELECT i."priceCents", i."durationMinutes", i."bufferBeforeMinutes",
-              i."bufferAfterMinutes", i."gapMinutes", i."serviceNameSnapshot",
-              i."staffNameSnapshot", i."currency", i."originalStartsAt",
-              i."fulfillment"::text AS fulfillment,
-              e."envelopeFrom", e."envelopeUntil",
-              a."occupiedFrom", a."occupiedUntil", a."releasedAt", a."releaseReason"
-       FROM "Booking" b
-       JOIN "BookingItem" i ON i."bookingId" = b."id" AND i."order" = 1
-       JOIN "BookingEnvelope" e ON e."bookingId" = b."id"
-       JOIN "StaffAllocation" a ON a."bookingId" = b."id"
-       WHERE b."id" = $1`,
-      [fixture.bookingIds.confirmed],
-    );
-    assert.equal(legacyDetails.rows.length, 1);
-    const confirmedDetails = legacyDetails.rows[0];
-    assert.equal(confirmedDetails.priceCents, 2500);
-    assert.equal(confirmedDetails.durationMinutes, 40);
-    assert.equal(confirmedDetails.bufferBeforeMinutes, 0);
-    assert.equal(confirmedDetails.bufferAfterMinutes, 10);
-    assert.equal(confirmedDetails.gapMinutes, 0);
-    assert.equal(confirmedDetails.serviceNameSnapshot, null);
-    assert.equal(confirmedDetails.staffNameSnapshot, null);
-    assert.equal(confirmedDetails.currency, null);
-    assert.equal(confirmedDetails.originalStartsAt, null);
-    assert.equal(confirmedDetails.fulfillment, "scheduled");
-
-    const cancelledDetails = await source.query(
-      `SELECT a."releasedAt", a."releaseReason", i."fulfillment"::text AS fulfillment
-       FROM "Booking" b
-       JOIN "BookingItem" i ON i."bookingId" = b."id" AND i."order" = 1
-       JOIN "StaffAllocation" a ON a."bookingId" = b."id"
-       WHERE b."id" = $1`,
-      [fixture.bookingIds.cancelled],
-    );
-    assert.ok(cancelledDetails.rows[0].releasedAt);
-    assert.equal(cancelledDetails.rows[0].releaseReason, "legacy_cancelled");
-    assert.equal(cancelledDetails.rows[0].fulfillment, "cancelled");
-
-    // 3) Contactos compartidos y eventos/notificaciones conservados.
-    const sharedContacts = await source.query(
-      `SELECT count(*)::int AS count FROM "CustomerContact"
-       WHERE "type" = 'phone' AND "value" = $1 AND "isPrimary" = true`,
-      [fixture.sharedPhone],
-    );
-    assert.equal(sharedContacts.rows[0].count, 2);
-    const auditLegacy = await source.query(
-      `SELECT
-         (SELECT count(*)::int FROM "BookingEvent") AS events,
-         (SELECT count(*)::int FROM "NotificationMessage") AS notifications`,
-    );
-    assert.deepEqual(auditLegacy.rows[0], {
-      events: preMigration.counts.BookingEvent,
-      notifications: preMigration.counts.NotificationMessage,
-    });
-
-    // 4) Verificación operativa de conteos/importes/constraints/triggers.
+    // 1) Verificación estructural y de invariantes sobre el esquema limpio.
     const report = await verifyMigrationData(source);
     assert.equal(report.ok, true, JSON.stringify(report.issues));
-    assert.equal(report.issues.length, 0);
-    assert.equal(report.counts.Booking, 7);
-    assert.equal(report.counts.BookingItem, 7);
-    assert.equal(report.counts.StaffAllocation, 7);
-    assert.equal(report.sums.legacyBookingPriceCents, 21_000);
-    assert.equal(report.sums.legacyBookingItemPriceCents, 21_000);
-    assert.equal(report.sums.legacyBookingPriceCents, report.sums.bookingPriceCents);
+    assert.deepEqual(report.issues, []);
     assert.deepEqual(report.constraints.missingConstraints, []);
     assert.deepEqual(report.constraints.missingIndexes, []);
     assert.deepEqual(report.constraints.missingTriggers, []);
 
-    // 5) Equivalencia de disponibilidad: motor nuevo (allocation/envelope) vs
-    // oráculo legacy (Booking) sobre los mismos datos migrados.
-    prismaSource = createSchemaPrisma(sourceUrl);
-    assert.deepEqual(
-      await availabilityFromEngine(prismaSource, fixture),
-      preExpectedSlots,
-    );
+    assert.equal(report.counts.Booking, 7);
+    assert.equal(report.counts.BookingItem, 8);
+    assert.equal(report.counts.StaffAllocation, 6);
+    assert.equal(report.counts.BookingEnvelope, 7);
+    assert.equal(report.counts.BookingGap, 1);
+    assert.equal(report.counts.Hold, 1);
+    assert.equal(report.counts.StaffService, 3);
+    assert.equal(report.counts.Pack, 1);
+    assert.equal(report.counts.ResourceExclusiveAllocation, 1);
+    assert.equal(report.counts.ResourceSharedUsage, 1);
+    assert.equal(report.counts.GroupSession, 1);
+    assert.equal(report.counts.GroupSessionEnrollment, 1);
+    assert.equal(report.counts.GroupSessionSeat, 2);
+    assert.equal(report.counts.Series, 1);
+    assert.equal(report.counts.WaitlistEntry, 1);
+    assert.equal(report.counts.CustomerContact, 6);
 
-    // 6) Las constraints nuevas siguen rechazando datos inválidos tras migrar.
-    const itemRow = await source.query(
-      `SELECT "id" FROM "BookingItem" WHERE "bookingId" = $1 AND "order" = 1`,
-      [fixture.bookingIds.confirmed],
-    );
-    const confirmedItemId = String(itemRow.rows[0].id);
-    const confirmedStart = localTimeToInstant(
-      fixture.date,
-      11 * 60,
-      LEGACY_TIMEZONE,
-    );
+    assert.equal(report.sums.bookingPriceCents, 28_000);
+    assert.equal(report.sums.bookingItemPriceCents, 30_500);
+    assert.equal(report.sums.nonCancelledBookingItemPriceCents, 28_000);
+    assert.equal(report.sums.bookingPriceCents, report.sums.nonCancelledBookingItemPriceCents);
+
+    // 2) Constraints vigentes: GiST, CHECK, unicidad parcial y CHECK de estado.
     await assert.rejects(
       source.query(
         `INSERT INTO "StaffAllocation"
@@ -280,50 +100,98 @@ test("BC-FND-04: fixture legacy completa migra sin pérdida, conserva disponibil
          VALUES ($1,$2,$3,$4,$5,$6,NOW())`,
         [
           `sa-overlap-${tag}`,
-          fixture.bookingIds.confirmed,
-          confirmedItemId,
+          fixture.bookingIds.simple,
+          `bi-simple-${fixture.suffix}`,
           fixture.staffId,
-          new Date(confirmedStart.getTime() + 5 * 60_000),
-          new Date(confirmedStart.getTime() + 25 * 60_000),
+          localTimeToInstant(fixture.date, 10 * 60, CLEAN_TIMEZONE),
+          localTimeToInstant(fixture.date, 10 * 60 + 10, CLEAN_TIMEZONE),
         ],
       ),
       /StaffAllocation_staff_no_overlap/,
     );
+    const releasedOverlap = await source.query(
+      `INSERT INTO "StaffAllocation"
+        ("id","bookingId","bookingItemId","staffId","occupiedFrom","occupiedUntil",
+         "releasedAt","releaseReason","updatedAt")
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'historical_fixture',NOW())
+       RETURNING "id"`,
+      [
+        `sa-released-${tag}`,
+        fixture.bookingIds.simple,
+        `bi-simple-${fixture.suffix}`,
+        fixture.staffId,
+        localTimeToInstant(fixture.date, 10 * 60, CLEAN_TIMEZONE),
+        localTimeToInstant(fixture.date, 10 * 60 + 10, CLEAN_TIMEZONE),
+        CLEAN_NOW,
+      ],
+    );
+    assert.equal(releasedOverlap.rows.length, 1);
+    await source.query(`DELETE FROM "StaffAllocation" WHERE "id" = $1`, [
+      `sa-released-${tag}`,
+    ]);
+    await assert.rejects(
+      source.query(
+        `INSERT INTO "ResourceExclusiveAllocation"
+          ("id","resourceId","bookingId","bookingItemId","occupiedFrom","occupiedUntil","updatedAt")
+         VALUES ($1,$2,$3,$4,$5,$6,NOW())`,
+        [
+          `rea-overlap-${tag}`,
+          fixture.resourceExclusiveId,
+          fixture.bookingIds.resourceOnly,
+          `bi-res-${fixture.suffix}`,
+          localTimeToInstant(fixture.date, 10 * 60, CLEAN_TIMEZONE),
+          localTimeToInstant(fixture.date, 10 * 60 + 30, CLEAN_TIMEZONE),
+        ],
+      ),
+      /ResourceExclusiveAllocation_resource_no_overlap/,
+    );
     await assert.rejects(
       source.query(
         `INSERT INTO "Booking"
-          ("id","reference","customerId","staffId","serviceId","startsAt","endsAt",
-           "occupiedUntil","durationMinutes","priceCents","bufferMinutes","status","source","updatedAt")
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,40,2500,10,'confirmed','manual',NOW())`,
+          ("id","reference","customerId","priceCents","commercialStatus",
+           "fulfillmentStatus","currency","policySnapshot","updatedAt")
+         VALUES ($1,$2,$3,0,'pending','completed','EUR','{}'::jsonb,NOW())`,
         [
-          `bk-overlap-${tag}`,
-          `LEG-OVERLAP-${tag.toUpperCase()}`,
+          `bk-badpair-${tag}`,
+          `BADPAIR-${tag.toUpperCase()}`,
           fixture.customerIds.primary,
-          fixture.staffId,
-          fixture.serviceId,
-          confirmedStart,
-          new Date(confirmedStart.getTime() + 40 * 60_000),
-          new Date(confirmedStart.getTime() + 50 * 60_000),
         ],
       ),
-      /Booking_staff_no_overlap/,
+      /Booking_valid_values/,
     );
     await assert.rejects(
       source.query(
         `INSERT INTO "BookingItem"
           ("id","bookingId","serviceId","staffId","order","startsAt","endsAt",
-           "durationMinutes","priceCents","updatedAt")
-         VALUES ($1,$2,$3,$4,2,$5,$6,40,-1,NOW())`,
+           "durationMinutes","priceCents","currency","serviceNameSnapshot",
+           "staffNameSnapshot","policySnapshot","updatedAt")
+         VALUES ($1,$2,$3,$4,9,$5,$6,40,-1,'EUR','Corte limpio','Ana Limpia','{}'::jsonb,NOW())`,
         [
           `bi-invalid-${tag}`,
-          fixture.bookingIds.confirmed,
+          fixture.bookingIds.simple,
           fixture.serviceId,
           fixture.staffId,
-          confirmedStart,
-          new Date(confirmedStart.getTime() + 40 * 60_000),
+          localTimeToInstant(fixture.date, 10 * 60, CLEAN_TIMEZONE),
+          localTimeToInstant(fixture.date, 10 * 60 + 40, CLEAN_TIMEZONE),
         ],
       ),
       /BookingItem_valid_values/,
+    );
+    await assert.rejects(
+      source.query(
+        `UPDATE "BookingEnvelope"
+         SET "envelopeFrom" = "envelopeUntil"
+         WHERE "bookingId" = $1`,
+        [fixture.bookingIds.simple],
+      ),
+      /BookingEnvelope_valid_range/,
+    );
+    await assert.rejects(
+      source.query(
+        `UPDATE "BookingGap" SET "endsAt" = "startsAt" WHERE "id" = $1`,
+        [fixture.gapId],
+      ),
+      /BookingGap_valid_range/,
     );
     await assert.rejects(
       source.query(
@@ -333,8 +201,8 @@ test("BC-FND-04: fixture legacy completa migra sin pérdida, conserva disponibil
         [
           `hold-invalid-${tag}`,
           fixture.staffId,
-          confirmedStart,
-          new Date(confirmedStart.getTime() + 60 * 60_000),
+          localTimeToInstant(fixture.date, 18 * 60, CLEAN_TIMEZONE),
+          new Date("2030-01-01T00:00:00.000Z"),
         ],
       ),
       /Hold_valid_range/,
@@ -374,73 +242,108 @@ test("BC-FND-04: fixture legacy completa migra sin pérdida, conserva disponibil
       ),
       /StaffService_staffId_serviceId_key/,
     );
+    await assert.rejects(
+      source.query(
+        `INSERT INTO "CustomerContact"
+          ("id","customerId","type","value","isPrimary","updatedAt")
+         VALUES ($1,$2,'phone',$3,true,NOW())`,
+        [
+          `cc-dup-primary-${tag}`,
+          fixture.customerIds.primary,
+          `+34600999${tag.slice(0, 3)}`,
+        ],
+      ),
+      /CustomerContact_one_primary_per_type_idx/,
+    );
 
-    // 7) El verificador detecta deriva de importes legacy y vuelve a verde al corregir.
+    // 3) Disponibilidad: envelope no bloquea; solo allocations y gaps no liberados
+    // (y holds/ausencias/bloqueos/cierres) ocupan. El allocation liberado no ocupa.
+    const preBackup = join(tempDir, "clean-pre.dump");
+    dumpDatabase(sourceUrl, preBackup);
+
+    prismaSource = createSchemaPrisma(sourceUrl);
+    const slots = await calculateAvailabilityForStaff(prismaSource, {
+      date: fixture.date,
+      serviceId: fixture.serviceId,
+      service: {
+        durationMinutes: 40,
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 10,
+      },
+      staffIds: [fixture.staffId],
+      settings: fixture.settings,
+      now: CLEAN_NOW,
+    });
+    const slotAt = (minute: number) =>
+      slots.find(
+        (slot) =>
+          slot.startsAt.getTime() ===
+          localTimeToInstant(fixture.date, minute, CLEAN_TIMEZONE).getTime(),
+      );
+    assert.equal(
+      slotAt(10 * 60),
+      undefined,
+      "La allocation activa de la reserva simple debe bloquear la franja.",
+    );
+    assert.equal(
+      slotAt(15 * 60),
+      undefined,
+      "El BookingGap no liberado debe bloquear la franja.",
+    );
+    assert.ok(
+      slotAt(15 * 60 + 30),
+      "Dentro del BookingEnvelope pero fuera de allocation/gap la franja debe estar libre: el envelope no bloquea.",
+    );
+    assert.ok(
+      slotAt(16 * 60),
+      "La allocation liberada de la reserva cancelada no debe bloquear, y su envelope tampoco.",
+    );
+    assert.equal(
+      slotAt(17 * 60),
+      undefined,
+      "El hold activo no vencido debe bloquear la franja.",
+    );
+
+    // 4) El verificador detecta deriva de importe y vuelve a verde al corregir.
+    const simpleItem = await source.query(
+      `SELECT "id" FROM "BookingItem" WHERE "bookingId" = $1 AND "order" = 1`,
+      [fixture.bookingIds.simple],
+    );
+    const simpleItemId = String(simpleItem.rows[0]?.id);
     await source.query(
       `UPDATE "BookingItem" SET "priceCents" = "priceCents" + 1 WHERE "id" = $1`,
-      [confirmedItemId],
+      [simpleItemId],
     );
     const broken = await verifyMigrationData(source);
     assert.equal(broken.ok, false);
     assert.ok(
       broken.issues.some(
-        (issue) => issue.code === "legacyItemMismatch" && issue.count >= 1,
+        (issue) => issue.code === "bookingPriceMismatch" && issue.count >= 1,
       ),
     );
     await source.query(
       `UPDATE "BookingItem" SET "priceCents" = "priceCents" - 1 WHERE "id" = $1`,
-      [confirmedItemId],
+      [simpleItemId],
     );
-    assert.equal((await verifyMigrationData(source)).ok, true);
+    const fixed = await verifyMigrationData(source);
+    assert.equal(fixed.ok, true, JSON.stringify(fixed.issues));
+    assert.deepEqual(await snapshotClean(source), preSnapshot);
 
-    // 8) Restore drill: copia post-migración restaurada en una base nueva.
-    const postBackup = join(tempDir, "post-migration.dump");
-    dumpDatabase(sourceUrl, postBackup);
-    const restoredUrl = await createTempDatabase(baseUrl, databases.restore);
+    // 5) Restore drill: copia restaurada en base nueva conserva esquema e invariantes.
+    const restoreUrl = await createTempDatabase(baseUrl, databases.restore);
     createdDatabases.push(databases.restore);
-    restoreDatabase(restoredUrl, postBackup);
-    restored = new Client({ connectionString: restoredUrl });
+    restoreDatabase(restoreUrl, preBackup);
+    restored = new Client({ connectionString: restoreUrl });
     await restored.connect();
     const restoredReport = await verifyMigrationData(restored);
     assert.equal(restoredReport.ok, true, JSON.stringify(restoredReport.issues));
     assert.deepEqual(restoredReport.counts, report.counts);
     assert.deepEqual(restoredReport.sums, report.sums);
-    assert.deepEqual(await snapshotLegacy(restored), postMigration);
-    prismaRestored = createSchemaPrisma(restoredUrl);
-    assert.deepEqual(
-      await availabilityFromEngine(prismaRestored, fixture),
-      preExpectedSlots,
-    );
-
-    // 9) Rollback probado: restaurar la copia previa devuelve el esquema legacy
-    // íntegro (sin tablas H2) y los mismos datos/franjas.
-    const rollbackUrl = await createTempDatabase(baseUrl, databases.rollback);
-    createdDatabases.push(databases.rollback);
-    restoreDatabase(rollbackUrl, preBackup);
-    rolledBack = new Client({ connectionString: rollbackUrl });
-    await rolledBack.connect();
-    assert.deepEqual(await snapshotLegacy(rolledBack), preMigration);
-    const legacyTables = await rolledBack.query(
-      `SELECT
-         to_regclass('public."BookingItem"') AS booking_item,
-         to_regclass('public."StaffAllocation"') AS staff_allocation,
-         to_regclass('public."StaffService"') AS staff_service`,
-    );
-    assert.deepEqual(legacyTables.rows[0], {
-      booking_item: null,
-      staff_allocation: null,
-      staff_service: null,
-    });
-    assert.deepEqual(
-      legacyAvailability(await loadLegacyAvailabilityInput(rolledBack, fixture)),
-      preExpectedSlots,
-    );
+    assert.deepEqual(await snapshotClean(restored), preSnapshot);
   } finally {
     await prismaSource?.$disconnect().catch(() => undefined);
-    await prismaRestored?.$disconnect().catch(() => undefined);
     await source?.end().catch(() => undefined);
     await restored?.end().catch(() => undefined);
-    await rolledBack?.end().catch(() => undefined);
     rmSync(tempDir, { recursive: true, force: true });
     for (const name of createdDatabases) {
       await dropTempDatabase(baseUrl, name).catch(() => undefined);

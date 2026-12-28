@@ -116,17 +116,33 @@ async function createCustomer(input: {
   locale?: string;
 }) {
   const s = suffix();
-  return prisma.customer.create({
+  const email = `cust-${input.label}-${s}@example.test`;
+  const customer = await prisma.customer.create({
     data: {
       firstName: "Cliente",
       lastName: input.label,
-      phone: uniquePhone(),
-      email: `cust-${input.label}-${s}@example.test`,
       locale: input.locale ?? "es",
       ...(input.userId ? { userId: input.userId } : {}),
     },
-    select: { id: true, email: true },
+    select: { id: true },
   });
+  await prisma.customerContact.createMany({
+    data: [
+      {
+        customerId: customer.id,
+        type: "phone",
+        value: uniquePhone(),
+        isPrimary: true,
+      },
+      {
+        customerId: customer.id,
+        type: "email",
+        value: email,
+        isPrimary: true,
+      },
+    ],
+  });
+  return { id: customer.id, email };
 }
 
 test("notificaciones UI: listar/filtrar, marcar leída/todas y descartar con aislamiento por propietario", async () => {
@@ -234,7 +250,7 @@ test("notificaciones UI: reserva crea avisos internos de cliente y el opt-out de
       slug: `notif-ui-${s}`,
       priceCents: 2000,
       durationMinutes: 30,
-      bufferMinutes: 0,
+      bufferAfterMinutes: 0,
     },
   });
   const staff = await prisma.staff.create({
@@ -242,8 +258,10 @@ test("notificaciones UI: reserva crea avisos internos de cliente y el opt-out de
       firstName: "Staff",
       lastName: s,
       userId: staffUser.id,
-      services: { connect: { id: service.id } },
     },
+  });
+  await prisma.staffService.create({
+    data: { staffId: staff.id, serviceId: service.id, enabled: true },
   });
   const customer = await createCustomer({
     label: "booking",
@@ -257,16 +275,28 @@ test("notificaciones UI: reserva crea avisos internos de cliente y el opt-out de
       data: {
         reference,
         customerId: customer.id,
-        staffId: staff.id,
-        serviceId: service.id,
-        startsAt,
-        endsAt,
-        occupiedUntil: endsAt,
-        durationMinutes: 30,
+        currency: "EUR",
+        policySnapshot: {},
         priceCents: 2000,
-        bufferMinutes: 0,
-        status: "confirmed",
         source: "manual",
+        commercialStatus: "confirmed",
+        fulfillmentStatus: "scheduled",
+        items: {
+          create: {
+            serviceId: service.id,
+            staffId: staff.id,
+            order: 1,
+            startsAt,
+            endsAt,
+            durationMinutes: 30,
+            priceCents: 2000,
+            currency: "EUR",
+            policySnapshot: {},
+            fulfillment: "scheduled",
+            serviceNameSnapshot: "Servicio Notif UI",
+            staffNameSnapshot: `Staff ${s}`,
+          },
+        },
       },
       select: { id: true },
     });
@@ -365,7 +395,7 @@ test("notificaciones UI: preferencias de cliente, plantillas versionadas y regla
       slug: `notif-ui-reglas-${s}`,
       priceCents: 1500,
       durationMinutes: 30,
-      bufferMinutes: 0,
+      bufferAfterMinutes: 0,
     },
   });
   const templateKey = `notif_ui_${s}`;

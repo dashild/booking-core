@@ -147,7 +147,7 @@ test(
           durationMinutes: 30,
           priceCents: 3000,
           bufferBeforeMinutes: 5,
-          bufferMinutes: 10,
+          bufferAfterMinutes: 10,
           categoryId: categoryA.id,
         },
       });
@@ -157,7 +157,7 @@ test(
           slug: `cal-b-${randomUUID().slice(0, 8)}`,
           durationMinutes: 45,
           priceCents: 4500,
-          bufferMinutes: 5,
+          bufferAfterMinutes: 5,
           categoryId: categoryB.id,
         },
       });
@@ -194,7 +194,7 @@ test(
           slug: `cal-r-${randomUUID().slice(0, 8)}`,
           durationMinutes: 30,
           priceCents: 2000,
-          bufferMinutes: 0,
+          bufferAfterMinutes: 0,
           categoryId: categoryA.id,
         },
       });
@@ -216,7 +216,7 @@ test(
           slug: `cal-shared-${randomUUID().slice(0, 8)}`,
           durationMinutes: 60,
           priceCents: 1800,
-          bufferMinutes: 0,
+          bufferAfterMinutes: 0,
         },
       });
       await prisma.serviceResourceRequirement.create({
@@ -229,13 +229,6 @@ test(
           lastName: "A",
           userId: staffUserId,
           color: "#2563eb",
-          services: {
-            connect: [
-              { id: serviceA.id },
-              { id: serviceB.id },
-              { id: serviceR.id },
-            ],
-          },
         },
       });
       const staffB = await prisma.staff.create({
@@ -243,23 +236,47 @@ test(
           firstName: "Profesional",
           lastName: "B",
           color: "#dc2626",
-          services: { connect: [{ id: serviceA.id }, { id: serviceB.id }] },
         },
+      });
+      await prisma.staffService.createMany({
+        data: [
+          { staffId: staffA.id, serviceId: serviceA.id },
+          { staffId: staffA.id, serviceId: serviceB.id },
+          { staffId: staffA.id, serviceId: serviceR.id },
+          { staffId: staffB.id, serviceId: serviceA.id },
+          { staffId: staffB.id, serviceId: serviceB.id },
+        ],
       });
       const customerA = await prisma.customer.create({
         data: {
           firstName: "Cliente",
           lastName: "Uno",
-          phone: "+34600111001",
-          email: `cliente-cal-${randomUUID().slice(0, 8)}@example.test`,
+          contacts: {
+            create: [
+              { type: "phone", value: "+34600111001", isPrimary: true },
+              {
+                type: "email",
+                value: `cliente-cal-${randomUUID().slice(0, 8)}@example.test`,
+                isPrimary: true,
+              },
+            ],
+          },
         },
       });
       const customerB = await prisma.customer.create({
         data: {
           firstName: "Cliente",
           lastName: "Dos",
-          phone: "+34600111002",
-          email: `cliente-cal-${randomUUID().slice(0, 8)}@example.test`,
+          contacts: {
+            create: [
+              { type: "phone", value: "+34600111002", isPrimary: true },
+              {
+                type: "email",
+                value: `cliente-cal-${randomUUID().slice(0, 8)}@example.test`,
+                isPrimary: true,
+              },
+            ],
+          },
         },
       });
 
@@ -613,7 +630,11 @@ test(
         now,
       });
       assert.equal(moved.noop, false);
-      assert.equal(moved.booking.startsAt.getTime(), at(12 * 60).getTime());
+      const movedBookingItem = await prisma.bookingItem.findFirstOrThrow({
+        where: { bookingId: booking1.id, fulfillment: { not: "cancelled" } },
+        orderBy: { order: "asc" },
+      });
+      assert.equal(movedBookingItem.startsAt.getTime(), at(12 * 60).getTime());
       assert.ok(
         await prisma.auditEvent.findFirst({
           where: {
@@ -638,7 +659,11 @@ test(
         now,
       });
       assert.equal(changedStaff.noop, false);
-      assert.equal(changedStaff.booking.staffId, staffB.id);
+      const changedStaffItem = await prisma.bookingItem.findFirstOrThrow({
+        where: { bookingId: booking1.id, fulfillment: { not: "cancelled" } },
+        orderBy: { order: "asc" },
+      });
+      assert.equal(changedStaffItem.staffId, staffB.id);
       const sameStaff = await changeCalendarBookingStaff({
         bookingId: booking1.id,
         staffId: staffB.id,
@@ -654,8 +679,6 @@ test(
         now,
       });
       assert.equal(resized.noop, false);
-      assert.equal(resized.booking.durationMinutes, 45);
-      assert.equal(resized.booking.endsAt.getTime(), at(12 * 60 + 45).getTime());
       assert.equal(resized.booking.quoteHash, null);
       const resizedItem = await prisma.bookingItem.findFirstOrThrow({
         where: { bookingId: booking1.id, fulfillment: { not: "cancelled" } },
@@ -681,8 +704,8 @@ test(
         source: "manual",
         actor: { type: "admin", userId: ownerId, channel: "panel" },
       });
-      const bookingRBefore = await prisma.booking.findUniqueOrThrow({
-        where: { id: bookingR.id },
+      const itemRBefore = await prisma.bookingItem.findFirstOrThrow({
+        where: { bookingId: bookingR.id, fulfillment: { not: "cancelled" } },
       });
       await assert.rejects(
         () =>
@@ -694,15 +717,11 @@ test(
           }),
         (error: unknown) => error instanceof BookingError,
       );
-      const bookingRAfter = await prisma.booking.findUniqueOrThrow({
-        where: { id: bookingR.id },
-      });
-      assert.equal(bookingRAfter.endsAt.getTime(), bookingRBefore.endsAt.getTime());
-      assert.equal(bookingRAfter.durationMinutes, 30);
-      const itemR = await prisma.bookingItem.findFirstOrThrow({
+      const itemRAfter = await prisma.bookingItem.findFirstOrThrow({
         where: { bookingId: bookingR.id, fulfillment: { not: "cancelled" } },
       });
-      assert.equal(itemR.durationMinutes, 30);
+      assert.equal(itemRAfter.endsAt.getTime(), itemRBefore.endsAt.getTime());
+      assert.equal(itemRAfter.durationMinutes, 30);
       assert.ok(blockingBooking.id);
 
       // --- Cambio de recurso con lock/rollback y auditoría ---

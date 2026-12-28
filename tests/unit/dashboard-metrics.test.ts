@@ -54,7 +54,6 @@ function makeBooking(overrides: Partial<MetricBookingRow> = {}): MetricBookingRo
     id: "booking-1",
     startsAt,
     endsAt,
-    occupiedUntil: endsAt,
     status: "confirmed",
     staffId: "staff-1",
     serviceId: "svc-1",
@@ -63,7 +62,6 @@ function makeBooking(overrides: Partial<MetricBookingRow> = {}): MetricBookingRo
     priceCents: 1000,
     packId: null,
     durationMinutes: 30,
-    occupancyExempt: false,
     items: [makeItem({ startsAt, endsAt })],
     ...overrides,
   };
@@ -190,7 +188,7 @@ test("dashboard-metrics: reservas por estado sin doble conteo y tasas de desenla
   assert.equal(cancellations.noShowRate, 0.25);
 });
 
-test("dashboard-metrics: servicios realizados, items parciales y legado", () => {
+test("dashboard-metrics: servicios realizados e items parciales sin legado", () => {
   const bookings = [
     makeBooking({
       id: "b1",
@@ -226,17 +224,20 @@ test("dashboard-metrics: servicios realizados, items parciales y legado", () => 
     }),
   ];
   const services = countServicesPerformed(bookings);
-  assert.equal(services.performed, 4);
+  // Sin compatibilidad legacy: los items son la única fuente de verdad y una
+  // reserva completada sin items no suma servicios ni importes realizados.
+  assert.equal(services.performed, 3);
   assert.equal(services.completedItems, 3);
-  assert.equal(services.legacyCompletedBookings, 1);
+  assert.equal(services.legacyCompletedBookings, 0);
   assert.equal(services.cancelledItems, 2);
+  assert.equal(services.scheduledItems, 1);
   assert.equal(services.totalItems, 6);
 
   const amounts = computeAmounts(bookings, true);
   // Previsto: b1 3500 + b5 1000 (item cancelado fuera) = 4500.
   assert.equal(amounts.forecastCents, 4500);
-  // Realizado: b1 2500 + b2 legado 4000 + b3 1500 + b5 1000 = 9000.
-  assert.equal(amounts.realizedCents, 9000);
+  // Realizado: b1 2500 + b3 1500 + b5 1000 = 5000 (b2 sin items no aporta).
+  assert.equal(amounts.realizedCents, 5000);
   assert.equal(amounts.collectedCents, null);
   assert.equal(amounts.collectedAvailable, false);
 
@@ -272,7 +273,7 @@ test("dashboard-metrics: clientes nuevos/recurrentes canónicos excluyen fusiona
   assert.deepEqual(canonicalCustomerIds(bookings), ["c1", "c2", "c6"]);
 });
 
-test("dashboard-metrics: ocupación prevista, excluye canceladas/exentas y reparte por día", () => {
+test("dashboard-metrics: ocupación prevista, excluye canceladas y reparte por día", () => {
   const dates = ["2027-03-28", "2027-03-29"];
   const from = localTimeToInstant(dates[0], 0, TZ);
   const to = localTimeToInstant("2027-03-30", 0, TZ);
@@ -303,7 +304,6 @@ test("dashboard-metrics: ocupación prevista, excluye canceladas/exentas y repar
     makeBooking({
       id: "b4",
       status: "confirmed",
-      occupancyExempt: true,
       startsAt: localTimeToInstant(day1, 13 * 60, TZ),
       endsAt: localTimeToInstant(day1, 14 * 60, TZ),
       items: [],
@@ -325,14 +325,14 @@ test("dashboard-metrics: ocupación prevista, excluye canceladas/exentas y repar
     to,
   });
   assert.equal(occupancy.daily[0]?.bookings, 5);
-  assert.equal(occupancy.daily[0]?.bookedMinutes, 150);
-  assert.equal(occupancy.daily[0]?.occupancyRate, 150 / 180);
+  assert.equal(occupancy.daily[0]?.bookedMinutes, 210);
+  assert.equal(occupancy.daily[0]?.occupancyRate, 210 / 180);
   assert.equal(occupancy.daily[1]?.bookings, 0);
   assert.equal(occupancy.daily[1]?.bookedMinutes, 30);
   assert.equal(occupancy.daily[1]?.occupancyRate, 30 / 120);
-  assert.equal(occupancy.bookedMinutes, 180);
+  assert.equal(occupancy.bookedMinutes, 240);
   assert.equal(occupancy.availableMinutes, 300);
-  assert.equal(occupancy.rate, 180 / 300);
+  assert.equal(occupancy.rate, 240 / 300);
 
   const windows = subtractIntervals(
     [

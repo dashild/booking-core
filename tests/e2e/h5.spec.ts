@@ -194,10 +194,38 @@ interface BookingFixture {
   status: string;
 }
 
+function displayStatusFromPair(
+  commercialStatus: string,
+  fulfillmentStatus: string,
+): string {
+  const pairs: Record<string, string> = {
+    "pending/scheduled": "pending",
+    "confirmed/scheduled": "confirmed",
+    "confirmed/in_progress": "in_progress",
+    "confirmed/completed": "completed",
+    "confirmed/no_show": "no_show",
+    "confirmed/interrupted": "interrupted",
+    "cancelled/cancelled": "cancelled",
+    "expired/cancelled": "expired",
+  };
+  const status = pairs[`${commercialStatus}/${fulfillmentStatus}`];
+  if (!status) {
+    throw new Error(
+      `Combinación de estados no permitida: ${commercialStatus}/${fulfillmentStatus}.`,
+    );
+  }
+  return status;
+}
+
 async function loadBooking(db: PgClient, reference: string): Promise<BookingFixture> {
   const result = await db.query(
-    `SELECT "id","reference","startsAt","endsAt","durationMinutes","staffId","status"::text AS status
-     FROM "Booking" WHERE "reference" = $1`,
+    `SELECT b."id", b."reference",
+            b."commercialStatus"::text AS "commercialStatus",
+            b."fulfillmentStatus"::text AS "fulfillmentStatus",
+            i."startsAt", i."endsAt", i."durationMinutes", i."staffId"
+       FROM "Booking" b
+       JOIN "BookingItem" i ON i."bookingId" = b."id" AND i."order" = 1
+      WHERE b."reference" = $1`,
     [reference],
   );
   const row = result.rows[0];
@@ -209,7 +237,10 @@ async function loadBooking(db: PgClient, reference: string): Promise<BookingFixt
     endsAt: asDate(row.endsAt),
     durationMinutes: Number(row.durationMinutes),
     staffId: typeof row.staffId === "string" ? row.staffId : null,
-    status: String(row.status),
+    status: displayStatusFromPair(
+      String(row.commercialStatus),
+      String(row.fulfillmentStatus),
+    ),
   };
 }
 
@@ -345,9 +376,14 @@ async function setupCalendarFixture(db: PgClient): Promise<CalendarFixture> {
     [requirementId, serviceId, resourceId],
   );
   await db.query(
-    `INSERT INTO "Customer" ("id","firstName","lastName","phone","updatedAt")
-     VALUES ($1,$2,'Prueba',$3,NOW())`,
-    [customerId, customerName, phone],
+    `INSERT INTO "Customer" ("id","firstName","lastName","updatedAt")
+     VALUES ($1,$2,'Prueba',NOW())`,
+    [customerId, customerName],
+  );
+  await db.query(
+    `INSERT INTO "CustomerContact" ("id","customerId","type","value","isPrimary","updatedAt")
+     VALUES ($1,$2,'phone',$3,true,NOW())`,
+    [`h5-contact-${suffix}`, customerId, phone],
   );
   await db.query(
     `INSERT INTO "StaffAbsence" ("id","staffId","kind","startsAt","endsAt","notes")
@@ -410,8 +446,21 @@ async function setupCalendarFixture(db: PgClient): Promise<CalendarFixture> {
 
 async function cleanupCalendarFixture(db: PgClient, fixture: CalendarFixture) {
   const bookingRows = await db.query(
-    `SELECT "id" FROM "Booking"
-     WHERE "serviceId" = $1 OR "staffId" = ANY($2::text[]) OR "customerId" = $3`,
+    `SELECT b."id" FROM "Booking" b
+      WHERE b."customerId" = $3
+         OR EXISTS (
+              SELECT 1 FROM "BookingItem" i
+               WHERE i."bookingId" = b."id"
+                 AND (i."serviceId" = $1 OR i."staffId" = ANY($2::text[]))
+            )
+         OR EXISTS (
+              SELECT 1 FROM "BookingEnvelope" e
+               WHERE e."bookingId" = b."id" AND e."staffId" = ANY($2::text[])
+            )
+         OR EXISTS (
+              SELECT 1 FROM "StaffAllocation" a
+               WHERE a."bookingId" = b."id" AND a."staffId" = ANY($2::text[])
+            )`,
     [fixture.serviceId, [fixture.staffA.id, fixture.staffB.id], fixture.customerId],
   );
   const bookingIds = bookingRows.rows
@@ -495,8 +544,12 @@ async function expectBookingLocal(
   await expect
     .poll(async () => {
       const result = await db.query(
-        `SELECT "startsAt","endsAt","durationMinutes","staffId"
-         FROM "Booking" WHERE "id" = $1`,
+        `SELECT i."startsAt", i."endsAt", i."durationMinutes", i."staffId"
+           FROM "BookingItem" i
+           JOIN "Booking" b ON b."id" = i."bookingId"
+          WHERE b."id" = $1
+          ORDER BY i."order" ASC
+          LIMIT 1`,
         [bookingId],
       );
       const row = result.rows[0];

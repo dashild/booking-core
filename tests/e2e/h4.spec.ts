@@ -81,17 +81,22 @@ async function insertCustomerFixture(
 ): Promise<string> {
   const id = input.id ?? `e2e-h4-cus-${suffixOf()}`;
   await db.query(
-    `INSERT INTO "Customer" ("id","firstName","lastName","phone","email","active","userId","updatedAt")
-     VALUES ($1,$2,$3,$4,$5,true,$6,NOW())`,
-    [
-      id,
-      input.firstName,
-      input.lastName,
-      input.phone,
-      input.email ?? null,
-      input.userId ?? null,
-    ],
+    `INSERT INTO "Customer" ("id","firstName","lastName","active","userId","updatedAt")
+     VALUES ($1,$2,$3,true,$4,NOW())`,
+    [id, input.firstName, input.lastName, input.userId ?? null],
   );
+  await db.query(
+    `INSERT INTO "CustomerContact" ("id","customerId","type","value","isPrimary","updatedAt")
+     VALUES ($1,$2,'phone',$3,true,NOW())`,
+    [`${id}-phone`, id, input.phone],
+  );
+  if (input.email) {
+    await db.query(
+      `INSERT INTO "CustomerContact" ("id","customerId","type","value","isPrimary","updatedAt")
+       VALUES ($1,$2,'email',$3,true,NOW())`,
+      [`${id}-email`, id, input.email],
+    );
+  }
   return id;
 }
 
@@ -477,7 +482,11 @@ test.describe("H4 — Seguridad, privacidad, clientes, notificaciones y CSV", ()
         anonymizeForm.getByRole("alert").filter({ hasText: /verificar tu identidad/i }),
       ).toBeVisible();
       const untouched = await db.query(
-        'SELECT "firstName","lastName","email" FROM "Customer" WHERE "id" = $1',
+        `SELECT c."firstName","lastName",
+                (SELECT cc."value" FROM "CustomerContact" cc
+                  WHERE cc."customerId" = c."id" AND cc."type" = 'email'
+                  ORDER BY cc."isPrimary" DESC, cc."createdAt" ASC LIMIT 1) AS email
+           FROM "Customer" c WHERE c."id" = $1`,
         [customerId],
       );
       expect(untouched.rows[0]?.firstName).toBe("Anonimizar");
@@ -522,12 +531,19 @@ test.describe("H4 — Seguridad, privacidad, clientes, notificaciones y CSV", ()
           .filter({ hasText: "Cliente anonimizado correctamente." }),
       ).toBeVisible();
       const scrubbed = await db.query(
-        'SELECT "firstName","lastName","email" FROM "Customer" WHERE "id" = $1',
+        'SELECT "firstName","lastName" FROM "Customer" WHERE "id" = $1',
         [customerId],
       );
       expect(scrubbed.rows[0]?.firstName).toBe("Cliente");
       expect(scrubbed.rows[0]?.lastName).toBe("Anonimizado");
-      expect(scrubbed.rows[0]?.email).toBeNull();
+      const scrubbedEmail = await db.query(
+        `SELECT "value" FROM "CustomerContact"
+          WHERE "customerId" = $1 AND "type" = 'email'
+          ORDER BY "isPrimary" DESC, "createdAt" ASC LIMIT 1`,
+        [customerId],
+      );
+      expect(String(scrubbedEmail.rows[0]?.value ?? "")).toMatch(/^redacted:/);
+      expect(scrubbedEmail.rows[0]?.value).not.toBe(`anon-${suffix}@example.test`);
     } finally {
       if (owner) {
         await db.query(
@@ -1593,7 +1609,12 @@ test.describe("H4 — Seguridad, privacidad, clientes, notificaciones y CSV", ()
         })
         .toBe("completed");
       const importedCustomer = await db.query(
-        'SELECT "id","firstName","lastName","email" FROM "Customer" WHERE "email" = $1 ORDER BY "createdAt" DESC LIMIT 1',
+        `SELECT c."id", c."firstName", c."lastName", cc."value" AS email
+           FROM "Customer" c
+           JOIN "CustomerContact" cc
+             ON cc."customerId" = c."id" AND cc."type" = 'email' AND cc."value" = $1
+          ORDER BY c."createdAt" DESC
+          LIMIT 1`,
         [email],
       );
       expect(importedCustomer.rows[0]?.firstName).toBe(firstName);
@@ -1653,7 +1674,12 @@ test.describe("H4 — Seguridad, privacidad, clientes, notificaciones y CSV", ()
         [owner || "00000000-0000-0000-0000-000000000000", filename],
       );
       await db.query(
-        'DELETE FROM "Customer" WHERE "email" = $1 OR "phone" = $2',
+        `DELETE FROM "Customer"
+          WHERE "id" IN (
+            SELECT "customerId" FROM "CustomerContact"
+             WHERE ("type" = 'email' AND "value" = $1)
+                OR ("type" = 'phone' AND "value" = $2)
+          )`,
         [email, phone],
       );
       if (owner) {

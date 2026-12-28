@@ -210,3 +210,32 @@ test("privacy-restore: sanitizeResidualChecks descarta claves y valores inválid
     { Customer: 2 },
   );
 });
+
+test("privacy-restore: categorías del modelo único se conservan y siguen sin incluir PII", () => {
+  assert.deepEqual(
+    sanitizeResidualChecks({
+      Customer: 2,
+      BookingItem: 1,
+      StaffAllocation: 1,
+      BookingGap: 1,
+      "Customer.email": 1,
+      LiberationReason: "PII",
+    } as Record<string, unknown>),
+    {
+      Customer: 2,
+      BookingItem: 1,
+      StaffAllocation: 1,
+      BookingGap: 1,
+    },
+  );
+  const report = buildVerifyReport({
+    recordsChecked: 1,
+    customersMissing: 0,
+    residualChecks: { StaffAllocation: 1, BookingGap: 1 },
+    ledger,
+    checkedAt: "2026-12-26T12:00:00.000Z",
+  });
+  assert.equal(report.ok, false);
+  assert.equal(report.residualCustomers, 2);
+  assert.deepEqual(report.residualChecks, { StaffAllocation: 1, BookingGap: 1 });
+});

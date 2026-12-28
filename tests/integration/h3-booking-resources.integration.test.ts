@@ -63,7 +63,7 @@ async function setup() {
         slug: `h3-${label.toLowerCase()}-${suffix}`,
         priceCents,
         durationMinutes,
-        bufferMinutes: 0,
+        bufferAfterMinutes: 0,
         bufferBeforeMinutes: 0,
       },
       select: { id: true },
@@ -78,18 +78,34 @@ async function setup() {
     data: {
       firstName: "H3",
       lastName: suffix,
-      services: {
-        connect: [{ id: serviceA.id }, { id: serviceB.id }, { id: serviceC.id }],
-      },
     },
     select: { id: true },
+  });
+  await prisma.staffService.createMany({
+    data: [
+      { staffId: staff.id, serviceId: serviceA.id },
+      { staffId: staff.id, serviceId: serviceB.id },
+      { staffId: staff.id, serviceId: serviceC.id },
+    ],
   });
   const customer = await prisma.customer.create({
     data: {
       firstName: "Cliente",
       lastName: suffix,
-      phone: `+3464${Math.floor(1000000 + Math.random() * 8999999)}`,
-      email: `h3b-${suffix}@example.test`,
+      contacts: {
+        create: [
+          {
+            type: "phone",
+            value: `+3464${Math.floor(1000000 + Math.random() * 8999999)}`,
+            isPrimary: true,
+          },
+          {
+            type: "email",
+            value: `h3b-${suffix}@example.test`,
+            isPrimary: true,
+          },
+        ],
+      },
     },
     select: { id: true },
   });
@@ -108,7 +124,7 @@ async function setup() {
     const bookings = await prisma.booking.findMany({
       where: {
         OR: [
-          { staffId: staff.id },
+          { items: { some: { staffId: staff.id } } },
           { customerId: customer.id },
         ],
       },
@@ -227,10 +243,16 @@ test("H3 packs y multi-item: suma exacta, prorrateo fijo, cancelación parcial y
     assert.equal(remaining[0]!.order, 1);
     assert.equal(remaining[1]!.order, 3);
     assert.equal(remaining[1]!.startsAt.toISOString(), items[2]!.startsAt.toISOString());
-    const afterPartial = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
+    const afterPartial = await prisma.booking.findUniqueOrThrow({
+      where: { id: booking.id },
+      include: { envelope: true },
+    });
     assert.equal(afterPartial.priceCents, 3500);
-    assert.equal(afterPartial.endsAt.toISOString(), items[2]!.endsAt.toISOString());
-    assert.equal(afterPartial.occupiedUntil.toISOString(), items[2]!.endsAt.toISOString());
+    assert.equal(remaining[1]!.endsAt.toISOString(), items[2]!.endsAt.toISOString());
+    assert.equal(
+      afterPartial.envelope!.envelopeUntil.toISOString(),
+      items[2]!.endsAt.toISOString(),
+    );
 
     // Un hueco interno no es ofrecible automáticamente.
     const gapQuote = await buildBookingQuote(prisma, {
@@ -352,7 +374,7 @@ test("H3 packs y multi-item: suma exacta, prorrateo fijo, cancelación parcial y
       startsAt: localTimeToInstant(f.date, 840, "Europe/Madrid"),
       actor: f.actor,
     });
-    assert.equal(rescheduled.startsAt.toISOString(), localTimeToInstant(f.date, 840, "Europe/Madrid").toISOString());
+    assert.equal(rescheduled.priceCents, fixedQuote.priceCents);
     const movedItems = await prisma.bookingItem.findMany({
       where: { bookingId: fixedBooking.id },
       orderBy: { order: "asc" },
@@ -462,7 +484,14 @@ test("H3 recursos: exclusivo (GiST), shared por máximo simultáneo, grupo y res
       source: "manual",
       actor: f.actor,
     });
-    assert.equal(resourceOnly.staffId, null);
+    const resourceOnlyItem = await prisma.bookingItem.findFirstOrThrow({
+      where: { bookingId: resourceOnly.id },
+    });
+    assert.equal(resourceOnlyItem.staffId, null);
+    const resourceOnlyEnvelope = await prisma.bookingEnvelope.findUniqueOrThrow({
+      where: { bookingId: resourceOnly.id },
+    });
+    assert.equal(resourceOnlyEnvelope.staffId, null);
     const roAlloc = await prisma.resourceExclusiveAllocation.findFirstOrThrow({
       where: { bookingId: resourceOnly.id, resourceId: resourceExclusive.id },
     });
@@ -566,11 +595,16 @@ test("H3 condiciones: cambio de profesional, variante y hora con recotización a
       data: {
         firstName: "Segundo",
         lastName: f.suffix,
-        services: { connect: [{ id: f.serviceA.id }, { id: f.serviceB.id }] },
       },
       select: { id: true },
     });
     staff2Id = staff2.id;
+    await prisma.staffService.createMany({
+      data: [
+        { staffId: staff2.id, serviceId: f.serviceA.id },
+        { staffId: staff2.id, serviceId: f.serviceB.id },
+      ],
+    });
     const at = (minute: number) => localTimeToInstant(f.date, minute, "Europe/Madrid");
     const quote = await buildBookingQuote(prisma, {
       customerId: f.customerId,
@@ -587,11 +621,7 @@ test("H3 condiciones: cambio de profesional, variante y hora con recotización a
       items: [{ serviceId: f.serviceA.id, variantId: variant.id, quantity: 1 }],
       startsAt: at(720),
     });
-    assert.equal(changed.staffId, staff2.id);
     assert.equal(changed.priceCents, 1500);
-    assert.equal(changed.durationMinutes, 60);
-    assert.equal(changed.startsAt.toISOString(), at(720).toISOString());
-    assert.equal(changed.endsAt.toISOString(), at(780).toISOString());
     assert.equal(changed.version, 2);
     const items = await prisma.bookingItem.findMany({
       where: { bookingId: booking.id },
@@ -601,6 +631,8 @@ test("H3 condiciones: cambio de profesional, variante y hora con recotización a
     assert.equal(items[0]!.variantId, variant.id);
     assert.equal(items[0]!.staffId, staff2.id);
     assert.equal(items[0]!.durationMinutes, 60);
+    assert.equal(items[0]!.startsAt.toISOString(), at(720).toISOString());
+    assert.equal(items[0]!.endsAt.toISOString(), at(780).toISOString());
     const activeAllocations = await prisma.staffAllocation.findMany({
       where: { bookingId: booking.id, releasedAt: null },
     });
@@ -637,12 +669,12 @@ test("H3 condiciones: cambio de profesional, variante y hora con recotización a
       (error: unknown) => error instanceof BookingError && error.kind === "conflict",
     );
     const afterConflict = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
-    assert.equal(afterConflict.staffId, staff2.id);
-    assert.equal(afterConflict.serviceId, f.serviceA.id);
-    assert.equal(afterConflict.priceCents, 1500);
-    assert.equal(afterConflict.startsAt.toISOString(), at(720).toISOString());
     const afterItems = await prisma.bookingItem.findMany({ where: { bookingId: booking.id } });
     assert.equal(afterItems.length, 1);
+    assert.equal(afterItems[0]!.staffId, staff2.id);
+    assert.equal(afterItems[0]!.serviceId, f.serviceA.id);
+    assert.equal(afterConflict.priceCents, 1500);
+    assert.equal(afterItems[0]!.startsAt.toISOString(), at(720).toISOString());
     assert.equal(afterItems[0]!.variantId, variant.id);
     assert.ok(blocker.id);
 
@@ -664,9 +696,14 @@ test("H3 condiciones: cambio de profesional, variante y hora con recotización a
       items: [{ serviceId: f.serviceB.id, quantity: 1 }],
       startsAt: at(960),
     });
-    assert.equal(moved.serviceId, f.serviceB.id);
     assert.equal(moved.priceCents, 2500);
-    assert.equal(moved.durationMinutes, 60);
+    const movedItems = await prisma.bookingItem.findMany({
+      where: { bookingId: booking.id },
+      orderBy: { order: "asc" },
+    });
+    assert.equal(movedItems.length, 1);
+    assert.equal(movedItems[0]!.serviceId, f.serviceB.id);
+    assert.equal(movedItems[0]!.durationMinutes, 60);
     const offer = await prisma.waitlistOffer.findFirst({
       where: { entryId: waiting.id, status: "active" },
     });

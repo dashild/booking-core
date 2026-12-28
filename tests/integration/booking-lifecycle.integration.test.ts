@@ -75,7 +75,7 @@ async function setup() {
       slug: `lifecycle-${suffix}`,
       priceCents: 3000,
       durationMinutes: 30,
-      bufferMinutes: 10,
+      bufferAfterMinutes: 10,
       bufferBeforeMinutes: 5,
     },
     select: { id: true },
@@ -84,16 +84,30 @@ async function setup() {
     data: {
       firstName: "Life",
       lastName: suffix,
-      services: { connect: { id: service.id } },
     },
     select: { id: true },
+  });
+  await prisma.staffService.create({
+    data: { staffId: staff.id, serviceId: service.id },
   });
   const customer = await prisma.customer.create({
     data: {
       firstName: "Cliente",
       lastName: suffix,
-      phone: `+3464${Math.floor(1000000 + Math.random() * 8999999)}`,
-      email: `lifecycle-${suffix}@example.test`,
+      contacts: {
+        create: [
+          {
+            type: "phone",
+            value: `+3464${Math.floor(1000000 + Math.random() * 8999999)}`,
+            isPrimary: true,
+          },
+          {
+            type: "email",
+            value: `lifecycle-${suffix}@example.test`,
+            isPrimary: true,
+          },
+        ],
+      },
     },
     select: { id: true },
   });
@@ -121,7 +135,7 @@ async function setup() {
 
   const cleanup = async () => {
     const bookings = await prisma.booking.findMany({
-      where: { staffId: staff.id },
+      where: { items: { some: { staffId: staff.id } } },
       select: { id: true },
     });
     if (bookings.length > 0) {
@@ -204,7 +218,6 @@ test("BC-LIFE-01: inicio anticipado validado, no-show con tolerancia, completed 
     const booking = await createPending(fixture, 10 * 60);
     await confirm(fixture, booking.id);
     const confirmed = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
-    assert.equal(confirmed.status, "confirmed");
     assert.equal(confirmed.commercialStatus, "confirmed");
     assert.equal(confirmed.fulfillmentStatus, "scheduled");
     assert.equal(confirmed.pendingExpiresAt, null);
@@ -236,9 +249,8 @@ test("BC-LIFE-01: inicio anticipado validado, no-show con tolerancia, completed 
     const item = await prisma.bookingItem.findFirstOrThrow({
       where: { bookingId: booking.id, order: 1 },
     });
-    assert.equal(row.status, "in_progress");
+    assert.equal(row.commercialStatus, "confirmed");
     assert.equal(row.fulfillmentStatus, "in_progress");
-    assert.equal(row.actualStartedAt?.getTime(), fixture.at(9 * 60 + 50).getTime());
     assert.equal(item.actualStartedAt?.getTime(), fixture.at(9 * 60 + 50).getTime());
     assert.equal(item.fulfillment, "in_progress");
     assert.equal(allocation.occupiedFrom.getTime(), fixture.at(9 * 60 + 50).getTime());
@@ -264,12 +276,18 @@ test("BC-LIFE-01: inicio anticipado validado, no-show con tolerancia, completed 
     allocation = await prisma.staffAllocation.findFirstOrThrow({
       where: { bookingId: booking.id },
     });
-    assert.equal(row.status, "completed");
+    envelope = await prisma.bookingEnvelope.findUniqueOrThrow({
+      where: { bookingId: booking.id },
+    });
+    const completedItem = await prisma.bookingItem.findFirstOrThrow({
+      where: { bookingId: booking.id, order: 1 },
+    });
+    assert.equal(row.commercialStatus, "confirmed");
     assert.equal(row.fulfillmentStatus, "completed");
-    assert.equal(row.actualEndedAt?.getTime(), fixture.at(10 * 60 + 10).getTime());
+    assert.equal(completedItem.fulfillment, "completed");
+    assert.equal(completedItem.actualEndedAt?.getTime(), fixture.at(10 * 60 + 10).getTime());
     assert.equal(allocation.releasedAt, null);
     assert.equal(allocation.occupiedUntil.getTime(), fixture.at(10 * 60 + 40).getTime());
-    assert.equal(row.occupiedUntil.getTime(), fixture.at(10 * 60 + 45).getTime());
     assert.equal(envelope.envelopeUntil.getTime(), fixture.at(10 * 60 + 45).getTime());
 
     // Liberación temprana: confirmación explícita y márgenes respetados.
@@ -298,8 +316,7 @@ test("BC-LIFE-01: inicio anticipado validado, no-show con tolerancia, completed 
     envelope = await prisma.bookingEnvelope.findUniqueOrThrow({
       where: { bookingId: booking.id },
     });
-    // 10:10 + Bpost 10 = 10:20 allocation; + G 5 = 10:25 Booking/envelope.
-    assert.equal(row.occupiedUntil.getTime(), fixture.at(10 * 60 + 25).getTime());
+    // 10:10 + Bpost 10 = 10:20 allocation; + G 5 = 10:25 envelope.
     assert.equal(allocation.occupiedUntil.getTime(), fixture.at(10 * 60 + 20).getTime());
     assert.equal(envelope.envelopeUntil.getTime(), fixture.at(10 * 60 + 25).getTime());
     assert.equal(allocation.releasedAt, null);
@@ -311,6 +328,7 @@ test("BC-LIFE-01: inicio anticipado validado, no-show con tolerancia, completed 
     );
 
     // No-show: rechazado antes de la tolerancia y aceptado al cumplirla.
+    const noShowStartsAt = fixture.at(11 * 60 + 30);
     const noShowBooking = await createPending(fixture, 11 * 60 + 30);
     await confirm(fixture, noShowBooking.id);
     await assert.rejects(
@@ -318,7 +336,7 @@ test("BC-LIFE-01: inicio anticipado validado, no-show con tolerancia, completed 
         bookingId: noShowBooking.id,
         actorUserId: fixture.owner.id,
         actorRole: "owner",
-        now: new Date(noShowBooking.startsAt.getTime() + 14 * 60_000),
+        now: new Date(noShowStartsAt.getTime() + 14 * 60_000),
       }),
       (error: unknown) => error instanceof BookingError && error.kind === "unavailable",
     );
@@ -326,7 +344,7 @@ test("BC-LIFE-01: inicio anticipado validado, no-show con tolerancia, completed 
       bookingId: noShowBooking.id,
       actorUserId: fixture.owner.id,
       actorRole: "owner",
-      now: new Date(noShowBooking.startsAt.getTime() + 15 * 60_000),
+      now: new Date(noShowStartsAt.getTime() + 15 * 60_000),
     });
     const noShow = await prisma.booking.findUniqueOrThrow({
       where: { id: noShowBooking.id },
@@ -334,7 +352,7 @@ test("BC-LIFE-01: inicio anticipado validado, no-show con tolerancia, completed 
     const noShowAllocation = await prisma.staffAllocation.findFirstOrThrow({
       where: { bookingId: noShowBooking.id },
     });
-    assert.equal(noShow.status, "no_show");
+    assert.equal(noShow.commercialStatus, "confirmed");
     assert.equal(noShow.fulfillmentStatus, "no_show");
     assert.equal(noShowAllocation.releasedAt, null);
     assert.equal(
@@ -373,18 +391,20 @@ test("BC-LIFE-01: inicio anticipado validado, no-show con tolerancia, completed 
     const interrupted = await prisma.booking.findUniqueOrThrow({
       where: { id: interruptBookingRow.id },
     });
+    const interruptedItem = await prisma.bookingItem.findFirstOrThrow({
+      where: { bookingId: interruptBookingRow.id, order: 1 },
+    });
     const interruptedAllocation = await prisma.staffAllocation.findFirstOrThrow({
       where: { bookingId: interruptBookingRow.id },
     });
     const interruptedEnvelope = await prisma.bookingEnvelope.findUniqueOrThrow({
       where: { bookingId: interruptBookingRow.id },
     });
-    assert.equal(interrupted.status, "interrupted");
+    assert.equal(interrupted.commercialStatus, "confirmed");
     assert.equal(interrupted.fulfillmentStatus, "interrupted");
-    assert.equal(interrupted.interruptionReason, "Cliente se marcha antes");
-    assert.equal(interrupted.actualEndedAt?.getTime(), fixture.at(13 * 60 + 5).getTime());
-    // 13:05 + Bpost 10 = 13:15 allocation; + G 5 = 13:20 Booking/envelope.
-    assert.equal(interrupted.occupiedUntil.getTime(), fixture.at(13 * 60 + 20).getTime());
+    assert.equal(interruptedItem.interruptionReason, "Cliente se marcha antes");
+    assert.equal(interruptedItem.actualEndedAt?.getTime(), fixture.at(13 * 60 + 5).getTime());
+    // 13:05 + Bpost 10 = 13:15 allocation; + G 5 = 13:20 envelope.
     assert.equal(
       interruptedAllocation.occupiedUntil.getTime(),
       fixture.at(13 * 60 + 15).getTime(),
@@ -411,13 +431,17 @@ test("BC-LIFE-01: inicio anticipado validado, no-show con tolerancia, completed 
         bookingId: target.id,
         actorUserId: fixture.owner.id,
         actorRole: "owner",
-        now: fixture.at(14 * 60 + 40),
+        now: fixture.at(14 * 60 + 30),
       }),
       (error: unknown) => error instanceof BookingError && error.kind === "conflict",
     );
     const unchanged = await prisma.booking.findUniqueOrThrow({ where: { id: target.id } });
-    assert.equal(unchanged.status, "confirmed");
-    assert.equal(unchanged.actualStartedAt, null);
+    const unchangedItem = await prisma.bookingItem.findFirstOrThrow({
+      where: { bookingId: target.id, order: 1 },
+    });
+    assert.equal(unchanged.commercialStatus, "confirmed");
+    assert.equal(unchanged.fulfillmentStatus, "scheduled");
+    assert.equal(unchangedItem.actualStartedAt, null);
     await startBooking({
       bookingId: target.id,
       actorUserId: fixture.owner.id,
@@ -425,9 +449,12 @@ test("BC-LIFE-01: inicio anticipado validado, no-show con tolerancia, completed 
       now: fixture.at(14 * 60 + 50),
     });
     const earlyTarget = await prisma.booking.findUniqueOrThrow({ where: { id: target.id } });
-    assert.equal(earlyTarget.status, "in_progress");
+    const earlyTargetItem = await prisma.bookingItem.findFirstOrThrow({
+      where: { bookingId: target.id, order: 1 },
+    });
+    assert.equal(earlyTarget.fulfillmentStatus, "in_progress");
     assert.equal(
-      earlyTarget.actualStartedAt?.getTime(),
+      earlyTargetItem.actualStartedAt?.getTime(),
       fixture.at(14 * 60 + 50).getTime(),
     );
 
@@ -457,7 +484,7 @@ test("BC-LIFE-01: inicio anticipado validado, no-show con tolerancia, completed 
       now: fixture.at(16 * 60),
     });
     assert.equal(
-      (await prisma.booking.findUniqueOrThrow({ where: { id: blockedBooking.id } })).status,
+      (await prisma.booking.findUniqueOrThrow({ where: { id: blockedBooking.id } })).fulfillmentStatus,
       "in_progress",
     );
   } finally {
@@ -496,13 +523,13 @@ test("BC-LIFE-01: caducidad perezosa y corrección de estados finales con permis
     const expiredAllocation = await prisma.staffAllocation.findFirstOrThrow({
       where: { bookingId: expiring.id },
     });
-    assert.equal(expired.status, "expired");
     assert.equal(expired.commercialStatus, "expired");
     assert.equal(expired.fulfillmentStatus, "cancelled");
     assert.ok(expired.expiredAt);
     assert.ok(expiredAllocation.releasedAt);
     assert.equal(expiredAllocation.releaseReason, "expired");
-    assert.equal(replacement.status, "pending");
+    assert.equal(replacement.commercialStatus, "pending");
+    assert.equal(replacement.fulfillmentStatus, "scheduled");
     assert.equal(
       await prisma.auditEvent.count({
         where: { bookingId: expiring.id, eventType: "booking.expired" },
@@ -540,7 +567,7 @@ test("BC-LIFE-01: caducidad perezosa y corrección de estados finales con permis
       (error: unknown) => error instanceof BookingError && error.kind === "conflict",
     );
     assert.equal(
-      (await prisma.booking.findUniqueOrThrow({ where: { id: corrected.id } })).status,
+      (await prisma.booking.findUniqueOrThrow({ where: { id: corrected.id } })).commercialStatus,
       "cancelled",
     );
     assert.equal(
@@ -598,7 +625,7 @@ test("BC-LIFE-01: caducidad perezosa y corrección de estados finales con permis
     const restoredEnvelope = await prisma.bookingEnvelope.findUniqueOrThrow({
       where: { bookingId: corrected.id },
     });
-    assert.equal(restored.status, "completed");
+    assert.equal(restored.commercialStatus, "confirmed");
     assert.equal(restored.fulfillmentStatus, "completed");
     assert.equal(restoredAllocation.releasedAt, null);
     assert.equal(
@@ -651,7 +678,8 @@ test("BC-LIFE-01: caducidad perezosa y corrección de estados finales con permis
     const releasedAgain = await prisma.staffAllocation.findFirstOrThrow({
       where: { bookingId: corrected.id },
     });
-    assert.equal(cancelledAgain.status, "cancelled");
+    assert.equal(cancelledAgain.commercialStatus, "cancelled");
+    assert.equal(cancelledAgain.fulfillmentStatus, "cancelled");
     assert.ok(releasedAgain.releasedAt);
     assert.equal(
       await prisma.auditEvent.count({
@@ -668,6 +696,7 @@ test("BC-LIFE-01: la política aceptada queda en snapshot y prevalece ante cambi
   const fixture = await setup();
   try {
     const booking = await createPending(fixture, 18 * 60);
+    const bookingStartsAt = fixture.at(18 * 60);
     await confirm(fixture, booking.id);
     const stored = await prisma.booking.findUniqueOrThrow({
       where: { id: booking.id },
@@ -695,14 +724,14 @@ test("BC-LIFE-01: la política aceptada queda en snapshot y prevalece ante cambi
       customerId: fixture.customerId,
       reason: "Cancelación con política histórica",
       actorUserId: fixture.owner.id,
-      now: new Date(booking.startsAt.getTime() - 120 * 60_000),
+      now: new Date(bookingStartsAt.getTime() - 120 * 60_000),
     });
     assert.equal(cancelled.id, booking.id);
     const afterCancel = await prisma.booking.findUniqueOrThrow({
       where: { id: booking.id },
     });
-    assert.equal(afterCancel.status, "cancelled");
     assert.equal(afterCancel.commercialStatus, "cancelled");
+    assert.equal(afterCancel.fulfillmentStatus, "cancelled");
     assert.equal(afterCancel.cancellationReason, "Cancelación con política histórica");
     assert.deepEqual(afterCancel.policySnapshot, stored.policySnapshot);
 
@@ -724,7 +753,7 @@ test("BC-LIFE-01: la política aceptada queda en snapshot y prevalece ante cambi
         bookingId: restricted.id,
         customerId: fixture.customerId,
         reason: "No debería permitirse",
-        now: new Date(restricted.startsAt.getTime() - 120 * 60_000),
+        now: new Date(fixture.at(19 * 60).getTime() - 120 * 60_000),
       }),
       (error: unknown) => error instanceof BookingError && error.kind === "unavailable",
     );

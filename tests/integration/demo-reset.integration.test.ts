@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 
 import { verifyPassword } from "better-auth/crypto";
+
+import { deriveBookingDisplayStatus } from "../../src/domain/booking-status-view";
 // @ts-expect-error pg no incluye declaraciones de tipos en este proyecto.
 import { Client } from "pg";
 
@@ -133,40 +135,64 @@ test("reset demo: Norte y Centro de estética en base aislada, atómicos e idemp
     assert.equal(staff.filter((member) => member.active).length, 3);
     assert.ok(staff.every((member) => member.phone === null));
 
-    const customers = await prisma.customer.findMany({ select: { phone: true, email: true } });
+    const customers = await prisma.customer.findMany({
+      select: { contacts: { select: { type: true, value: true, isPrimary: true } } },
+    });
     assert.equal(customers.length, 20);
-    assert.ok(customers.every((customer) => customer.phone.startsWith("+340000")));
-    assert.ok(customers.every((customer) => !customer.email || customer.email.endsWith(".test")));
+    assert.ok(
+      customers.every((customer) =>
+        customer.contacts.some(
+          (contact) =>
+            contact.type === "phone" &&
+            contact.isPrimary &&
+            contact.value.startsWith("+340000"),
+        ),
+      ),
+    );
+    assert.ok(
+      customers.every((customer) =>
+        customer.contacts
+          .filter((contact) => contact.type === "email")
+          .every((contact) => contact.value.endsWith(".test")),
+      ),
+    );
 
     const bookings = await prisma.booking.findMany({
-      select: { staffId: true, serviceId: true, status: true, startsAt: true },
+      select: {
+        commercialStatus: true,
+        fulfillmentStatus: true,
+        items: {
+          select: { staffId: true, serviceId: true, startsAt: true },
+        },
+      },
     });
     assert.equal(bookings.length, 23);
     const now = Date.now();
-    assert.ok(bookings.some((booking) => booking.startsAt.getTime() < now));
-    assert.ok(bookings.some((booking) => booking.startsAt.getTime() > now));
+    const bookingItems = bookings.flatMap((booking) => booking.items);
+    assert.ok(bookings.some((booking) => booking.items.some((item) => item.startsAt.getTime() < now)));
+    assert.ok(bookings.some((booking) => booking.items.some((item) => item.startsAt.getTime() > now)));
     assert.deepEqual(
-      new Set(bookings.map((booking) => booking.status)),
+      new Set(bookings.map((booking) => deriveBookingDisplayStatus(booking))),
       new Set(["pending", "confirmed", "in_progress", "completed", "cancelled", "no_show"]),
     );
-    assert.equal(new Set(bookings.map((booking) => booking.staffId)).size, 3);
-    assert.equal(new Set(bookings.map((booking) => booking.serviceId)).size, 6);
+    assert.equal(new Set(bookingItems.map((item) => item.staffId)).size, 3);
+    assert.equal(new Set(bookingItems.map((item) => item.serviceId)).size, 6);
     const localTimes = new Set(
-      bookings.map((booking) =>
+      bookingItems.map((item) =>
         new Intl.DateTimeFormat("es-ES", {
           timeZone: "Europe/Madrid",
           hour: "2-digit",
           minute: "2-digit",
           hour12: false,
-        }).format(booking.startsAt),
+        }).format(item.startsAt),
       ),
     );
     assert.ok(localTimes.size >= 8, `horarios variados: ${localTimes.size}`);
     assert.ok(
-      bookings.every(
-        (booking) =>
-          booking.startsAt.getTime() > now - 10 * 86_400_000 &&
-          booking.startsAt.getTime() < now + 30 * 86_400_000,
+      bookingItems.every(
+        (item) =>
+          item.startsAt.getTime() > now - 10 * 86_400_000 &&
+          item.startsAt.getTime() < now + 30 * 86_400_000,
       ),
     );
 
@@ -192,7 +218,6 @@ test("reset demo: Norte y Centro de estética en base aislada, atómicos e idemp
       data: {
         firstName: "Extra",
         lastName: "Visitante",
-        phone: `+3460${String(Math.floor(1000000 + Math.random() * 8999999))}`,
       },
     });
 
@@ -308,14 +333,28 @@ test("reset demo: Norte y Centro de estética en base aislada, atómicos e idemp
     );
 
     const centroCustomers = await prisma.customer.findMany({
-      select: { id: true, phone: true, email: true, internalNotes: true },
+      select: {
+        id: true,
+        internalNotes: true,
+        contacts: { select: { type: true, value: true, isPrimary: true } },
+      },
     });
     assert.equal(centroCustomers.length, 20);
-    assert.ok(centroCustomers.every((customer) => customer.phone.startsWith("+340000")));
     assert.ok(
-      centroCustomers.every(
-        (customer) =>
-          !customer.email || customer.email.endsWith("@centroestetica.test"),
+      centroCustomers.every((customer) =>
+        customer.contacts.some(
+          (contact) =>
+            contact.type === "phone" &&
+            contact.isPrimary &&
+            contact.value.startsWith("+340000"),
+        ),
+      ),
+    );
+    assert.ok(
+      centroCustomers.every((customer) =>
+        customer.contacts
+          .filter((contact) => contact.type === "email")
+          .every((contact) => contact.value.endsWith("@centroestetica.test")),
       ),
     );
     assert.ok(
@@ -340,7 +379,7 @@ test("reset demo: Norte y Centro de estética en base aislada, atómicos e idemp
     assert.equal(await prisma.customerPreference.count(), 20);
 
     const centroServices = await prisma.service.findMany({
-      select: { slug: true, bufferMinutes: true, bufferBeforeMinutes: true },
+      select: { slug: true, bufferAfterMinutes: true, bufferBeforeMinutes: true },
     });
     const serviceSlugs = new Set(centroServices.map((service) => service.slug));
     for (const slug of [
@@ -358,7 +397,7 @@ test("reset demo: Norte y Centro de estética en base aislada, atómicos e idemp
         (service) =>
           service.slug === "limpieza-facial" &&
           service.bufferBeforeMinutes > 0 &&
-          service.bufferMinutes > 0,
+          service.bufferAfterMinutes > 0,
       ),
     );
     assert.ok((await prisma.serviceVariant.count()) >= 8);
@@ -414,36 +453,54 @@ test("reset demo: Norte y Centro de estética en base aislada, atómicos e idemp
     const centroBookings = await prisma.booking.findMany({
       select: {
         id: true,
-        staffId: true,
-        serviceId: true,
-        status: true,
-        startsAt: true,
+        commercialStatus: true,
+        fulfillmentStatus: true,
         seriesId: true,
+        items: {
+          orderBy: { order: "asc" },
+          select: { staffId: true, serviceId: true, startsAt: true },
+        },
       },
     });
     assert.ok(centroBookings.length >= 20);
-    assert.ok(centroBookings.some((booking) => booking.startsAt.getTime() < now));
-    assert.ok(centroBookings.some((booking) => booking.startsAt.getTime() > now));
+    const centroBookingItems = centroBookings.flatMap((booking) => booking.items);
+    assert.ok(centroBookingItems.some((item) => item.startsAt.getTime() < now));
+    assert.ok(centroBookingItems.some((item) => item.startsAt.getTime() > now));
     assert.deepEqual(
-      new Set(centroBookings.map((booking) => booking.status)),
+      new Set(centroBookings.map((booking) => deriveBookingDisplayStatus(booking))),
       new Set(["pending", "confirmed", "in_progress", "completed", "cancelled", "no_show"]),
     );
-    assert.ok(new Set(centroBookings.map((booking) => booking.serviceId)).size >= 5);
-    assert.ok(centroBookings.some((booking) => booking.staffId === null));
+    assert.ok(new Set(centroBookingItems.map((item) => item.serviceId)).size >= 5);
+    assert.ok(
+      centroBookings.some(
+        (booking) =>
+          booking.items.length > 0 &&
+          booking.items.every((item) => item.staffId === null),
+      ),
+    );
     assert.ok(centroBookings.filter((booking) => booking.seriesId).length >= 3);
     assert.ok(
-      centroBookings.every(
-        (booking) =>
-          booking.startsAt.getTime() > now - 10 * 86_400_000 &&
-          booking.startsAt.getTime() < now + 60 * 86_400_000,
+      centroBookingItems.every(
+        (item) =>
+          item.startsAt.getTime() > now - 10 * 86_400_000 &&
+          item.startsAt.getTime() < now + 60 * 86_400_000,
       ),
     );
     const centroBookingIds = centroBookings.map((booking) => booking.id);
     const centroItems = await prisma.bookingItem.findMany({
       where: { bookingId: { in: centroBookingIds } },
-      select: { id: true, variantId: true, staffId: true },
+      select: { id: true, variantId: true, staffId: true, bookingId: true },
     });
-    assert.equal(centroItems.length, centroBookings.length);
+    assert.ok(
+      centroItems.length >= centroBookings.length,
+      "El pack multi-item debe generar más items que reservas.",
+    );
+    const packBooking = await prisma.booking.findFirst({
+      where: { reference: "DEMO-BK-CT-PACK" },
+      select: { _count: { select: { items: true } } },
+    });
+    assert.ok(packBooking);
+    assert.equal(packBooking._count.items, 2);
     assert.ok(centroItems.some((item) => item.variantId !== null));
     assert.equal(
       await prisma.bookingEnvelope.count({
@@ -451,11 +508,13 @@ test("reset demo: Norte y Centro de estética en base aislada, atómicos e idemp
       }),
       centroBookings.length,
     );
+    const centroBookingsWithStaff = centroBookings.filter((booking) =>
+      booking.items.some((item) => item.staffId !== null),
+    );
     assert.ok(
       (await prisma.staffAllocation.count({
         where: { bookingId: { in: centroBookingIds } },
-      })) >=
-        centroBookings.filter((booking) => booking.staffId).length,
+      })) >= centroBookingsWithStaff.length,
     );
     assert.ok(
       (await prisma.bookingEvent.count({
@@ -472,7 +531,11 @@ test("reset demo: Norte y Centro de estética en base aislada, atómicos e idemp
         where: { bookingId: { in: centroBookingIds } },
       })) >= 5,
     );
-    const resourceOnlyBooking = centroBookings.find((booking) => booking.staffId === null);
+    const resourceOnlyBooking = centroBookings.find(
+      (booking) =>
+        booking.items.length > 0 &&
+        booking.items.every((item) => item.staffId === null),
+    );
     assert.ok(resourceOnlyBooking);
     assert.ok(
       await prisma.resourceExclusiveAllocation.findFirst({
@@ -577,7 +640,6 @@ test("reset demo: Norte y Centro de estética en base aislada, atómicos e idemp
       data: {
         firstName: "Extra",
         lastName: "Centro",
-        phone: `+3460${String(Math.floor(1000000 + Math.random() * 8999999))}`,
       },
     });
 
@@ -699,10 +761,24 @@ test("reset demo: Norte y Centro de estética en base aislada, atómicos e idemp
       data: {
         firstName: "Cliente",
         lastName: "Real",
-        phone: "+34600111222",
-        email: "cliente-real@negocio.example",
       },
       select: { id: true },
+    });
+    await prisma.customerContact.createMany({
+      data: [
+        {
+          customerId: realCustomer.id,
+          type: "phone",
+          value: "+34600111222",
+          isPrimary: true,
+        },
+        {
+          customerId: realCustomer.id,
+          type: "email",
+          value: "cliente-real@negocio.example",
+          isPrimary: true,
+        },
+      ],
     });
     const realService = await prisma.service.create({
       data: {
@@ -717,9 +793,11 @@ test("reset demo: Norte y Centro de estética en base aislada, atómicos e idemp
       data: {
         firstName: "Profesional",
         lastName: "Real",
-        services: { connect: { id: realService.id } },
       },
       select: { id: true },
+    });
+    await prisma.staffService.create({
+      data: { staffId: realStaff.id, serviceId: realService.id },
     });
     const realResource = await prisma.resource.create({
       data: {

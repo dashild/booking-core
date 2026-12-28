@@ -58,7 +58,13 @@ test("detección de exclusión por SQLSTATE estructurado, no por texto", () => {
     true,
   );
   assert.equal(
-    isExclusionViolation(new Error("Booking_staff_no_overlap")),
+    isExclusionViolation(new Error("StaffAllocation_staff_no_overlap")),
+    false,
+  );
+  assert.equal(
+    isExclusionViolation(
+      new Error("ResourceExclusiveAllocation_resource_no_overlap"),
+    ),
     false,
   );
   assert.equal(

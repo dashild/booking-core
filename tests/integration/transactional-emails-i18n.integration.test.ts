@@ -51,6 +51,43 @@ function messageFor(
   return found[0]!;
 }
 
+async function createCustomer(input: {
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email: string;
+  locale?: string | null;
+  userId?: string;
+  preference?: { create: { locale: string } };
+}) {
+  const customer = await prisma.customer.create({
+    data: {
+      firstName: input.firstName,
+      lastName: input.lastName,
+      locale: input.locale ?? null,
+      ...(input.userId ? { userId: input.userId } : {}),
+      ...(input.preference ? { preference: input.preference } : {}),
+    },
+  });
+  await prisma.customerContact.createMany({
+    data: [
+      {
+        customerId: customer.id,
+        type: "phone",
+        value: input.phone,
+        isPrimary: true,
+      },
+      {
+        customerId: customer.id,
+        type: "email",
+        value: input.email,
+        isPrimary: true,
+      },
+    ],
+  });
+  return { ...customer, email: input.email, phone: input.phone };
+}
+
 test("emails de cuenta ES/EN: precedencia de locale, lang, escapes y sin tokens en logs/auditoría", async () => {
   const previousSettings = await prisma.businessSettings.findUnique({
     where: { id: 1 },
@@ -122,15 +159,13 @@ test("emails de cuenta ES/EN: precedencia de locale, lang, escapes y sin tokens 
       },
     });
     createdUsers.push(englishUser.id);
-    const englishCustomer = await prisma.customer.create({
-      data: {
-        firstName: "Ana",
-        lastName: "English",
-        phone: "+346100001001",
-        email: `en-customer-${suffix}@example.test`,
-        locale: "en",
-        userId: englishUser.id,
-      },
+    const englishCustomer = await createCustomer({
+      firstName: "Ana",
+      lastName: "English",
+      phone: "+346100001001",
+      email: `en-customer-${suffix}@example.test`,
+      locale: "en",
+      userId: englishUser.id,
     });
     createdCustomers.push(englishCustomer.id);
 
@@ -146,15 +181,13 @@ test("emails de cuenta ES/EN: precedencia de locale, lang, escapes y sin tokens 
     });
     createdUsers.push(staffUser.id);
 
-    const prefCustomer = await prisma.customer.create({
-      data: {
-        firstName: "Pref",
-        lastName: "English",
-        phone: "+346100001002",
-        email: `pref-en-${suffix}@example.test`,
-        locale: null,
-        preference: { create: { locale: "en" } },
-      },
+    const prefCustomer = await createCustomer({
+      firstName: "Pref",
+      lastName: "English",
+      phone: "+346100001002",
+      email: `pref-en-${suffix}@example.test`,
+      locale: null,
+      preference: { create: { locale: "en" } },
     });
     createdCustomers.push(prefCustomer.id);
 
@@ -169,15 +202,13 @@ test("emails de cuenta ES/EN: precedencia de locale, lang, escapes y sin tokens 
       },
     });
     createdUsers.push(spanishUser.id);
-    const spanishCustomer = await prisma.customer.create({
-      data: {
-        firstName: "Elena",
-        lastName: "Spanish",
-        phone: "+346100001003",
-        email: `es-customer-${suffix}@example.test`,
-        locale: "es",
-        userId: spanishUser.id,
-      },
+    const spanishCustomer = await createCustomer({
+      firstName: "Elena",
+      lastName: "Spanish",
+      phone: "+346100001003",
+      email: `es-customer-${suffix}@example.test`,
+      locale: "es",
+      userId: spanishUser.id,
     });
     createdCustomers.push(spanishCustomer.id);
 
@@ -379,34 +410,28 @@ test("emails de invitado ES/EN: negocio como fallback, lang, enlace/OTP y escape
     delete process.env.SMTP_HOST;
     delete process.env.SMTP_URL;
 
-    const guestEn = await prisma.customer.create({
-      data: {
-        firstName: "Guest",
-        lastName: "EN",
-        phone: "+346100002001",
-        email: `guest-en-${suffix}@example.test`,
-        locale: null,
-      },
+    const guestEn = await createCustomer({
+      firstName: "Guest",
+      lastName: "EN",
+      phone: "+346100002001",
+      email: `guest-en-${suffix}@example.test`,
+      locale: null,
     });
     createdCustomers.push(guestEn.id);
-    const guestEs = await prisma.customer.create({
-      data: {
-        firstName: "Guest",
-        lastName: "ES",
-        phone: "+346100002002",
-        email: `guest-es-${suffix}@example.test`,
-        locale: "es",
-      },
+    const guestEs = await createCustomer({
+      firstName: "Guest",
+      lastName: "ES",
+      phone: "+346100002002",
+      email: `guest-es-${suffix}@example.test`,
+      locale: "es",
     });
     createdCustomers.push(guestEs.id);
-    const guestLinkEn = await prisma.customer.create({
-      data: {
-        firstName: "Guest",
-        lastName: "LinkEN",
-        phone: "+346100002003",
-        email: `guest-link-en-${suffix}@example.test`,
-        locale: "en",
-      },
+    const guestLinkEn = await createCustomer({
+      firstName: "Guest",
+      lastName: "LinkEN",
+      phone: "+346100002003",
+      email: `guest-link-en-${suffix}@example.test`,
+      locale: "en",
     });
     createdCustomers.push(guestLinkEn.id);
 

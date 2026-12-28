@@ -182,19 +182,32 @@ test("calendario: matching de filtros de tipo/estado/staff/recurso/sesiones", ()
 test("calendario: detección pura de sobrecapacidad shared sin inventar conflictos", () => {
   const base = {
     resource: { id: "res-shared", name: "Lavabo", capacity: 2 },
-    booking: { id: "b1", staffId: "staff-1", status: "confirmed" as const },
+    booking: {
+      id: "b1",
+      commercialStatus: "confirmed" as const,
+      fulfillmentStatus: "scheduled" as const,
+      envelope: { staffId: "staff-1" },
+      items: [{ staffId: "staff-1" }],
+    },
+  };
+  const otherBooking = {
+    id: "b2",
+    commercialStatus: "confirmed" as const,
+    fulfillmentStatus: "scheduled" as const,
+    envelope: { staffId: "staff-2" },
+    items: [{ staffId: "staff-2" }],
   };
   const at = (minute: number) => new Date(`2026-03-29T${String(8 + Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}:00.000Z`);
   const twoAtOnce = detectSharedCapacityConflicts([
     { ...base, id: "u1", resourceId: "res-shared", bookingId: "b1", startsAt: at(0), endsAt: at(60), quantity: 1 },
-    { ...base, id: "u2", resourceId: "res-shared", bookingId: "b2", booking: { id: "b2", staffId: "staff-2", status: "confirmed" }, startsAt: at(0), endsAt: at(60), quantity: 1 },
+    { ...base, id: "u2", resourceId: "res-shared", bookingId: "b2", booking: otherBooking, startsAt: at(0), endsAt: at(60), quantity: 1 },
   ]);
   assert.equal(twoAtOnce.conflicts.length, 0);
   assert.equal(twoAtOnce.conflictBookingIds.size, 0);
 
   const over = detectSharedCapacityConflicts([
     { ...base, id: "u1", resourceId: "res-shared", bookingId: "b1", startsAt: at(0), endsAt: at(60), quantity: 2 },
-    { ...base, id: "u2", resourceId: "res-shared", bookingId: "b2", booking: { id: "b2", staffId: "staff-2", status: "confirmed" }, startsAt: at(30), endsAt: at(90), quantity: 1 },
+    { ...base, id: "u2", resourceId: "res-shared", bookingId: "b2", booking: otherBooking, startsAt: at(30), endsAt: at(90), quantity: 1 },
   ]);
   assert.ok(over.conflicts.length >= 1);
   assert.ok(over.conflictBookingIds.has("b1"));
@@ -203,7 +216,7 @@ test("calendario: detección pura de sobrecapacidad shared sin inventar conflict
 
   const nonOverlapping = detectSharedCapacityConflicts([
     { ...base, id: "u1", resourceId: "res-shared", bookingId: "b1", startsAt: at(0), endsAt: at(60), quantity: 2 },
-    { ...base, id: "u2", resourceId: "res-shared", bookingId: "b2", booking: { id: "b2", staffId: "staff-2", status: "confirmed" }, startsAt: at(60), endsAt: at(120), quantity: 2 },
+    { ...base, id: "u2", resourceId: "res-shared", bookingId: "b2", booking: otherBooking, startsAt: at(60), endsAt: at(120), quantity: 2 },
   ]);
   assert.equal(nonOverlapping.conflicts.length, 0);
 });

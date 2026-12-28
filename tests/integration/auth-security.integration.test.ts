@@ -1102,7 +1102,7 @@ test("auth-security: cambio de rol exige rbac.manage, propietario para owner y s
   await createCustomRole({
     key: staffManagerRole,
     name: "Gestor de personal",
-    permissions: ["panel.access", "staff.manage"],
+    permissions: ["panel.access", "staff.manage", "staff.view_contact"],
     actorUserId: owner.id,
   });
   const limited = await createUser("customer");
@@ -1147,7 +1147,12 @@ test("auth-security: cambio de rol exige rbac.manage, propietario para owner y s
   await createCustomRole({
     key: roleManagerRole,
     name: "Gestor RBAC no propietario",
-    permissions: ["panel.access", "staff.manage", "rbac.manage"],
+    permissions: [
+      "panel.access",
+      "staff.manage",
+      "staff.view_contact",
+      "rbac.manage",
+    ],
     actorUserId: owner.id,
   });
   const manager = await createUser("customer");
@@ -1883,4 +1888,197 @@ test("auth-security: recovery codes step-up/disable un solo uso y aislados por u
     select: { twoFactorEnabled: true },
   });
   assert.equal(afterDisable.twoFactorEnabled, false);
+});
+
+test("auth-security: hook de Staff rechaza en DEMO_MODE un payload parcial sin panelRole sobre el admin demo", async () => {
+  const previous = {
+    mode: process.env.DEMO_MODE,
+    email: process.env.DEMO_ADMIN_EMAIL,
+    password: process.env.DEMO_ADMIN_PASSWORD,
+  };
+  try {
+    const demoEmail = `demo-${randomUUID().slice(0, 8)}@nortebarberia.test`;
+    process.env.DEMO_MODE = "true";
+    process.env.DEMO_ADMIN_EMAIL = demoEmail;
+    process.env.DEMO_ADMIN_PASSWORD = "Demo-Panel-2026!";
+
+    const owner = await createUser("owner");
+    const ownerActor = {
+      id: owner.id,
+      email: owner.email,
+      name: "Owner",
+      roles: ["owner"],
+      permissions: [...ALL_PERMISSIONS],
+    };
+    const demoUserId = randomUUID();
+    await prisma.user.create({
+      data: {
+        id: demoUserId,
+        name: "Admin demo",
+        email: demoEmail,
+        emailVerified: true,
+        role: "owner",
+      },
+    });
+    createdUserIds.push(demoUserId);
+    const staff = await prisma.staff.create({
+      data: {
+        firstName: "Admin",
+        lastName: "Demo",
+        email: demoEmail,
+        panelRole: "owner",
+        userId: demoUserId,
+        active: false,
+        publiclyBookable: false,
+      },
+      select: { id: true },
+    });
+    createdStaffIds.push(staff.id);
+
+    // Payload parcial del formulario sin panelRole: no debe saltarse el guard demo.
+    const result = await saveStaffBeforeSave({
+      resource: staffResource,
+      db: prisma,
+      user: ownerActor,
+      values: {
+        firstName: "Admin",
+        lastName: "Demo",
+        active: true,
+        publiclyBookable: true,
+      },
+      mode: "update",
+      id: staff.id,
+    });
+    assert.ok(typeof result === "object" && result !== null);
+    const fieldErrors = (result as { fieldErrors?: Record<string, string[]> })
+      .fieldErrors;
+    assert.match(fieldErrors?.panelRole?.[0] ?? "", /no puede figurar como profesional activo/);
+
+    const unchanged = await prisma.staff.findUniqueOrThrow({
+      where: { id: staff.id },
+      select: { active: true, publiclyBookable: true, panelRole: true },
+    });
+    assert.equal(unchanged.active, false);
+    assert.equal(unchanged.publiclyBookable, false);
+    assert.equal(unchanged.panelRole, "owner");
+  } finally {
+    for (const [key, value] of [
+      ["DEMO_MODE", previous.mode],
+      ["DEMO_ADMIN_EMAIL", previous.email],
+      ["DEMO_ADMIN_PASSWORD", previous.password],
+    ] as const) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("auth-security: staff.manage sin staff.view_contact no puede escribir phone/email por el hook", async () => {
+  const owner = await createUser("owner");
+  const ownerHeaders = await freshAuthHeaders(owner);
+  const limited = await createUser("customer");
+  const roleKey = `staff_manage_no_contact_${randomUUID().slice(0, 8)}`;
+  createdRoleKeys.push(roleKey);
+  await createCustomRole({
+    key: roleKey,
+    name: "Gestor de personal sin contacto",
+    permissions: ["panel.access", "staff.manage"],
+    actorUserId: owner.id,
+  });
+  await assignUserRole({
+    userId: limited.id,
+    roleKey,
+    actorUserId: owner.id,
+    headers: ownerHeaders,
+  });
+  const limitedAuth = await loadAuthorization(prisma, limited.id);
+  assert.ok(limitedAuth.permissions.includes("staff.manage"));
+  assert.equal(limitedAuth.permissions.includes("staff.view_contact"), false);
+  const limitedActor = {
+    id: limited.id,
+    email: limited.email,
+    name: "Limited",
+    roles: [limitedAuth.role],
+    permissions: limitedAuth.permissions,
+  };
+  const originalPhone = "+34600111222";
+  const originalEmail = `contacto-original-${randomUUID().slice(0, 8)}@example.test`;
+  const staff = await prisma.staff.create({
+    data: {
+      firstName: "Contacto",
+      lastName: "Protegido",
+      phone: originalPhone,
+      email: originalEmail,
+      panelRole: "staff",
+    },
+    select: { id: true },
+  });
+  createdStaffIds.push(staff.id);
+
+  const denied = await saveStaffBeforeSave({
+    resource: staffResource,
+    db: prisma,
+    user: limitedActor,
+    values: {
+      firstName: "Contacto",
+      lastName: "Protegido",
+      phone: "+34600999888",
+      email: "cambiado@example.test",
+    },
+    mode: "update",
+    id: staff.id,
+  });
+  assert.ok(typeof denied === "object" && denied !== null);
+  const fieldErrors = (denied as { fieldErrors?: Record<string, string[]> })
+    .fieldErrors;
+  assert.ok(fieldErrors?.phone?.length);
+  assert.ok(fieldErrors?.email?.length);
+  const stored = await prisma.staff.findUniqueOrThrow({
+    where: { id: staff.id },
+    select: { phone: true, email: true },
+  });
+  assert.equal(stored.phone, originalPhone);
+  assert.equal(stored.email, originalEmail);
+
+  // Con staff.view_contact el hook permite normalizar y devolver el contacto.
+  const allowedRole = `staff_manage_contact_${randomUUID().slice(0, 8)}`;
+  createdRoleKeys.push(allowedRole);
+  await createCustomRole({
+    key: allowedRole,
+    name: "Gestor de personal con contacto",
+    permissions: ["panel.access", "staff.manage", "staff.view_contact"],
+    actorUserId: owner.id,
+  });
+  await assignUserRole({
+    userId: limited.id,
+    roleKey: allowedRole,
+    actorUserId: owner.id,
+    headers: ownerHeaders,
+  });
+  const allowedAuth = await loadAuthorization(prisma, limited.id);
+  const allowedActor = {
+    id: limited.id,
+    email: limited.email,
+    name: "Allowed",
+    roles: [allowedAuth.role],
+    permissions: allowedAuth.permissions,
+  };
+  const allowed = await saveStaffBeforeSave({
+    resource: staffResource,
+    db: prisma,
+    user: allowedActor,
+    values: {
+      firstName: "Contacto",
+      lastName: "Protegido",
+      phone: "+34600123456",
+      email: "permitido@example.test",
+    },
+    mode: "update",
+    id: staff.id,
+  });
+  assert.ok(typeof allowed === "object" && allowed !== null);
+  assert.equal("fieldErrors" in allowed, false);
+  const returned = allowed as { phone?: string; email?: string };
+  assert.equal(returned.phone, "+34600123456");
+  assert.equal(returned.email, "permitido@example.test");
 });

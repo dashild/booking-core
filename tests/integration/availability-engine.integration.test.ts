@@ -21,7 +21,7 @@ async function setup(options?: {
     policyOverrides: Prisma.InputJsonObject;
   }>;
   serviceOverride?: Partial<{
-    bufferMinutes: number;
+    bufferAfterMinutes: number;
     bufferBeforeMinutes: number;
     bookableOnline: boolean;
     policyOverrides: Prisma.InputJsonObject;
@@ -77,7 +77,7 @@ async function setup(options?: {
       slug: `engine-${suffix}`,
       priceCents: 2000,
       durationMinutes: 30,
-      bufferMinutes: 10,
+      bufferAfterMinutes: 10,
       ...options?.serviceOverride,
     },
     select: { id: true },
@@ -86,9 +86,11 @@ async function setup(options?: {
     data: {
       firstName: "Engine",
       lastName: suffix,
-      services: { connect: { id: service.id } },
     },
     select: { id: true },
+  });
+  await prisma.staffService.create({
+    data: { staffId: staff.id, serviceId: service.id },
   });
   if (options?.staffServiceOverride) {
     await prisma.staffService.update({
@@ -100,14 +102,31 @@ async function setup(options?: {
     data: {
       firstName: "Cliente",
       lastName: suffix,
-      phone: `+3464${Math.floor(1000000 + Math.random() * 8999999)}`,
-      email: `engine-${suffix}@example.test`,
+      contacts: {
+        create: [
+          {
+            type: "phone",
+            value: `+3464${Math.floor(1000000 + Math.random() * 8999999)}`,
+            isPrimary: true,
+          },
+          {
+            type: "email",
+            value: `engine-${suffix}@example.test`,
+            isPrimary: true,
+          },
+        ],
+      },
     },
     select: { id: true },
   });
   const cleanup = async () => {
     const bookings = await prisma.booking.findMany({
-      where: { staffId: staff.id },
+      where: {
+        OR: [
+          { customerId: customer.id },
+          { items: { some: { staffId: staff.id } } },
+        ],
+      },
       select: { id: true },
     });
     const bookingIds = bookings.map((row) => row.id);
@@ -185,10 +204,6 @@ test("BC-FND-03: disponibilidad usa valores efectivos StaffService, márgenes Bp
       now,
     );
     assert.equal(booking.priceCents, 3333);
-    assert.equal(booking.durationMinutes, 60);
-    assert.equal(booking.bufferMinutes, 20);
-    assert.equal(booking.endsAt.getTime(), start.getTime() + 60 * 60_000);
-    assert.equal(booking.occupiedUntil.getTime(), start.getTime() + 80 * 60_000);
     const item = await prisma.bookingItem.findFirstOrThrow({
       where: { bookingId: booking.id },
     });
@@ -197,19 +212,24 @@ test("BC-FND-03: disponibilidad usa valores efectivos StaffService, márgenes Bp
     assert.equal(item.bufferBeforeMinutes, 10);
     assert.equal(item.bufferAfterMinutes, 15);
     assert.equal(item.gapMinutes, 5);
+    assert.equal(item.startsAt.getTime(), start.getTime());
+    assert.equal(item.endsAt.getTime(), start.getTime() + 60 * 60_000);
     const allocation = await prisma.staffAllocation.findFirstOrThrow({
       where: { bookingId: booking.id, releasedAt: null },
     });
     assert.equal(allocation.occupiedFrom.getTime(), start.getTime() - 10 * 60_000);
     assert.equal(
       allocation.occupiedUntil.getTime(),
-      booking.endsAt.getTime() + 15 * 60_000,
+      item.endsAt.getTime() + 15 * 60_000,
     );
     const envelope = await prisma.bookingEnvelope.findUniqueOrThrow({
       where: { bookingId: booking.id },
     });
     assert.equal(envelope.envelopeFrom.getTime(), start.getTime() - 10 * 60_000);
-    assert.equal(envelope.envelopeUntil.getTime(), booking.occupiedUntil.getTime());
+    assert.equal(
+      envelope.envelopeUntil.getTime(),
+      start.getTime() + (60 + 15 + 5) * 60_000,
+    );
 
     // La política efectiva del StaffService (override más restrictivo) bloquea reprogramar.
     await assert.rejects(
@@ -325,7 +345,10 @@ test("BC-FND-03: holds activos bloquean, los vencidos no y se expiran de forma p
       },
       now,
     );
-    assert.equal(booking.startsAt.getTime(), expiredStart.getTime());
+    const bookingItem = await prisma.bookingItem.findFirstOrThrow({
+      where: { bookingId: booking.id },
+    });
+    assert.equal(bookingItem.startsAt.getTime(), expiredStart.getTime());
     const savedHold = await prisma.hold.findUniqueOrThrow({
       where: { id: expiredHold.id },
       select: { status: true },
@@ -355,7 +378,9 @@ test("BC-FND-03: creación idempotente devuelve la misma reserva y rechaza reuti
     const second = await createBooking(input, now);
     assert.equal(second.id, first.id);
     assert.equal(
-      await prisma.booking.count({ where: { staffId: fixture.staffId } }),
+      await prisma.booking.count({
+        where: { items: { some: { staffId: fixture.staffId } } },
+      }),
       1,
     );
     assert.equal(
@@ -392,7 +417,9 @@ test("BC-FND-03: creación idempotente devuelve la misma reserva y rechaza reuti
         /datos distintos/.test(error.message),
     );
     assert.equal(
-      await prisma.booking.count({ where: { staffId: fixture.staffId } }),
+      await prisma.booking.count({
+        where: { items: { some: { staffId: fixture.staffId } } },
+      }),
       1,
     );
   } finally {

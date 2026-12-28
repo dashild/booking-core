@@ -69,22 +69,36 @@ async function prepareFixture(autoConfirm: boolean) {
       slug: `guest-${suffix}`,
       priceCents: 1500,
       durationMinutes: 30,
-      bufferMinutes: 0,
+      bufferAfterMinutes: 0,
     },
   });
   const staff = await prisma.staff.create({
     data: {
       firstName: "Profesional",
       lastName: suffix,
-      services: { connect: { id: service.id } },
     },
+  });
+  await prisma.staffService.create({
+    data: { staffId: staff.id, serviceId: service.id },
   });
   const customer = await prisma.customer.create({
     data: {
       firstName: "Invitado",
       lastName: suffix,
-      phone: `+3465${Math.floor(1000000 + Math.random() * 8999999)}`,
-      email: `guest-${suffix}@example.test`,
+      contacts: {
+        create: [
+          {
+            type: "phone",
+            value: `+3465${Math.floor(1000000 + Math.random() * 8999999)}`,
+            isPrimary: true,
+          },
+          {
+            type: "email",
+            value: `guest-${suffix}@example.test`,
+            isPrimary: true,
+          },
+        ],
+      },
     },
   });
   const startsAt = localTimeToInstant(date, 3 * 60, "Europe/Madrid");
@@ -100,7 +114,9 @@ async function prepareFixture(autoConfirm: boolean) {
     customer,
     startsAt,
     async cleanup() {
-      await prisma.booking.deleteMany({ where: { staffId: staff.id } });
+      await prisma.booking.deleteMany({
+        where: { items: { some: { staffId: staff.id } } },
+      });
       await prisma.staff.deleteMany({ where: { id: staff.id } });
       await prisma.service.deleteMany({ where: { id: service.id } });
       await prisma.customer.deleteMany({ where: { id: customer.id } });
@@ -140,7 +156,8 @@ test("invitado: token de acceso gestionable, verificación link y autoConfirm tr
       guestVerificationRequired: true,
       actor: { type: "customer" },
     }, now);
-    assert.equal(booking.status, "pending");
+    assert.equal(booking.commercialStatus, "pending");
+    assert.equal(booking.fulfillmentStatus, "scheduled");
     assert.equal(booking.guestVerificationRequired, true);
 
     const artifacts = await createGuestBookingArtifacts(booking.id, {
@@ -178,7 +195,8 @@ test("invitado: token de acceso gestionable, verificación link y autoConfirm tr
       where: { id: booking.id },
       include: { events: true },
     });
-    assert.equal(saved.status, "confirmed");
+    assert.equal(saved.commercialStatus, "confirmed");
+    assert.equal(saved.fulfillmentStatus, "scheduled");
     assert.ok(saved.guestEmailVerifiedAt);
     assert.ok(saved.events.some((event) => event.type === "confirmed" && event.actor === "system"));
 
@@ -216,7 +234,8 @@ test("invitado: verificar OTP no aprueba una reserva que requiere confirmación 
     const result = await verifyGuestEmailByCode(booking.reference, code, now);
     assert.equal(result.confirmed, false);
     const saved = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
-    assert.equal(saved.status, "pending");
+    assert.equal(saved.commercialStatus, "pending");
+    assert.equal(saved.fulfillmentStatus, "scheduled");
     assert.ok(saved.guestEmailVerifiedAt);
   } finally {
     await f.cleanup();
@@ -269,7 +288,7 @@ test("invitado: verificación caducada (enlace y OTP) no acredita el correo ni c
     const saved = await prisma.booking.findUniqueOrThrow({
       where: { id: booking.id },
     });
-    assert.equal(saved.status, "pending");
+    assert.equal(saved.commercialStatus, "pending");
     assert.equal(saved.guestEmailVerifiedAt, null);
     const unconsumed = await prisma.guestVerification.count({
       where: { bookingId: booking.id, consumedAt: null },
@@ -316,7 +335,7 @@ test("invitado: OTP bloquea tras 5 intentos fallidos aunque el código sea corre
       (error: unknown) => error instanceof BookingError && /Demasiados intentos/.test(error.message),
     );
     const saved = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
-    assert.equal(saved.status, "pending");
+    assert.equal(saved.commercialStatus, "pending");
   } finally {
     await f.cleanup();
   }
@@ -351,7 +370,8 @@ test("invitado: enlace caducado/inválido no da acceso y cancelación respeta re
       where: { id: booking.id },
       include: { events: true },
     });
-    assert.equal(cancelled.status, "cancelled");
+    assert.equal(cancelled.commercialStatus, "cancelled");
+    assert.equal(cancelled.fulfillmentStatus, "cancelled");
     assert.equal(cancelled.cancellationReason, "Imprevisto");
     assert.ok(cancelled.events.some((event) => event.type === "cancelled"));
     assert.equal(await getBookingForGuestToken(artifacts.accessToken, now), null);

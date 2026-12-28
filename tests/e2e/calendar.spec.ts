@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 
+import {
+  createStaffInPanel,
+  findResourceIdBySearch,
+} from "./helpers/panel-actions";
+
 async function signIn(page: Page) {
   const email = process.env.E2E_OWNER_EMAIL;
   const password = process.env.E2E_OWNER_PASSWORD;
@@ -39,12 +44,17 @@ test("Calendario: alta manual desde móvil, disponibilidad y conflicto", async (
   await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page).toHaveURL(/\/dashboard\/services(?:\?flash=saved)?$/);
 
-  await page.goto("/dashboard/staff/create");
-  await page.getByLabel("Nombre", { exact: true }).fill(staffName);
-  await page.getByLabel("Apellidos", { exact: true }).fill("Prueba");
-  await page.getByRole("group", { name: "Selección múltiple" }).getByLabel(serviceName, { exact: true }).check();
-  await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/staff(?:\?flash=saved)?$/);
+  const serviceId = await findResourceIdBySearch(
+    page,
+    "/dashboard/services",
+    serviceName,
+    serviceName,
+  );
+  await createStaffInPanel(page, {
+    firstName: staffName,
+    lastName: "Prueba",
+    serviceId,
+  });
 
   await page.goto("/dashboard/settings?tab=hours");
   await page.getByRole("combobox", { name: "Día", exact: true }).selectOption("1");

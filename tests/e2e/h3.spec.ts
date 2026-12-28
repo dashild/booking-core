@@ -55,7 +55,7 @@ test("H3 ICS: descarga autenticada, token de invitado, cancelación reflejada y 
     const startsAt = new Date(Date.now() + 6 * 86_400_000);
     const endsAt = new Date(startsAt.getTime() + 30 * 60_000);
     await db.query(
-      `INSERT INTO "Service" ("id","name","slug","priceCents","durationMinutes","bufferMinutes","updatedAt")
+      `INSERT INTO "Service" ("id","name","slug","priceCents","durationMinutes","bufferAfterMinutes","updatedAt")
        VALUES ($1,$2,$3,2500,30,0,NOW())`,
       [serviceId, `ICS Servicio ${suffix}`, `e2e-ics-svc-${suffix}`],
     );
@@ -64,9 +64,18 @@ test("H3 ICS: descarga autenticada, token de invitado, cancelación reflejada y 
       [staffId],
     );
     await db.query(
-      `INSERT INTO "Customer" ("id","firstName","lastName","phone","updatedAt")
-       VALUES ($1,'Cliente','ICS',$2,NOW())`,
-      [customerId, `+3467${Math.floor(1000000 + Math.random() * 8999999)}`],
+      `INSERT INTO "Customer" ("id","firstName","lastName","updatedAt")
+       VALUES ($1,'Cliente','ICS',NOW())`,
+      [customerId],
+    );
+    await db.query(
+      `INSERT INTO "CustomerContact" ("id","customerId","type","value","isPrimary","updatedAt")
+       VALUES ($1,$2,'phone',$3,true,NOW())`,
+      [
+        `e2e-ics-ctc-${suffix}`,
+        customerId,
+        `+3467${Math.floor(1000000 + Math.random() * 8999999)}`,
+      ],
     );
     await db.query(
       `INSERT INTO "Series" ("id","name","customerId","serviceId","staffId","frequency","startDate","count","timeOfDayMinute","status","maxOccurrences","updatedAt")
@@ -82,22 +91,56 @@ test("H3 ICS: descarga autenticada, token de invitado, cancelación reflejada y 
     );
     await db.query(
       `INSERT INTO "Booking"
-        ("id","reference","customerId","staffId","serviceId","startsAt","endsAt","occupiedUntil",
-         "durationMinutes","priceCents","bufferMinutes","status","source","commercialStatus",
-         "fulfillmentStatus","snapshotStatus","currency","version","seriesId","occurrenceKey","createdAt","updatedAt")
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$7,30,2500,0,'confirmed','manual',
-         'confirmed','scheduled','complete','EUR',2,$8,$9,NOW(),NOW())`,
+        ("id","reference","customerId","priceCents","source","commercialStatus",
+         "fulfillmentStatus","currency","version","policySnapshot","seriesId","occurrenceKey","createdAt","updatedAt")
+       VALUES ($1,$2,$3,2500,'manual','confirmed','scheduled','EUR',2,
+         '{"allowCancellation":true,"allowRescheduling":true,"cancellationMinutes":60,"reschedulingMinutes":60}'::jsonb,
+         $4,$5,NOW(),NOW())`,
       [
         bookingId,
         reference,
         customerId,
-        staffId,
-        serviceId,
-        startsAt,
-        endsAt,
         seriesId,
         `${seriesId}:${startsAt.toISOString().slice(0, 10)}`,
       ],
+    );
+    await db.query(
+      `INSERT INTO "BookingItem"
+        ("id","bookingId","serviceId","staffId","order","startsAt","endsAt",
+         "originalStartsAt","originalEndsAt","durationMinutes","bufferBeforeMinutes",
+         "bufferAfterMinutes","gapMinutes","priceCents","currency","serviceNameSnapshot",
+         "staffNameSnapshot","policySnapshot","fulfillment","version","createdAt","updatedAt")
+       VALUES ($1,$2,$3,$4,1,$5,$6,$5,$6,30,0,0,0,2500,'EUR',$7,'ICS E2E',
+         '{"allowCancellation":true,"allowRescheduling":true,"cancellationMinutes":60,"reschedulingMinutes":60}'::jsonb,
+         'scheduled',1,NOW(),NOW())`,
+      [
+        `e2e-ics-bi-${suffix}`,
+        bookingId,
+        serviceId,
+        staffId,
+        startsAt,
+        endsAt,
+        `ICS Servicio ${suffix}`,
+      ],
+    );
+    await db.query(
+      `INSERT INTO "StaffAllocation"
+        ("id","bookingId","bookingItemId","staffId","occupiedFrom","occupiedUntil","createdAt","updatedAt")
+       VALUES ($1,$2,$3,$4,$5,$6,NOW(),NOW())`,
+      [
+        `e2e-ics-alloc-${suffix}`,
+        bookingId,
+        `e2e-ics-bi-${suffix}`,
+        staffId,
+        startsAt,
+        endsAt,
+      ],
+    );
+    await db.query(
+      `INSERT INTO "BookingEnvelope"
+        ("id","bookingId","staffId","envelopeFrom","envelopeUntil","gapMinutes","createdAt","updatedAt")
+       VALUES ($1,$2,$3,$4,$5,0,NOW(),NOW())`,
+      [`e2e-ics-env-${suffix}`, bookingId, staffId, startsAt, endsAt],
     );
     await db.query(
       `INSERT INTO "BookingAccessToken" ("id","bookingId","tokenHash","expiresAt")
@@ -145,12 +188,15 @@ test("H3 ICS: descarga autenticada, token de invitado, cancelación reflejada y 
     await expect
       .poll(async () => {
         const result = await db.query(
-          'SELECT "status"::text AS status, "version" FROM "Booking" WHERE "id" = $1',
+          'SELECT "commercialStatus"::text AS "commercialStatus", "fulfillmentStatus"::text AS "fulfillmentStatus" FROM "Booking" WHERE "id" = $1',
           [bookingId],
         );
-        return result.rows[0]?.status;
+        return result.rows[0] ?? null;
       })
-      .toBe("cancelled");
+      .toEqual({
+        commercialStatus: "cancelled",
+        fulfillmentStatus: "cancelled",
+      });
     const cancelledIcs = await page.request.get(`${baseUrl}/api/ics/booking/${bookingId}`);
     expect(cancelledIcs.status()).toBe(200);
     const cancelledBody = unfoldIcs(await cancelledIcs.text());
@@ -199,7 +245,7 @@ test("H3 panel: acciones de sesión, serie, horario y lista de espera disponible
   await db.connect();
   try {
     await db.query(
-      `INSERT INTO "Service" ("id","name","slug","priceCents","durationMinutes","bufferMinutes","updatedAt")
+      `INSERT INTO "Service" ("id","name","slug","priceCents","durationMinutes","bufferAfterMinutes","updatedAt")
        VALUES ($1,$2,$3,2000,30,0,NOW())`,
       [serviceId, `H3 Panel ${suffix}`, slug],
     );

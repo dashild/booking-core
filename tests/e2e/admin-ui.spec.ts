@@ -61,8 +61,25 @@ test("Panel: dashboard limpio, grupos del sidebar, Mi cuenta y reservas", async 
     "href",
     "/dashboard/calendar?new=1",
   );
-  const statusOptions = await page.locator('select[name="status"] option').allInnerTexts();
-  expect(statusOptions).toEqual(expect.arrayContaining(["Pendiente", "Confirmada", "Cancelada"]));
+  const commercialStatusOptions = await page
+    .locator('select[name="commercialStatus"] option')
+    .allInnerTexts();
+  expect(commercialStatusOptions).toEqual(
+    expect.arrayContaining(["Pendiente", "Confirmada", "Cancelada", "Caducada"]),
+  );
+  const fulfillmentStatusOptions = await page
+    .locator('select[name="fulfillmentStatus"] option')
+    .allInnerTexts();
+  expect(fulfillmentStatusOptions).toEqual(
+    expect.arrayContaining([
+      "Programada",
+      "En curso",
+      "Completada",
+      "No presentada",
+      "Interrumpida",
+      "Cancelada",
+    ]),
+  );
   const sourceOptions = await page.locator('select[name="source"] option').allInnerTexts();
   expect(sourceOptions).toEqual(expect.arrayContaining(["Online", "Panel", "Presencial"]));
 });

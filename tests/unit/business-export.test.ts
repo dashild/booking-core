@@ -44,7 +44,7 @@ function sha256(value: string | Buffer): string {
 
 function validManifestObject(): Record<string, unknown> {
   return {
-    formatVersion: 1,
+    formatVersion: 2,
     manifestVersion: BUSINESS_EXPORT_DEFAULT_VERSION,
     exportedAt: "2026-12-27T10:00:00.000Z",
     source: {
@@ -218,10 +218,49 @@ test("BC-DIST-01: registro de entidades cubre el esquema y excluye auth/secretos
   );
   assert.ok(!columns("NotificationPreference").includes("userId"));
   assert.ok(!columns("MediaAsset").includes("data"));
-  assert.deepEqual(columns("StaffServiceLegacyLink"), [
-    "serviceId",
+  assert.ok(
+    !BUSINESS_EXPORT_ORDER.includes("StaffServiceLegacyLink"),
+    "El formato v2 no debe exportar la tabla puente legacy StaffServiceLegacyLink.",
+  );
+  assert.ok(
+    !BUSINESS_EXPORT_ORDER.includes("_ServiceToStaff"),
+    "El formato v2 no debe exportar la tabla puente legacy _ServiceToStaff.",
+  );
+  assert.throws(
+    () => getBusinessEntityDefinition("StaffServiceLegacyLink"),
+    /desconocida/,
+  );
+  // El modelo único no tiene columnas legacy en Booking ni contacto en Customer.
+  assert.ok(!columns("Customer").includes("phone"));
+  assert.ok(!columns("Customer").includes("email"));
+  assert.ok(columns("CustomerContact").includes("isPrimary"));
+  for (const legacyBookingColumn of [
     "staffId",
-  ]);
+    "serviceId",
+    "startsAt",
+    "endsAt",
+    "occupiedUntil",
+    "durationMinutes",
+    "status",
+    "bufferMinutes",
+    "interruptionReason",
+    "occupancyExempt",
+    "snapshotStatus",
+  ]) {
+    assert.equal(
+      columns("Booking").includes(legacyBookingColumn),
+      false,
+      `Booking.${legacyBookingColumn} no debe existir en el formato v2.`,
+    );
+  }
+  assert.ok(columns("Booking").includes("policySnapshot"));
+  assert.ok(columns("BookingItem").includes("policySnapshot"));
+  assert.ok(columns("BookingItem").includes("interruptionReason"));
+  assert.ok(columns("BookingEnvelope").includes("staffId"));
+  assert.ok(columns("BookingGap").includes("staffId"));
+  assert.ok(columns("StaffAllocation").includes("staffId"));
+  assert.ok(!columns("Booking").includes("staffId"));
+  assert.ok(!columns("Booking").includes("serviceId"));
 
   assert.equal(isForbiddenBusinessField("userId"), true);
   assert.equal(isForbiddenBusinessField("accessTokenHash"), true);
@@ -289,9 +328,9 @@ test("BC-DIST-01: serialización canónica es determinista y normaliza fechas/JS
   assert.equal(compositeKeyOf({ key: "k", locale: "es" }, ["key", "locale"]), '["k","es"]');
 });
 
-test("BC-DIST-01: manifiesto v1 valida versión, entidades, rutas y campos prohibidos", () => {
+test("BC-DIST-01: manifiesto v2 valida versión, entidades, rutas y campos prohibidos", () => {
   const parsed = parseBusinessExportManifest(validManifestObject());
-  assert.equal(parsed.formatVersion, 1);
+  assert.equal(parsed.formatVersion, 2);
   assert.equal(parsed.source.app, "booking-core");
   assert.equal(Object.keys(parsed.entities).length, BUSINESS_EXPORT_ENTITIES.length);
 
@@ -303,9 +342,33 @@ test("BC-DIST-01: manifiesto v1 valida versión, entidades, rutas y campos prohi
     );
   };
 
-  const version2 = validManifestObject();
-  version2.formatVersion = 2;
-  assertCode(version2, "unsupported_version");
+  // v1 (modelo legacy con StaffServiceLegacyLink) se rechaza explícitamente.
+  const version1 = validManifestObject();
+  version1.formatVersion = 1;
+  assertCode(version1, "unsupported_version");
+
+  const version3 = validManifestObject();
+  version3.formatVersion = 3;
+  assertCode(version3, "unsupported_version");
+
+  // La entidad puente legacy tampoco se acepta aunque el manifiesto sea v2.
+  const legacyEntity = validManifestObject();
+  (legacyEntity.entities as Record<string, unknown>).StaffServiceLegacyLink = {
+    file: "entities/StaffServiceLegacyLink.ndjson",
+    format: "ndjson",
+    count: 0,
+    checksum: EMPTY_SHA256,
+  };
+  assertCode(legacyEntity, "unsupported_version");
+
+  const legacyRawEntity = validManifestObject();
+  (legacyRawEntity.entities as Record<string, unknown>)._ServiceToStaff = {
+    file: "entities/_ServiceToStaff.ndjson",
+    format: "ndjson",
+    count: 0,
+    checksum: EMPTY_SHA256,
+  };
+  assertCode(legacyRawEntity, "unsupported_version");
 
   const missing = validManifestObject();
   delete (missing.entities as Record<string, unknown>).Booking;
@@ -356,6 +419,180 @@ test("BC-DIST-01: manifiesto v1 valida versión, entidades, rutas y campos prohi
   const invalidExcluded = validManifestObject();
   invalidExcluded.excludedEntities = ["Session", "NotExcluded"];
   assertCode(invalidExcluded, "invalid_manifest");
+
+  // La lista de excluidas debe ser exacta: falta Hold.
+  const missingExcluded = validManifestObject();
+  missingExcluded.excludedEntities = [...EXCLUDED_BUSINESS_ENTITY_NAMES].filter(
+    (name) => name !== "Hold",
+  );
+  assertCode(missingExcluded, "invalid_manifest");
+
+  const duplicateExcluded = validManifestObject();
+  duplicateExcluded.excludedEntities = [
+    ...EXCLUDED_BUSINESS_ENTITY_NAMES,
+    "Hold",
+  ];
+  assertCode(duplicateExcluded, "invalid_manifest");
+});
+
+function semanticBasePackage() {
+  const policySnapshot = {
+    allowCancellation: false,
+    allowRescheduling: false,
+    cancellationMinutes: 1440,
+    reschedulingMinutes: 1440,
+  };
+  const customer = rowWithNulls("Customer");
+  customer.id = "cust-1";
+  customer.active = true;
+  const contact = rowWithNulls("CustomerContact");
+  contact.id = "contact-1";
+  contact.customerId = "cust-1";
+  contact.type = "phone";
+  contact.value = "+34600111222";
+  contact.isPrimary = true;
+  const service = rowWithNulls("Service");
+  service.id = "service-1";
+  const staff = rowWithNulls("Staff");
+  staff.id = "staff-1";
+  const staffService = rowWithNulls("StaffService");
+  staffService.id = "staff-service-1";
+  staffService.staffId = "staff-1";
+  staffService.serviceId = "service-1";
+  const booking = rowWithNulls("Booking");
+  booking.id = "booking-1";
+  booking.customerId = "cust-1";
+  booking.currency = "EUR";
+  booking.priceCents = 1500;
+  booking.policySnapshot = policySnapshot;
+  const item = rowWithNulls("BookingItem");
+  item.id = "item-1";
+  item.bookingId = "booking-1";
+  item.serviceId = "service-1";
+  item.staffId = null;
+  item.order = 1;
+  item.startsAt = "2027-02-01T10:00:00.000Z";
+  item.endsAt = "2027-02-01T10:30:00.000Z";
+  item.currency = "EUR";
+  item.priceCents = 1500;
+  item.serviceNameSnapshot = "Corte";
+  item.policySnapshot = policySnapshot;
+  item.fulfillment = "scheduled";
+  const envelope = rowWithNulls("BookingEnvelope");
+  envelope.id = "envelope-1";
+  envelope.bookingId = "booking-1";
+  envelope.staffId = null;
+  envelope.envelopeFrom = "2027-02-01T10:00:00.000Z";
+  envelope.envelopeUntil = "2027-02-01T10:30:00.000Z";
+  envelope.gapMinutes = 0;
+  const entities: Record<string, Array<Record<string, unknown>>> = {
+    Customer: [customer],
+    CustomerContact: [contact],
+    Service: [service],
+    Staff: [staff],
+    StaffService: [staffService],
+    Booking: [booking],
+    BookingItem: [item],
+    BookingEnvelope: [envelope],
+  };
+  return {
+    entities,
+    booking,
+    item,
+    envelope,
+    contact,
+    policySnapshot,
+  };
+}
+
+test("BC-DIST-01 v2: validación semántica rechaza combinaciones incoherentes del modelo único", async () => {
+  const base = semanticBasePackage();
+  await validateBusinessImportPackage(
+    new MemoryBusinessImportReader(buildPackage(base.entities)),
+  );
+
+  const assertSemantics = async (
+    entities: Record<string, Array<Record<string, unknown>>>,
+    pattern: RegExp,
+  ) => {
+    await assert.rejects(
+      () =>
+        validateBusinessImportPackage(
+          new MemoryBusinessImportReader(buildPackage(entities)),
+        ),
+      (error: unknown) =>
+        error instanceof BusinessImportError &&
+        error.code === "invalid_semantics" &&
+        pattern.test(error.message),
+    );
+  };
+
+  // Cliente activo sin teléfono primario en CustomerContact.
+  const noPhone = semanticBasePackage();
+  noPhone.contact.isPrimary = false;
+  await assertSemantics(noPhone.entities, /sin teléfono primario/);
+
+  // Dos contactos primarios del mismo tipo para un cliente.
+  const secondPrimary = semanticBasePackage();
+  const otherPhone = {
+    ...secondPrimary.contact,
+    id: "contact-2",
+    value: "+34600999888",
+    isPrimary: true,
+  };
+  secondPrimary.entities.CustomerContact.push(otherPhone);
+  await assertSemantics(secondPrimary.entities, /más de un contacto primario/);
+
+  // Reserva sin items.
+  const noItems = semanticBasePackage();
+  noItems.entities.BookingItem = [];
+  await assertSemantics(noItems.entities, /sin ningún BookingItem/);
+
+  // Reserva sin envelope.
+  const noEnvelope = semanticBasePackage();
+  noEnvelope.entities.BookingEnvelope = [];
+  await assertSemantics(noEnvelope.entities, /sin BookingEnvelope/);
+
+  // Suma de priceCents de items no cancelados distinta de Booking.priceCents.
+  const priceMismatch = semanticBasePackage();
+  priceMismatch.item.priceCents = 1400;
+  await assertSemantics(priceMismatch.entities, /La suma de priceCents/);
+
+  // Moneda de item distinta a la reserva.
+  const currencyMismatch = semanticBasePackage();
+  currencyMismatch.item.currency = "USD";
+  await assertSemantics(currencyMismatch.entities, /moneda del item/);
+
+  // policySnapshot incompleto en la reserva.
+  const incompletePolicy = semanticBasePackage();
+  incompletePolicy.booking.policySnapshot = { allowCancellation: true };
+  await assertSemantics(incompletePolicy.entities, /policySnapshot/);
+
+  // Item con profesional sin StaffService para el par staff/servicio.
+  const missingStaffService = semanticBasePackage();
+  missingStaffService.item.staffId = "staff-1";
+  missingStaffService.item.staffNameSnapshot = "Profesional";
+  missingStaffService.entities.StaffService = [];
+  await assertSemantics(missingStaffService.entities, /StaffService/);
+
+  // Envelope que no cubre el item.
+  const shortEnvelope = semanticBasePackage();
+  shortEnvelope.envelope.envelopeUntil = "2027-02-01T10:20:00.000Z";
+  await assertSemantics(shortEnvelope.entities, /envelopeUntil es anterior/);
+
+  // Gap fuera del envelope.
+  const gap = rowWithNulls("BookingGap");
+  gap.id = "gap-1";
+  gap.bookingId = "booking-1";
+  gap.staffId = null;
+  gap.startsAt = "2027-02-01T11:00:00.000Z";
+  gap.endsAt = "2027-02-01T11:10:00.000Z";
+  const gapOutside = semanticBasePackage();
+  gapOutside.entities = {
+    ...gapOutside.entities,
+    BookingGap: [gap],
+  };
+  await assertSemantics(gapOutside.entities, /fuera del envelope/);
 });
 
 test("BC-DIST-01: validador de paquete acepta vacío, rechaza secretos/campos y referencias rotas", async () => {

@@ -186,6 +186,44 @@ function uniquePhone(prefix = "600"): string {
   return `+34${prefix}${Math.floor(1000000 + Math.random() * 8999999)}`;
 }
 
+const POLICY_SNAPSHOT = {
+  allowCancellation: false,
+  allowRescheduling: false,
+  cancellationMinutes: 1440,
+  reschedulingMinutes: 1440,
+};
+
+async function attachPrimaryContacts(
+  customerId: string,
+  input: { phone?: string | null; email?: string | null },
+): Promise<void> {
+  const data: Array<{
+    customerId: string;
+    type: "phone" | "email";
+    value: string;
+    isPrimary: boolean;
+  }> = [];
+  if (input.phone) {
+    data.push({
+      customerId,
+      type: "phone",
+      value: input.phone,
+      isPrimary: true,
+    });
+  }
+  if (input.email) {
+    data.push({
+      customerId,
+      type: "email",
+      value: input.email.trim().toLowerCase(),
+      isPrimary: true,
+    });
+  }
+  if (data.length > 0) {
+    await prisma.customerContact.createMany({ data });
+  }
+}
+
 async function createActor(role: "owner" | "receptionist" | "staff" | "customer", label: string) {
   const tag = suffix();
   return prisma.user.create({
@@ -207,19 +245,27 @@ async function createServiceAndStaff(tag: string) {
       slug: `privacidad-${tag}-${suffix()}`,
       priceCents: 2500,
       durationMinutes: 30,
-      bufferMinutes: 0,
+      bufferAfterMinutes: 0,
     },
-    select: { id: true },
+    select: { id: true, name: true },
   });
   const staff = await prisma.staff.create({
     data: {
       firstName: "Profesional",
       lastName: tag,
-      services: { connect: { id: service.id } },
     },
-    select: { id: true },
+    select: { id: true, firstName: true, lastName: true },
   });
-  return { serviceId: service.id, staffId: staff.id };
+  await prisma.staffService.create({
+    data: { staffId: staff.id, serviceId: service.id },
+  });
+  return {
+    serviceId: service.id,
+    serviceName: service.name,
+    staffId: staff.id,
+    staffFirstName: staff.firstName,
+    staffLastName: staff.lastName,
+  };
 }
 
 async function seedFullCustomer(tag = suffix()) {
@@ -240,12 +286,22 @@ async function seedFullCustomer(tag = suffix()) {
     },
     select: { id: true, email: true },
   });
+  await prisma.passkey.create({
+    data: {
+      userId: user.id,
+      name: `Llave ${tag}`,
+      publicKey: `pk-${tag}`,
+      credentialID: `cred-${tag}`,
+      deviceType: "singleDevice",
+    },
+  });
+  await prisma.recoveryCode.create({
+    data: { userId: user.id, codeHash: `recovery-${tag}` },
+  });
   const customer = await prisma.customer.create({
     data: {
       firstName,
       lastName,
-      phone,
-      email: `${customerEmail}`,
       internalNotes,
       locale: "es-ES",
       userId: user.id,
@@ -256,6 +312,7 @@ async function seedFullCustomer(tag = suffix()) {
     },
     select: { id: true },
   });
+  await attachPrimaryContacts(customer.id, { phone, email: customerEmail });
   const contacts = await prisma.customerContact.findMany({
     where: { customerId: customer.id },
     select: { id: true, type: true, value: true },
@@ -341,10 +398,12 @@ async function seedFullCustomer(tag = suffix()) {
     data: {
       firstName: `Otro${tag}`,
       lastName: `Cliente${tag}`,
-      phone: uniquePhone(),
-      email: `otro-${tag}@example.test`,
     },
     select: { id: true },
+  });
+  await attachPrimaryContacts(extraCustomer.id, {
+    phone: uniquePhone(),
+    email: `otro-${tag}@example.test`,
   });
   await prisma.customerMerge.create({
     data: {
@@ -356,34 +415,36 @@ async function seedFullCustomer(tag = suffix()) {
     },
   });
 
-  const { serviceId, staffId } = await createServiceAndStaff(tag);
+  const {
+    serviceId,
+    serviceName,
+    staffId,
+    staffFirstName,
+    staffLastName,
+  } = await createServiceAndStaff(tag);
   const startsAt = new Date("2027-02-01T10:00:00.000Z");
   const endsAt = new Date("2027-02-01T10:30:00.000Z");
   const booking = await prisma.booking.create({
     data: {
       reference: `REF-${tag}`,
       customerId: customer.id,
-      staffId,
-      serviceId,
-      startsAt,
-      endsAt,
-      occupiedUntil: endsAt,
-      durationMinutes: 30,
       priceCents: 2500,
-      status: "confirmed",
+      currency: "EUR",
+      policySnapshot: POLICY_SNAPSHOT,
+      commercialStatus: "confirmed",
+      fulfillmentStatus: "scheduled",
       source: "manual",
       customerNotes: `Nota cliente ${tag}`,
       internalNotes: `Nota interna reserva ${tag}`,
       cancellationReason: `Cancelación ${tag}`,
-      interruptionReason: `Interrupción ${tag}`,
       guestVerificationRequired: true,
       guestEmailVerifiedAt: new Date("2026-12-01T00:00:00.000Z"),
       guestVerificationExpiresAt: new Date("2027-01-01T00:00:00.000Z"),
       idempotencyKey: `booking-key-${tag}`,
     },
-    select: { id: true, reference: true, priceCents: true, status: true },
+    select: { id: true, reference: true, priceCents: true },
   });
-  await prisma.bookingItem.create({
+  const bookingItem = await prisma.bookingItem.create({
     data: {
       bookingId: booking.id,
       serviceId,
@@ -391,9 +452,46 @@ async function seedFullCustomer(tag = suffix()) {
       order: 1,
       startsAt,
       endsAt,
+      originalStartsAt: startsAt,
+      originalEndsAt: endsAt,
       durationMinutes: 30,
       priceCents: 2500,
+      currency: "EUR",
+      serviceNameSnapshot: serviceName,
+      staffNameSnapshot: `${staffFirstName} ${staffLastName}`.trim(),
+      policySnapshot: POLICY_SNAPSHOT,
+      fulfillment: "scheduled",
       cancellationReason: `Item cancelado ${tag}`,
+      interruptionReason: `Interrupción ${tag}`,
+    },
+    select: { id: true },
+  });
+  await prisma.staffAllocation.create({
+    data: {
+      bookingId: booking.id,
+      bookingItemId: bookingItem.id,
+      staffId,
+      occupiedFrom: startsAt,
+      occupiedUntil: endsAt,
+      releaseReason: `Liberación ${tag}`,
+    },
+  });
+  await prisma.bookingEnvelope.create({
+    data: {
+      bookingId: booking.id,
+      staffId,
+      envelopeFrom: startsAt,
+      envelopeUntil: endsAt,
+      gapMinutes: 0,
+    },
+  });
+  await prisma.bookingGap.create({
+    data: {
+      bookingId: booking.id,
+      staffId,
+      startsAt,
+      endsAt,
+      reason: `Gap motivo ${tag}`,
     },
   });
   await prisma.bookingEvent.create({
@@ -600,6 +698,8 @@ async function seedFullCustomer(tag = suffix()) {
       `Invitado ${tag}`,
       `Asunto ${tag}`,
       `Texto con PII ${tag}`,
+      `Liberación ${tag}`,
+      `Gap motivo ${tag}`,
       `Código?`,
     ],
   };
@@ -633,11 +733,13 @@ test("PrivacyRequest: alta self-service/administrativa, permisos, idempotencia, 
     data: {
       firstName: "Cliente",
       lastName: suffix(),
-      phone: uniquePhone(),
-      email: user.email,
       userId: user.id,
     },
     select: { id: true },
+  });
+  await attachPrimaryContacts(customer.id, {
+    phone: uniquePhone(),
+    email: user.email,
   });
   const unverified = await prisma.user.create({
     data: {
@@ -866,14 +968,17 @@ test("exportación: JSON completo sin notas internas ni PII ajena, token hash/TT
   const owner = await createActor("owner", "owner");
   const reception = await createActor("receptionist", "reception");
   const fixture = await seedFullCustomer();
+  const otherEmail = `ajeno-${suffix()}@example.test`;
   const otherCustomer = await prisma.customer.create({
     data: {
       firstName: "Ajeno",
       lastName: "Secreto",
-      phone: uniquePhone(),
-      email: `ajeno-${suffix()}@example.test`,
     },
-    select: { id: true, email: true },
+    select: { id: true },
+  });
+  await attachPrimaryContacts(otherCustomer.id, {
+    phone: uniquePhone(),
+    email: otherEmail,
   });
 
   await assert.rejects(
@@ -936,8 +1041,15 @@ test("exportación: JSON completo sin notas internas ni PII ajena, token hash/TT
     /^attachment; filename="privacy-export-.*\.json"$/,
   );
   const payload = JSON.parse(await response.text()) as {
+    version: number;
     customer: { firstName: string; email: string | null } & Record<string, unknown>;
-    bookings: Array<{ reference: string } & Record<string, unknown>>;
+    bookings: Array<{
+      reference: string;
+      items: Array<Record<string, unknown>>;
+      envelope: Record<string, unknown> | null;
+      allocations: Array<Record<string, unknown>>;
+      gaps: Array<Record<string, unknown>>;
+    } & Record<string, unknown>>;
     series: Array<Record<string, unknown>>;
     groupSessionEnrollments: Array<Record<string, unknown>>;
     waitlistEntries: Array<Record<string, unknown>>;
@@ -949,10 +1061,19 @@ test("exportación: JSON completo sin notas internas ni PII ajena, token hash/TT
     };
   };
   const serialized = JSON.stringify(payload);
+  assert.equal(payload.version, 2);
   assert.equal(payload.customer.firstName, fixture.customerFirstName);
   assert.equal(payload.customer.email, fixture.customerEmail);
   assert.equal(payload.bookings.length, 1);
   assert.equal(payload.bookings[0].reference, fixture.bookingReference);
+  assert.equal(payload.bookings[0].items.length, 1);
+  assert.equal(
+    payload.bookings[0].items[0].serviceNameSnapshot,
+    `Servicio privacidad ${fixture.tag}`,
+  );
+  assert.ok(payload.bookings[0].envelope);
+  assert.equal(payload.bookings[0].allocations.length, 1);
+  assert.equal(payload.bookings[0].gaps.length, 1);
   assert.equal(payload.series.length, 1);
   assert.equal(payload.groupSessionEnrollments.length, 1);
   assert.equal(payload.waitlistEntries.length, 1);
@@ -968,7 +1089,7 @@ test("exportación: JSON completo sin notas internas ni PII ajena, token hash/TT
   assert.equal(serialized.includes(fixture.customerNotes), false);
   assert.equal(serialized.includes(`Nota interna reserva ${fixture.tag}`), false);
   assert.equal(serialized.includes(`Nota interna serie ${fixture.tag}`), false);
-  assert.equal(serialized.includes(otherCustomer.email!), false);
+  assert.equal(serialized.includes(otherEmail), false);
   assert.equal(serialized.includes("Beneficiario"), false);
   assert.equal(serialized.includes("Participante "), false);
   assert.equal(serialized.includes("password"), false);
@@ -1034,22 +1155,20 @@ test("exportación: JSON completo sin notas internas ni PII ajena, token hash/TT
 test("rectificación verificada: normaliza contactos primarios, exige permiso/motivo y audita sin PII", async () => {
   const owner = await createActor("owner", "owner");
   const reception = await createActor("receptionist", "reception");
+  const oldPhone = uniquePhone("611");
+  const oldEmail = `viejo-${suffix()}@example.test`;
   const customer = await prisma.customer.create({
     data: {
       firstName: "Nombre viejo",
       lastName: "Apellido viejo",
-      phone: uniquePhone("611"),
-      email: `viejo-${suffix()}@example.test`,
       locale: "en-GB",
     },
     select: { id: true },
   });
-  const oldPhone = (
-    await prisma.customer.findUniqueOrThrow({ where: { id: customer.id } })
-  ).phone;
-  const oldEmail = (
-    await prisma.customer.findUniqueOrThrow({ where: { id: customer.id } })
-  ).email!;
+  await attachPrimaryContacts(customer.id, {
+    phone: oldPhone,
+    email: oldEmail,
+  });
 
   await assert.rejects(
     privacy.rectifyCustomerData({
@@ -1105,8 +1224,6 @@ test("rectificación verificada: normaliza contactos primarios, exige permiso/mo
   });
   assert.equal(updated.firstName, "Ana");
   assert.equal(updated.lastName, "Pérez");
-  assert.equal(updated.phone, "+34622333444");
-  assert.equal(updated.email, "nueva.correo@example.test");
   assert.equal(updated.locale, "es-ES");
   const contacts = await prisma.customerContact.findMany({
     where: { customerId: customer.id },
@@ -1190,7 +1307,12 @@ test("anonimización controlada: scrub exhaustivo, conserva reservas/importes/es
   });
   const bookingsBefore = await prisma.booking.findMany({
     where: { customerId: fixture.customerId },
-    select: { id: true, priceCents: true, status: true },
+    select: {
+      id: true,
+      priceCents: true,
+      commercialStatus: true,
+      fulfillmentStatus: true,
+    },
   });
   const globalBookingCountBefore = await prisma.booking.count();
 
@@ -1221,8 +1343,6 @@ test("anonimización controlada: scrub exhaustivo, conserva reservas/importes/es
   });
   assert.equal(customer.firstName, "Cliente");
   assert.equal(customer.lastName, "Anonimizado");
-  assert.equal(customer.email, null);
-  assert.equal(customer.phone, `redacted:${fixture.customerId}`);
   assert.equal(customer.internalNotes, null);
   assert.equal(customer.active, false);
   assert.equal(customer.onlineBookingBlocked, false);
@@ -1238,10 +1358,7 @@ test("anonimización controlada: scrub exhaustivo, conserva reservas/importes/es
   });
   assert.ok(contacts.length >= 1);
   for (const contact of contacts) {
-    assert.ok(
-      contact.value.startsWith("redacted:") ||
-        contact.value === `redacted:${fixture.customerId}`,
-    );
+    assert.equal(contact.value, `redacted:${contact.id}`);
     assert.equal(contact.verifiedAt, null);
     assert.equal(contact.verificationSource, null);
   }
@@ -1303,18 +1420,27 @@ test("anonimización controlada: scrub exhaustivo, conserva reservas/importes/es
   assert.equal(booking.customerNotes, null);
   assert.equal(booking.internalNotes, null);
   assert.equal(booking.cancellationReason, null);
-  assert.equal(booking.interruptionReason, null);
   assert.equal(booking.guestVerificationRequired, false);
   assert.equal(booking.guestEmailVerifiedAt, null);
   assert.equal(booking.guestVerificationExpiresAt, null);
   assert.equal(booking.idempotencyKey, null);
   assert.equal(booking.priceCents, bookingsBefore[0].priceCents);
-  assert.equal(booking.status, bookingsBefore[0].status);
+  assert.equal(booking.commercialStatus, bookingsBefore[0].commercialStatus);
+  assert.equal(booking.fulfillmentStatus, bookingsBefore[0].fulfillmentStatus);
   assert.equal(await prisma.booking.count(), globalBookingCountBefore);
   const item = await prisma.bookingItem.findFirstOrThrow({
     where: { bookingId: fixture.bookingId },
   });
   assert.equal(item.cancellationReason, null);
+  assert.equal(item.interruptionReason, null);
+  const allocation = await prisma.staffAllocation.findFirstOrThrow({
+    where: { bookingId: fixture.bookingId },
+  });
+  assert.equal(allocation.releaseReason, null);
+  const gap = await prisma.bookingGap.findFirstOrThrow({
+    where: { bookingId: fixture.bookingId },
+  });
+  assert.equal(gap.reason, null);
   const bookingEvents = await prisma.bookingEvent.findMany({
     where: { bookingId: fixture.bookingId },
   });
@@ -1399,6 +1525,11 @@ test("anonimización controlada: scrub exhaustivo, conserva reservas/importes/es
   assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0);
   assert.equal(await prisma.account.count({ where: { userId: user.id } }), 0);
   assert.equal(await prisma.twoFactor.count({ where: { userId: user.id } }), 0);
+  assert.equal(await prisma.passkey.count({ where: { userId: user.id } }), 0);
+  assert.equal(
+    await prisma.recoveryCode.count({ where: { userId: user.id } }),
+    0,
+  );
   assert.equal(
     await prisma.verification.count({ where: { value: user.id } }),
     0,
@@ -1790,18 +1921,34 @@ test("anonimización CSV: borra previews con staged, sanea importaciones/errores
     piiPhone,
   ]);
 
-  // Simula restore con PII reintroducida en cliente, importación y token.
+  // Simula restore con PII reintroducida en cliente/contactos, importación y token.
   await prisma.customer.update({
     where: { id: fixture.customerId },
     data: {
       firstName: fixture.customerFirstName,
       lastName: fixture.customerLastName,
-      phone: fixture.customerPhone,
-      email: fixture.customerEmail,
       internalNotes: fixture.customerNotes,
       userId: fixture.user.id,
       active: true,
     },
+  });
+  const restoredContacts = await prisma.customerContact.findMany({
+    where: { customerId: fixture.customerId },
+  });
+  const restoredPhoneContact = restoredContacts.find(
+    (contact) => contact.type === "phone",
+  );
+  const restoredEmailContact = restoredContacts.find(
+    (contact) => contact.type === "email",
+  );
+  assert.ok(restoredPhoneContact && restoredEmailContact);
+  await prisma.customerContact.update({
+    where: { id: restoredPhoneContact.id },
+    data: { value: fixture.customerPhone },
+  });
+  await prisma.customerContact.update({
+    where: { id: restoredEmailContact.id },
+    data: { value: fixture.customerEmail },
   });
   await prisma.csvImportJob.update({
     where: { id: completedJob.id },
@@ -1948,8 +2095,6 @@ test("reaplicación tras restore: detecta PII restaurada, reaplica, actualiza re
     data: {
       firstName: fixture.customerFirstName,
       lastName: fixture.customerLastName,
-      phone: fixture.customerPhone,
-      email: fixture.customerEmail,
       internalNotes: fixture.customerNotes,
       active: true,
       locale: "es-ES",
@@ -1980,6 +2125,23 @@ test("reaplicación tras restore: detecta PII restaurada, reaplica, actualiza re
       expiresAt: new Date("2027-01-01T00:00:00.000Z"),
     },
   });
+  // Un backup anterior a la anonimización también restaura passkeys y códigos
+  // de recuperación; la reaplicación debe detectarlos y eliminarlos.
+  await prisma.passkey.create({
+    data: {
+      userId: fixture.user.id,
+      name: `Llave restaurada ${fixture.tag}`,
+      publicKey: `pk-restored-${fixture.tag}`,
+      credentialID: `cred-restored-${fixture.tag}`,
+      deviceType: "singleDevice",
+    },
+  });
+  await prisma.recoveryCode.create({
+    data: {
+      userId: fixture.user.id,
+      codeHash: `recovery-restored-${fixture.tag}`,
+    },
+  });
 
   const reappliedAt = new Date(now.getTime() + 60_000);
   const summary = await privacy.reapplyPrivacyAnonymizations({
@@ -1999,7 +2161,6 @@ test("reaplicación tras restore: detecta PII restaurada, reaplica, actualiza re
   });
   assert.equal(customer.firstName, "Cliente");
   assert.equal(customer.lastName, "Anonimizado");
-  assert.equal(customer.email, null);
   assert.equal(customer.internalNotes, null);
   assert.equal(customer.userId, null);
   const booking = await prisma.booking.findUniqueOrThrow({
@@ -2017,6 +2178,11 @@ test("reaplicación tras restore: detecta PII restaurada, reaplica, actualiza re
   assert.equal(user.name, "Cuenta anonimizada");
   assert.equal(user.email, `anon-${fixture.user.id}@anonimizado.invalid`);
   assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0);
+  assert.equal(await prisma.passkey.count({ where: { userId: user.id } }), 0);
+  assert.equal(
+    await prisma.recoveryCode.count({ where: { userId: user.id } }),
+    0,
+  );
 
   const auditEvent = await prisma.auditEvent.findFirstOrThrow({
     where: {
@@ -2028,16 +2194,140 @@ test("reaplicación tras restore: detecta PII restaurada, reaplica, actualiza re
   assertNoPiiInAudit(auditEvent, fixture.piiNeedles);
   assert.equal((auditEvent.newValues as { method?: string }).method, "reapply");
 
+  // Aunque el Customer ya no tenga userId, el ledger guarda el userId
+  // anonimizado: una passkey o un código de recuperación residual sigue
+  // detectándose y eliminándose en la reaplicación.
+  await prisma.passkey.create({
+    data: {
+      userId: fixture.user.id,
+      name: `Llave residual ${fixture.tag}`,
+      publicKey: `pk-residual-${fixture.tag}`,
+      credentialID: `cred-residual-${fixture.tag}`,
+      deviceType: "singleDevice",
+    },
+  });
+  await prisma.recoveryCode.create({
+    data: {
+      userId: fixture.user.id,
+      codeHash: `recovery-residual-${fixture.tag}`,
+    },
+  });
+  const residualAt = new Date(reappliedAt.getTime() + 30_000);
+  const residualSummary = await privacy.reapplyPrivacyAnonymizations({
+    now: residualAt,
+  });
+  assert.equal(residualSummary.reapplied, 1);
+  assert.equal(await prisma.passkey.count({ where: { userId: fixture.user.id } }), 0);
+  assert.equal(
+    await prisma.recoveryCode.count({ where: { userId: fixture.user.id } }),
+    0,
+  );
+
   // Si ya no hay PII residual no se reaplica ni se mueve reappliedAt.
   const noop = await privacy.reapplyPrivacyAnonymizations({
-    now: new Date(reappliedAt.getTime() + 60_000),
+    now: new Date(residualAt.getTime() + 60_000),
   });
   assert.equal(noop.checked, 1);
   assert.equal(noop.reapplied, 0);
   const unchanged = await prisma.anonymizationRecord.findUniqueOrThrow({
     where: { id: anonymized.recordId },
   });
-  assert.equal(unchanged.reappliedAt?.toISOString(), reappliedAt.toISOString());
+  assert.equal(unchanged.reappliedAt?.toISOString(), residualAt.toISOString());
+});
+
+test("privacy-restore: detecta residual restaurado con passkey/recovery y --apply los elimina", async () => {
+  const owner = await createActor("owner", "owner");
+  const fixture = await seedFullCustomer();
+  const now = new Date("2026-12-26T13:30:00.000Z");
+  await privacy.anonymizeCustomer({
+    customerId: fixture.customerId,
+    actorUserId: owner.id,
+    reason: "Anonimización inicial",
+    now,
+  });
+
+  // Simula un restore que recupera el vínculo con la cuenta y credenciales
+  // de acceso (passkey / códigos de recuperación) inexistentes tras anonimizar.
+  await prisma.customer.update({
+    where: { id: fixture.customerId },
+    data: { userId: fixture.user.id },
+  });
+  await prisma.passkey.create({
+    data: {
+      userId: fixture.user.id,
+      name: `Llave restaurada ${fixture.tag}`,
+      publicKey: `pk-restore-script-${fixture.tag}`,
+      credentialID: `cred-restore-script-${fixture.tag}`,
+      deviceType: "singleDevice",
+    },
+  });
+  await prisma.recoveryCode.create({
+    data: {
+      userId: fixture.user.id,
+      codeHash: `recovery-restore-script-${fixture.tag}`,
+    },
+  });
+
+  const runScript = (args: string[]) => {
+    const result = spawnSync(
+      "pnpm",
+      ["exec", "tsx", "scripts/privacy-restore.ts", ...args],
+      {
+        cwd: process.cwd(),
+        env: { ...process.env, DATABASE_URL: target, DIRECT_URL: target },
+        encoding: "utf8",
+      },
+    );
+    assert.equal(
+      result.status === 0 || result.status === 1,
+      true,
+      `privacy-restore falló inesperadamente: ${result.stderr || result.stdout}`,
+    );
+    return {
+      status: result.status,
+      report: JSON.parse(result.stdout) as {
+        ok: boolean;
+        mode: string;
+        reapplied?: number;
+        residualChecks?: Record<string, number>;
+      },
+    };
+  };
+
+  const dryRun = runScript(["--dry-run"]);
+  assert.equal(dryRun.status, 1);
+  assert.equal(dryRun.report.mode, "verify");
+  assert.equal(dryRun.report.ok, false);
+  assert.ok((dryRun.report.residualChecks?.Customer ?? 0) >= 1);
+  // El dry-run no debe modificar la base restaurada.
+  assert.equal(
+    await prisma.passkey.count({ where: { userId: fixture.user.id } }),
+    1,
+  );
+  assert.equal(
+    await prisma.recoveryCode.count({ where: { userId: fixture.user.id } }),
+    1,
+  );
+
+  const applied = runScript(["--apply"]);
+  assert.equal(applied.status, 0);
+  assert.equal(applied.report.mode, "apply");
+  assert.equal(applied.report.ok, true);
+  assert.equal(applied.report.reapplied, 1);
+  assert.equal(await prisma.passkey.count({ where: { userId: fixture.user.id } }), 0);
+  assert.equal(
+    await prisma.recoveryCode.count({ where: { userId: fixture.user.id } }),
+    0,
+  );
+  const customer = await prisma.customer.findUniqueOrThrow({
+    where: { id: fixture.customerId },
+    select: { userId: true },
+  });
+  assert.equal(customer.userId, null);
+
+  const clean = runScript(["--dry-run"]);
+  assert.equal(clean.status, 0);
+  assert.equal(clean.report.ok, true);
 });
 
 test("retención: CRUD mínimo, dry-run sin borrar, scopes seguros, legalHold excluido y auditoría sin PII", async () => {
@@ -2364,11 +2654,10 @@ test("redacción de auditoría de un cliente: tombstones, sin PII residual, perm
     data: {
       firstName: "Cliente",
       lastName: tag,
-      phone,
-      email,
     },
     select: { id: true },
   });
+  await attachPrimaryContacts(customer.id, { phone, email });
   const event = await prisma.auditEvent.create({
     data: {
       eventType: "customer.updated",

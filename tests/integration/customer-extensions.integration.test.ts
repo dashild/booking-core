@@ -38,6 +38,13 @@ import {
 } from "../../src/domain/public-booking-extensions";
 import { prisma } from "../../src/lib/prisma";
 
+const POLICY_SNAPSHOT = {
+  allowCancellation: false,
+  allowRescheduling: false,
+  cancellationMinutes: 1440,
+  reschedulingMinutes: 1440,
+};
+
 const ISOLATED_DATABASE = "booking_core_testing_ext";
 
 before(async () => {
@@ -129,11 +136,25 @@ async function createCustomer(input: {
     data: {
       firstName: "Cliente",
       lastName: label(input.label),
-      phone,
-      email,
       ...(input.userId ? { userId: input.userId } : {}),
     },
     select: { id: true },
+  });
+  await prisma.customerContact.createMany({
+    data: [
+      {
+        customerId: customer.id,
+        type: "phone",
+        value: phone,
+        isPrimary: true,
+      },
+      {
+        customerId: customer.id,
+        type: "email",
+        value: email,
+        isPrimary: true,
+      },
+    ],
   });
   return { id: customer.id, phone, email };
 }
@@ -739,11 +760,11 @@ test("contactos secundarios y verificación: normalización, primario conservado
       phoneRows.find((row) => row.isPrimary)?.id,
       secondaryPhoneContact.id,
     );
-    const customerPhone = await prisma.customer.findUniqueOrThrow({
-      where: { id: customer.id },
-      select: { phone: true },
+    const primaryPhoneContact = await prisma.customerContact.findFirstOrThrow({
+      where: { customerId: customer.id, type: "phone", isPrimary: true },
     });
-    assert.equal(customerPhone.phone, secondaryPhone);
+    assert.equal(primaryPhoneContact.id, secondaryPhoneContact.id);
+    assert.equal(primaryPhoneContact.value, secondaryPhone);
     await assert.rejects(
       removeCustomerContact({
         actor: { userId: owner.id },
@@ -1020,26 +1041,55 @@ test("terceros: desactivado por defecto, activación explícita, token verificad
       slug: `tp-svc-${suffix}`,
       priceCents: 1500,
       durationMinutes: 30,
-      bufferMinutes: 0,
+      bufferAfterMinutes: 0,
     },
-    select: { id: true },
+    select: { id: true, name: true },
   });
   const baseStart = new Date("2027-02-01T10:00:00.000Z");
+  const baseEnd = new Date(baseStart.getTime() + 30 * 60_000);
   const makeBooking = async (referenceSuffix: string) =>
-    prisma.booking.create({
-      data: {
-        reference: `TP-${suffix}-${referenceSuffix}`,
-        customerId: customer.id,
-        serviceId: service.id,
-        startsAt: baseStart,
-        endsAt: new Date(baseStart.getTime() + 30 * 60_000),
-        occupiedUntil: new Date(baseStart.getTime() + 30 * 60_000),
-        durationMinutes: 30,
-        priceCents: 1500,
-        status: "confirmed",
-        source: "manual",
-      },
-      select: { id: true, customerId: true },
+    prisma.$transaction(async (tx) => {
+      const root = await tx.booking.create({
+        data: {
+          reference: `TP-${suffix}-${referenceSuffix}`,
+          customerId: customer.id,
+          priceCents: 1500,
+          currency: "EUR",
+          policySnapshot: POLICY_SNAPSHOT,
+          commercialStatus: "confirmed",
+          fulfillmentStatus: "scheduled",
+          source: "manual",
+        },
+        select: { id: true, customerId: true },
+      });
+      await tx.bookingItem.create({
+        data: {
+          bookingId: root.id,
+          serviceId: service.id,
+          staffId: null,
+          order: 1,
+          startsAt: baseStart,
+          endsAt: baseEnd,
+          originalStartsAt: baseStart,
+          originalEndsAt: baseEnd,
+          durationMinutes: 30,
+          currency: "EUR",
+          serviceNameSnapshot: service.name,
+          policySnapshot: POLICY_SNAPSHOT,
+          fulfillment: "scheduled",
+          priceCents: 1500,
+        },
+      });
+      await tx.bookingEnvelope.create({
+        data: {
+          bookingId: root.id,
+          staffId: null,
+          envelopeFrom: baseStart,
+          envelopeUntil: baseEnd,
+          gapMinutes: 0,
+        },
+      });
+      return root;
     });
   const bookingIds: string[] = [];
   const beneficiaryInput = {

@@ -144,7 +144,6 @@ test(
           firstName: "Ana",
           lastName: "A",
           userId: staffUserA.id,
-          services: { connect: { id: service1.id } },
         },
         select: { id: true },
       });
@@ -152,49 +151,79 @@ test(
         data: {
           firstName: "Luis",
           lastName: "B",
-          services: { connect: { id: service2.id } },
         },
         select: { id: true },
+      });
+      await prisma.staffService.createMany({
+        data: [
+          { staffId: staffA.id, serviceId: service1.id, enabled: true },
+          { staffId: staffA.id, serviceId: service2.id, enabled: true },
+          { staffId: staffB.id, serviceId: service1.id, enabled: true },
+          { staffId: staffB.id, serviceId: service2.id, enabled: true },
+        ],
       });
 
       function uniquePhone(): string {
         return `+346${Math.floor(10_000_000 + Math.random() * 89_999_999)}`;
       }
-      const customerNew = await prisma.customer.create({
-        data: {
-          firstName: "Nueva",
-          lastName: "Cliente",
-          phone: uniquePhone(),
-          email: `nueva-${randomUUID().slice(0, 8)}@example.test`,
-        },
-        select: { id: true },
+      async function createCustomer(input: {
+        firstName: string;
+        lastName: string;
+        phone?: string;
+        email?: string;
+        mergedIntoId?: string;
+        mergedAt?: Date;
+      }) {
+        const customer = await prisma!.customer.create({
+          data: {
+            firstName: input.firstName,
+            lastName: input.lastName,
+            ...(input.mergedIntoId ? { mergedIntoId: input.mergedIntoId } : {}),
+            ...(input.mergedAt ? { mergedAt: input.mergedAt } : {}),
+          },
+          select: { id: true },
+        });
+        const contacts = [
+          ...(input.phone
+            ? [{ type: "phone" as const, value: input.phone, isPrimary: true }]
+            : []),
+          ...(input.email
+            ? [{ type: "email" as const, value: input.email, isPrimary: true }]
+            : []),
+        ];
+        if (contacts.length > 0) {
+          await prisma!.customerContact.createMany({
+            data: contacts.map((contact) => ({
+              customerId: customer.id,
+              ...contact,
+            })),
+          });
+        }
+        return customer;
+      }
+      const customerNew = await createCustomer({
+        firstName: "Nueva",
+        lastName: "Cliente",
+        phone: uniquePhone(),
+        email: `nueva-${randomUUID().slice(0, 8)}@example.test`,
       });
-      const customerRecurring = await prisma.customer.create({
-        data: {
-          firstName: "Recurrente",
-          lastName: "Cliente",
-          phone: uniquePhone(),
-          email: `recurrente-${randomUUID().slice(0, 8)}@example.test`,
-        },
-        select: { id: true },
+      const customerRecurring = await createCustomer({
+        firstName: "Recurrente",
+        lastName: "Cliente",
+        phone: uniquePhone(),
+        email: `recurrente-${randomUUID().slice(0, 8)}@example.test`,
       });
-      const customerMerged = await prisma.customer.create({
-        data: {
-          firstName: "Fusionada",
-          lastName: "Tombstone",
-          phone: uniquePhone(),
-          mergedIntoId: customerNew.id,
-          mergedAt: new Date(),
-        },
-        select: { id: true },
+      const customerMerged = await createCustomer({
+        firstName: "Fusionada",
+        lastName: "Tombstone",
+        phone: uniquePhone(),
+        mergedIntoId: customerNew.id,
+        mergedAt: new Date(),
       });
-      const customerCancelled = await prisma.customer.create({
-        data: {
-          firstName: "Cancelada",
-          lastName: "Solamente",
-          phone: uniquePhone(),
-        },
-        select: { id: true },
+      const customerCancelled = await createCustomer({
+        firstName: "Cancelada",
+        lastName: "Solamente",
+        phone: uniquePhone(),
       });
 
       // Horario de negocio de 9:00 a 17:00 (8 h) el domingo 28, cierre 15-16.
@@ -215,6 +244,14 @@ test(
         },
       });
 
+      const statusPairs = {
+        pending: { commercialStatus: "pending", fulfillmentStatus: "scheduled" },
+        confirmed: { commercialStatus: "confirmed", fulfillmentStatus: "scheduled" },
+        completed: { commercialStatus: "confirmed", fulfillmentStatus: "completed" },
+        cancelled: { commercialStatus: "cancelled", fulfillmentStatus: "cancelled" },
+        no_show: { commercialStatus: "confirmed", fulfillmentStatus: "no_show" },
+      } as const;
+
       async function createBooking(input: {
         customerId: string;
         staffId: string;
@@ -232,23 +269,18 @@ test(
           serviceName?: string;
         }>;
       }) {
-        const durationMinutes = Math.round(
-          (input.endsAt.getTime() - input.startsAt.getTime()) / 60_000,
-        );
+        const pair = statusPairs[input.status];
         return prisma!.booking.create({
           data: {
             reference: `DASH-${randomUUID().slice(0, 10).toUpperCase()}`,
             customerId: input.customerId,
-            staffId: input.staffId,
-            serviceId: input.serviceId,
-            startsAt: input.startsAt,
-            endsAt: input.endsAt,
-            occupiedUntil: input.endsAt,
-            durationMinutes,
+            currency: "EUR",
+            policySnapshot: {},
             priceCents: input.priceCents,
-            status: input.status,
             source: "manual",
             packId: input.packId ?? null,
+            commercialStatus: pair.commercialStatus,
+            fulfillmentStatus: pair.fulfillmentStatus,
             items: {
               create: input.items.map((item, index) => {
                 const itemDuration = Math.round(
@@ -267,9 +299,14 @@ test(
                   endsAt: itemEnd,
                   durationMinutes: itemDuration,
                   priceCents: item.priceCents,
+                  currency: "EUR",
+                  policySnapshot: {},
                   fulfillment: item.fulfillment,
-                  serviceNameSnapshot: item.serviceName ?? null,
-                  snapshotStatus: "complete" as const,
+                  ...(item.fulfillment === "cancelled"
+                    ? { cancelledAt: itemEnd }
+                    : {}),
+                  serviceNameSnapshot: item.serviceName ?? "Servicio",
+                  staffNameSnapshot: "Profesional",
                 };
               }),
             },

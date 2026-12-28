@@ -18,24 +18,75 @@ import {
 test("auditoría: allowlist elimina notas, PII y campos desconocidos", () => {
   const booking = sanitizeAuditValues("Booking", {
     status: "confirmed",
+    commercialStatus: "confirmed",
+    fulfillmentStatus: "scheduled",
     startsAt: new Date("2027-03-08T10:00:00.000Z"),
     priceCents: 2500,
     durationMinutes: 30,
     customerNotes: "nota privada del cliente",
     internalNotes: "nota interna secreta",
     cancellationReason: "motivo sensible",
+    interruptionReason: "texto libre de interrupción",
     customerId: "cus-1",
     extraUnknown: "secreto",
   });
   assert.ok(booking);
   assert.equal(booking.status, "confirmed");
-  assert.equal(booking.startsAt, "2027-03-08T10:00:00.000Z");
+  assert.equal(booking.commercialStatus, "confirmed");
+  assert.equal(booking.fulfillmentStatus, "scheduled");
   assert.equal(booking.priceCents, 2500);
   assert.equal(booking.customerId, "cus-1");
+  assert.equal(booking.startsAt, "2027-03-08T10:00:00.000Z");
+  assert.equal(booking.durationMinutes, 30);
   assert.equal("customerNotes" in booking, false);
   assert.equal("internalNotes" in booking, false);
   assert.equal("cancellationReason" in booking, false);
+  assert.equal("interruptionReason" in booking, false);
   assert.equal("extraUnknown" in booking, false);
+  assert.equal(
+    JSON.stringify(booking).includes("texto libre de interrupción"),
+    false,
+  );
+
+  const item = sanitizeAuditValues("BookingItem", {
+    order: 1,
+    startsAt: new Date("2027-03-08T10:00:00.000Z"),
+    endsAt: new Date("2027-03-08T10:30:00.000Z"),
+    actualStartedAt: new Date("2027-03-08T10:02:00.000Z"),
+    durationMinutes: 30,
+    priceCents: 2500,
+    fulfillment: "completed",
+    serviceId: "svc-1",
+    staffId: "staff-1",
+    customerNotes: "nota privada del cliente",
+    internalNotes: "nota interna secreta",
+    cancellationReason: "motivo sensible del item",
+    interruptionReason: "texto libre de interrupción del item",
+  });
+  assert.ok(item);
+  assert.equal(item.startsAt, "2027-03-08T10:00:00.000Z");
+  assert.equal(item.endsAt, "2027-03-08T10:30:00.000Z");
+  assert.equal(item.actualStartedAt, "2027-03-08T10:02:00.000Z");
+  assert.equal(item.durationMinutes, 30);
+  assert.equal(item.priceCents, 2500);
+  assert.equal(item.fulfillment, "completed");
+  assert.equal(item.staffId, "staff-1");
+  assert.equal("customerNotes" in item, false);
+  assert.equal("internalNotes" in item, false);
+  assert.equal("cancellationReason" in item, false);
+  assert.equal("interruptionReason" in item, false);
+  assert.equal(
+    JSON.stringify(item).includes("texto libre de interrupción del item"),
+    false,
+  );
+  assert.equal(
+    sanitizeAuditValues("Booking", { interruptionReason: "texto" }),
+    null,
+  );
+  assert.equal(
+    sanitizeAuditValues("BookingItem", { interruptionReason: "texto" }),
+    null,
+  );
 
   const customer = sanitizeAuditValues("Customer", {
     active: true,

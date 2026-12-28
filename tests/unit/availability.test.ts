@@ -7,7 +7,7 @@ import {
   type AvailabilityInput,
 } from "../../src/domain/availability";
 
-const service = { id: "svc", durationMinutes: 30, bufferMinutes: 10 };
+const service = { id: "svc", durationMinutes: 30, bufferAfterMinutes: 10 };
 const staff = { id: "s1", serviceIds: new Set(["svc"]) };
 const monday = "2026-07-06";
 const business = [{ dayOfWeek: 1, opensMinute: 9 * 60, closesMinute: 13 * 60 }];
@@ -26,7 +26,8 @@ function input(overrides: Partial<AvailabilityInput> = {}): AvailabilityInput {
     businessHours: business,
     settings: baseSettings,
     now: new Date("2026-07-06T06:00:00Z"),
-    bookings: [],
+    allocations: [],
+    gaps: [],
     absences: [],
     blocks: [],
     closures: [],
@@ -62,19 +63,22 @@ test("respeta horarios partidos", () => {
   }));
 });
 
-test("excluye reservas activas y libera las canceladas", () => {
-  const booking = {
+test("excluye allocations activas y gaps no liberados; sin ellos el hueco queda libre", () => {
+  const occupied = {
     staffId: "s1",
     startsAt: new Date("2026-07-06T08:00:00Z"),
     endsAt: new Date("2026-07-06T08:40:00Z"),
-    status: "confirmed",
   };
-  const active = times(calculateAvailability(input({ bookings: [booking] })));
+  const active = times(calculateAvailability(input({ allocations: [occupied] })));
   assert.ok(!active.includes("2026-07-06T07:30:00.000Z"));
   assert.ok(!active.includes("2026-07-06T08:00:00.000Z"));
   assert.ok(active.includes("2026-07-06T08:45:00.000Z"));
-  const cancelled = times(calculateAvailability(input({ bookings: [{ ...booking, status: "cancelled" }] })));
-  assert.ok(cancelled.includes("2026-07-06T08:00:00.000Z"));
+  // Una allocation liberada no llega al motor: sin ella el hueco vuelve.
+  const released = times(calculateAvailability(input({ allocations: [] })));
+  assert.ok(released.includes("2026-07-06T08:00:00.000Z"));
+  // Un BookingGap no liberado bloquea igual que una allocation activa.
+  const gapped = times(calculateAvailability(input({ gaps: [occupied] })));
+  assert.ok(!gapped.includes("2026-07-06T08:00:00.000Z"));
 });
 
 test("permite simultáneamente profesionales distintos y respeta su schedule", () => {
@@ -125,7 +129,7 @@ test("conversión de hora local a UTC y cambio de horario de verano", () => {
       date: "2026-10-25",
       now: new Date("2026-10-24T00:00:00Z"),
       businessHours: [{ dayOfWeek: 0, opensMinute: 60, closesMinute: 240 }],
-      service: { id: "svc", durationMinutes: 60, bufferMinutes: 0 },
+      service: { id: "svc", durationMinutes: 60, bufferAfterMinutes: 0 },
       settings: { ...baseSettings, slotMinutes: 60, minLeadMinutes: 0 },
       staff: [{ id: "s1", serviceIds: new Set(["svc"]), weeklyHours: [] }],
     }),

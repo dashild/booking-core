@@ -75,7 +75,7 @@ test("reservas concurrentes: solo una ocupa la franja y la exclusión GiST actú
         slug: `integration-${suffix}`,
         priceCents: 1500,
         durationMinutes: 30,
-        bufferMinutes: 0,
+        bufferAfterMinutes: 0,
       },
     });
     serviceId = service.id;
@@ -83,15 +83,25 @@ test("reservas concurrentes: solo una ocupa la franja y la exclusión GiST actú
       data: {
         firstName: "Profesional",
         lastName: suffix,
-        services: { connect: { id: service.id } },
       },
     });
     staffId = staff.id;
+    await prisma.staffService.create({
+      data: { staffId, serviceId },
+    });
     const customer = await prisma.customer.create({
       data: {
         firstName: "Cliente",
         lastName: suffix,
-        phone: `+3460${Math.floor(1000000 + Math.random() * 8999999)}`,
+        contacts: {
+          create: [
+            {
+              type: "phone",
+              value: `+3460${Math.floor(1000000 + Math.random() * 8999999)}`,
+              isPrimary: true,
+            },
+          ],
+        },
       },
     });
     customerId = customer.id;
@@ -115,31 +125,71 @@ test("reservas concurrentes: solo una ocupa la franja y la exclusión GiST actú
     assert.equal(failures.length, 4);
     assert.ok(failures.every((entry) => entry.error instanceof BookingError));
 
-    const saved = await prisma.booking.findMany({ where: { staffId } });
+    const saved = await prisma.booking.findMany({
+      where: { items: { some: { staffId } } },
+      include: { items: { orderBy: { order: "asc" } } },
+    });
     assert.equal(saved.length, 1);
-    assert.equal(saved[0].startsAt.toISOString(), startsAt.toISOString());
-    assert.equal(saved[0].endsAt.getTime() - saved[0].startsAt.getTime(), 30 * 60_000);
-    assert.equal(saved[0].status, "confirmed");
+    assert.equal(saved[0].items[0]!.startsAt.toISOString(), startsAt.toISOString());
+    assert.equal(
+      saved[0].items[0]!.endsAt.getTime() - saved[0].items[0]!.startsAt.getTime(),
+      30 * 60_000,
+    );
+    assert.equal(saved[0].commercialStatus, "confirmed");
+    assert.equal(saved[0].fulfillmentStatus, "scheduled");
 
+    // El GiST de StaffAllocation respalda la exclusión en base de datos.
+    const overlapBooking = await prisma.booking.create({
+      data: {
+        reference: `OVERLAP-${suffix}`,
+        customerId,
+        priceCents: 1500,
+        currency: "EUR",
+        policySnapshot: {},
+        source: "manual",
+      },
+      select: { id: true },
+    });
+    const overlapItem = await prisma.bookingItem.create({
+      data: {
+        bookingId: overlapBooking.id,
+        serviceId,
+        staffId,
+        order: 1,
+        startsAt: new Date(startsAt.getTime() + 15 * 60_000),
+        endsAt: new Date(startsAt.getTime() + 45 * 60_000),
+        durationMinutes: 30,
+        priceCents: 1500,
+        currency: "EUR",
+        serviceNameSnapshot: service.name,
+        staffNameSnapshot: "Profesional",
+        policySnapshot: {},
+      },
+      select: { id: true },
+    });
     await assert.rejects(
-      prisma.booking.create({
+      prisma.staffAllocation.create({
         data: {
-          reference: `OVERLAP-${suffix}`,
-          customerId,
+          bookingId: overlapBooking.id,
+          bookingItemId: overlapItem.id,
           staffId,
-          serviceId,
-          startsAt: new Date(startsAt.getTime() + 15 * 60_000),
-          endsAt: new Date(startsAt.getTime() + 45 * 60_000),
+          occupiedFrom: new Date(startsAt.getTime() + 15 * 60_000),
           occupiedUntil: new Date(startsAt.getTime() + 45 * 60_000),
-          durationMinutes: 30,
-          priceCents: 1500,
-          source: "manual",
         },
       }),
-      /Booking_staff_no_overlap|Booking_valid_values/,
+      /StaffAllocation_staff_no_overlap/,
     );
   } finally {
-    await prisma.booking.deleteMany({ where: { staffId: staffId || undefined } });
+    if (staffId || customerId) {
+      await prisma.booking.deleteMany({
+        where: {
+          OR: [
+            ...(staffId ? [{ items: { some: { staffId } } }] : []),
+            ...(customerId ? [{ customerId }] : []),
+          ],
+        },
+      });
+    }
     if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } });
     if (serviceId) await prisma.service.deleteMany({ where: { id: serviceId } });
     if (customerId) await prisma.customer.deleteMany({ where: { id: customerId } });
@@ -216,7 +266,7 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
         slug: `customer-${suffix}`,
         priceCents: 1800,
         durationMinutes: 30,
-        bufferMinutes: 0,
+        bufferAfterMinutes: 0,
       },
     });
     serviceId = service.id;
@@ -224,16 +274,27 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
       data: {
         firstName: "Profesional",
         lastName: suffix,
-        services: { connect: { id: service.id } },
       },
     });
     staffId = staff.id;
+    await prisma.staffService.create({
+      data: { staffId, serviceId },
+    });
+    const customerEmail = `cliente-${suffix}@example.test`;
     const customer = await prisma.customer.create({
       data: {
         firstName: "Cliente",
         lastName: suffix,
-        phone: `+3461${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: `cliente-${suffix}@example.test`,
+        contacts: {
+          create: [
+            {
+              type: "phone",
+              value: `+3461${Math.floor(1000000 + Math.random() * 8999999)}`,
+              isPrimary: true,
+            },
+            { type: "email", value: customerEmail, isPrimary: true },
+          ],
+        },
       },
     });
     customerId = customer.id;
@@ -241,8 +302,20 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
       data: {
         firstName: "Otro",
         lastName: suffix,
-        phone: `+3462${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: `otro-${suffix}@example.test`,
+        contacts: {
+          create: [
+            {
+              type: "phone",
+              value: `+3462${Math.floor(1000000 + Math.random() * 8999999)}`,
+              isPrimary: true,
+            },
+            {
+              type: "email",
+              value: `otro-${suffix}@example.test`,
+              isPrimary: true,
+            },
+          ],
+        },
       },
     });
     otherCustomerId = other.id;
@@ -272,7 +345,7 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
         bookingId: booking.id,
         kind: "booking_reminder",
         dedupeKey: `${booking.id}:reminder:old`,
-        recipient: customer.email!,
+        recipient: customerEmail,
         subject: "Recordatorio antiguo",
         text: "Recordatorio antiguo",
         scheduledFor: new Date(startsAt.getTime() - 30 * 60_000),
@@ -302,10 +375,17 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
     });
     const moved = await prisma.booking.findUniqueOrThrow({
       where: { id: booking.id },
-      include: { events: { orderBy: { createdAt: "asc" } }, notifications: true },
+      include: {
+        events: { orderBy: { createdAt: "asc" } },
+        notifications: true,
+        items: { orderBy: { order: "asc" } },
+      },
     });
-    assert.equal(moved.startsAt.toISOString(), movedAt.toISOString());
-    assert.equal(moved.endsAt.getTime() - moved.startsAt.getTime(), 30 * 60_000);
+    assert.equal(moved.items[0]!.startsAt.toISOString(), movedAt.toISOString());
+    assert.equal(
+      moved.items[0]!.endsAt.getTime() - moved.items[0]!.startsAt.getTime(),
+      30 * 60_000,
+    );
     assert.ok(moved.events.some((event) => event.type === "modified"));
     assert.ok(
       moved.notifications.some((notification) => notification.kind === "booking_modified"),
@@ -331,7 +411,7 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
         bookingId: booking.id,
         kind: "booking_reminder",
         dedupeKey: `${booking.id}:reminder:second`,
-        recipient: customer.email!,
+        recipient: customerEmail,
         subject: "Recordatorio antiguo",
         text: "Recordatorio antiguo",
         scheduledFor: new Date(movedAt.getTime() - 30 * 60_000),
@@ -353,7 +433,8 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
       where: { id: booking.id },
       include: { events: { orderBy: { createdAt: "asc" } }, notifications: true },
     });
-    assert.equal(cancelled.status, "cancelled");
+    assert.equal(cancelled.commercialStatus, "cancelled");
+    assert.equal(cancelled.fulfillmentStatus, "cancelled");
     assert.equal(cancelled.cancellationReason, "Me surgió un imprevisto");
     const cancelledEvent = cancelled.events.find((event) => event.type === "cancelled");
     assert.ok(cancelledEvent);
@@ -386,7 +467,7 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
         bookingId: booking.id,
         kind: "booking_confirmed",
         dedupeKey: `${booking.id}:manual-resend-test`,
-        recipient: customer.email!,
+        recipient: customerEmail,
         subject: "Reserva confirmada · reenvío",
         text: "Contenido de prueba para reenvío manual.",
         status: "failed",
@@ -404,7 +485,11 @@ test("el cliente reprograma y cancela solo sus reservas con auditoría y sin rec
     assert.equal(resent.lastError, null);
     assert.equal((await resendNotificationById("missing-notification")).ok, false);
   } finally {
-    if (staffId) await prisma.booking.deleteMany({ where: { staffId } });
+    if (staffId) {
+      await prisma.booking.deleteMany({
+        where: { items: { some: { staffId } } },
+      });
+    }
     if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } });
     if (serviceId) await prisma.service.deleteMany({ where: { id: serviceId } });
     if (customerId) await prisma.customer.deleteMany({ where: { id: customerId } });
@@ -459,8 +544,16 @@ test("BC-SEC-03: la verificación de correo no vincula fichas legacy ajenas por 
       data: {
         firstName: "Legacy",
         lastName: suffix,
-        phone: `+3463${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: `LINK-${suffix.toUpperCase()}@EXAMPLE.TEST`,
+        contacts: {
+          create: [
+            {
+              type: "phone",
+              value: `+3463${Math.floor(1000000 + Math.random() * 8999999)}`,
+              isPrimary: true,
+            },
+            { type: "email", value: email, isPrimary: true },
+          ],
+        },
       },
     });
     customerIds.push(legacy.id);
@@ -470,7 +563,7 @@ test("BC-SEC-03: la verificación de correo no vincula fichas legacy ajenas por 
       where: { id: legacy.id },
     });
     assert.equal(untouched.userId, null);
-    assert.equal(untouched.identityStatus, "legacy_unverified");
+    assert.equal(untouched.identityStatus, "unverified");
     assert.equal(
       await prisma.customerAccountLink.count({ where: { userId } }),
       0,
@@ -491,9 +584,21 @@ test("BC-SEC-03: la verificación de correo no vincula fichas legacy ajenas por 
       data: {
         firstName: "Propia",
         lastName: suffix,
-        phone: `+3464${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: `propia-${suffix}@example.test`,
         userId: linkedUserId,
+        contacts: {
+          create: [
+            {
+              type: "phone",
+              value: `+3464${Math.floor(1000000 + Math.random() * 8999999)}`,
+              isPrimary: true,
+            },
+            {
+              type: "email",
+              value: `propia-${suffix}@example.test`,
+              isPrimary: true,
+            },
+          ],
+        },
       },
     });
     customerIds.push(own.id);
@@ -593,7 +698,7 @@ test("el panel reprograma una reserva validando disponibilidad y auditoría aunq
         slug: `admin-reschedule-${suffix}`,
         priceCents: 2000,
         durationMinutes: 30,
-        bufferMinutes: 0,
+        bufferAfterMinutes: 0,
       },
     });
     serviceId = service.id;
@@ -601,16 +706,27 @@ test("el panel reprograma una reserva validando disponibilidad y auditoría aunq
       data: {
         firstName: "Admin",
         lastName: suffix,
-        services: { connect: { id: service.id } },
       },
     });
     staffId = staff.id;
+    await prisma.staffService.create({
+      data: { staffId, serviceId },
+    });
+    const customerEmail = `admin-cliente-${suffix}@example.test`;
     const customer = await prisma.customer.create({
       data: {
         firstName: "Cliente",
         lastName: suffix,
-        phone: `+3467${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: `admin-cliente-${suffix}@example.test`,
+        contacts: {
+          create: [
+            {
+              type: "phone",
+              value: `+3467${Math.floor(1000000 + Math.random() * 8999999)}`,
+              isPrimary: true,
+            },
+            { type: "email", value: customerEmail, isPrimary: true },
+          ],
+        },
       },
     });
     customerId = customer.id;
@@ -649,7 +765,7 @@ test("el panel reprograma una reserva validando disponibilidad y auditoría aunq
         bookingId: booking.id,
         kind: "booking_reminder",
         dedupeKey: `${booking.id}:reminder:admin-old`,
-        recipient: customer.email!,
+        recipient: customerEmail,
         subject: "Recordatorio antiguo",
         text: "Recordatorio antiguo",
         scheduledFor: new Date(startsAt.getTime() - 30 * 60_000),
@@ -671,12 +787,20 @@ test("el panel reprograma una reserva validando disponibilidad y auditoría aunq
       actorUserId: adminUser.id,
       now,
     });
-    assert.equal(moved.startsAt.getTime(), movedAt.getTime());
+    assert.equal(moved.priceCents, 2000);
+    const movedItem = await prisma.bookingItem.findFirstOrThrow({
+      where: { bookingId: booking.id, fulfillment: { not: "cancelled" } },
+      orderBy: { order: "asc" },
+    });
+    assert.equal(movedItem.startsAt.getTime(), movedAt.getTime());
     const saved = await prisma.booking.findUniqueOrThrow({
       where: { id: booking.id },
-      include: { events: true, notifications: true },
+      include: { events: true, notifications: true, items: true },
     });
-    assert.equal(saved.endsAt.getTime() - saved.startsAt.getTime(), 30 * 60_000);
+    assert.equal(
+      saved.items[0]!.endsAt.getTime() - saved.items[0]!.startsAt.getTime(),
+      30 * 60_000,
+    );
     const modified = saved.events.find((event) => event.type === "modified");
     assert.ok(modified);
     assert.equal(modified.actor, "admin");
@@ -710,7 +834,11 @@ test("el panel reprograma una reserva validando disponibilidad y auditoría aunq
       /ya no está disponible/,
     );
   } finally {
-    if (staffId) await prisma.booking.deleteMany({ where: { staffId } });
+    if (staffId) {
+      await prisma.booking.deleteMany({
+        where: { items: { some: { staffId } } },
+      });
+    }
     if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } });
     if (serviceId) await prisma.service.deleteMany({ where: { id: serviceId } });
     if (customerId) await prisma.customer.deleteMany({ where: { id: customerId } });
@@ -753,12 +881,21 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
       },
     });
 
+    const customerEmail = `invitado-${suffix}@example.test`;
     const customer = await prisma.customer.create({
       data: {
         firstName: "Invitado",
         lastName: suffix,
-        phone: `+3468${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: `invitado-${suffix}@example.test`,
+        contacts: {
+          create: [
+            {
+              type: "phone",
+              value: `+3468${Math.floor(1000000 + Math.random() * 8999999)}`,
+              isPrimary: true,
+            },
+            { type: "email", value: customerEmail, isPrimary: true },
+          ],
+        },
       },
     });
     customerIds.push(customer.id);
@@ -770,7 +907,7 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
     });
     assert.equal(linkedCustomer.userId, invited.userId);
     const pending = await getPendingInvitation(invited.token);
-    assert.equal(pending?.user.email, customer.email);
+    assert.equal(pending?.user.email, customerEmail);
     assert.equal(pending?.user.emailVerified, false);
 
     await assert.rejects(
@@ -812,7 +949,7 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
     assert.equal(acceptedLink.status, "verified");
     assert.equal(acceptedLink.method, "invitation");
     const verifiedContact = await prisma.customerContact.findFirst({
-      where: { customerId: customer.id, type: "email", value: customer.email! },
+      where: { customerId: customer.id, type: "email", value: customerEmail },
     });
     assert.ok(verifiedContact?.verifiedAt);
     assert.equal(await getPendingInvitation(token), null);
@@ -839,8 +976,16 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
       data: {
         firstName: "Segundo",
         lastName: suffix,
-        phone: `+3469${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: customer.email!,
+        contacts: {
+          create: [
+            {
+              type: "phone",
+              value: `+3469${Math.floor(1000000 + Math.random() * 8999999)}`,
+              isPrimary: true,
+            },
+            { type: "email", value: customerEmail, isPrimary: true },
+          ],
+        },
       },
     });
     customerIds.push(second.id);
@@ -849,7 +994,7 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
       linkCustomerAccount(
         prisma,
         second.id,
-        customer.email!.toUpperCase(),
+        customerEmail.toUpperCase(),
         actorId,
       ),
       /no está verificado/,
@@ -858,20 +1003,20 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
       where: {
         customerId: second.id,
         type: "email",
-        value: customer.email!,
+        value: customerEmail,
       },
       data: { verifiedAt: new Date(), verificationSource: "test" },
     });
     const linked = await linkCustomerAccount(
       prisma,
       second.id,
-      customer.email!.toUpperCase(),
+      customerEmail.toUpperCase(),
       actorId,
     );
     assert.equal(linked.userId, invited.userId);
     assert.equal(linked.verified, true);
     await assert.rejects(
-      linkCustomerAccount(prisma, customer.id, customer.email!, actorId),
+      linkCustomerAccount(prisma, customer.id, customerEmail, actorId),
       /ya está vinculada a otro cliente/,
     );
 
@@ -880,8 +1025,20 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
       data: {
         firstName: "Pendiente",
         lastName: suffix,
-        phone: `+3463${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: `pendiente-${suffix}@example.test`,
+        contacts: {
+          create: [
+            {
+              type: "phone",
+              value: `+3463${Math.floor(1000000 + Math.random() * 8999999)}`,
+              isPrimary: true,
+            },
+            {
+              type: "email",
+              value: `pendiente-${suffix}@example.test`,
+              isPrimary: true,
+            },
+          ],
+        },
       },
     });
     customerIds.push(pendingCustomer.id);
@@ -925,5 +1082,157 @@ test("invitación de cliente: crear acceso, activar con token, vincular y desvin
       await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     }
     await prisma.user.deleteMany({ where: { id: actorId } });
+  }
+});
+
+test("reserva online rechaza profesional con publiclyBookable=false y permite con true", async () => {
+  const previousSettings = await prisma.businessSettings.findUnique({ where: { id: 1 } });
+  const previousHours = await prisma.businessHour.findMany();
+  const suffix = randomUUID().slice(0, 8);
+  let staffId = "";
+  let serviceId = "";
+  let customerId = "";
+
+  try {
+    await prisma.businessHour.deleteMany();
+    await prisma.businessSettings.upsert({
+      where: { id: 1 },
+      update: {
+        timezone: "Europe/Madrid",
+        slotMinutes: 15,
+        minLeadMinutes: 0,
+        maxLeadDays: 365,
+        gapMinutes: 0,
+        autoConfirm: true,
+        onlineBooking: true,
+      },
+      create: {
+        id: 1,
+        name: "Prueba publiclyBookable",
+        timezone: "Europe/Madrid",
+        slotMinutes: 15,
+        minLeadMinutes: 0,
+        maxLeadDays: 365,
+        gapMinutes: 0,
+        autoConfirm: true,
+        onlineBooking: true,
+      },
+    });
+
+    const date = dateInTimeZone(new Date(Date.now() + 3 * 86_400_000), "Europe/Madrid");
+    const dayOfWeek = Temporal.PlainDate.from(date).dayOfWeek % 7;
+    await prisma.businessHour.create({
+      data: { dayOfWeek, opensMinute: 3 * 60, closesMinute: 4 * 60 },
+    });
+    const startsAt = localTimeToInstant(date, 3 * 60, "Europe/Madrid");
+
+    const service = await prisma.service.create({
+      data: {
+        name: `Servicio no publico ${suffix}`,
+        slug: `publicly-bookable-${suffix}`,
+        priceCents: 1500,
+        durationMinutes: 30,
+        bufferAfterMinutes: 0,
+        bookableOnline: true,
+      },
+      select: { id: true },
+    });
+    serviceId = service.id;
+    const staff = await prisma.staff.create({
+      data: {
+        firstName: "Solo",
+        lastName: `Interno ${suffix}`,
+        publiclyBookable: false,
+      },
+      select: { id: true },
+    });
+    staffId = staff.id;
+    await prisma.staffService.create({
+      data: { staffId, serviceId },
+    });
+    const customer = await prisma.customer.create({
+      data: {
+        firstName: "Cliente",
+        lastName: suffix,
+        contacts: {
+          create: [
+            {
+              type: "phone",
+              value: `+3464${Math.floor(1000000 + Math.random() * 8999999)}`,
+              isPrimary: true,
+            },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    customerId = customer.id;
+
+    await assert.rejects(
+      createBooking({
+        customerId,
+        staffId,
+        serviceId,
+        startsAt,
+        source: "online",
+      }),
+      (error: unknown) =>
+        error instanceof BookingError &&
+        /no está disponible para reservas online/.test(error.message),
+    );
+    assert.equal(
+      await prisma.booking.count({
+        where: { customerId, items: { some: { staffId } } },
+      }),
+      0,
+    );
+
+    await prisma.staff.update({
+      where: { id: staffId },
+      data: { publiclyBookable: true },
+    });
+    const booking = await createBooking({
+      customerId,
+      staffId,
+      serviceId,
+      startsAt,
+      source: "online",
+    });
+    assert.equal(booking.source, "online");
+    assert.equal(
+      await prisma.booking.count({
+        where: { customerId, items: { some: { staffId } } },
+      }),
+      1,
+    );
+  } finally {
+    if (staffId || customerId) {
+      await prisma.booking.deleteMany({
+        where: {
+          OR: [
+            ...(staffId ? [{ items: { some: { staffId } } }] : []),
+            ...(customerId ? [{ customerId }] : []),
+          ],
+        },
+      });
+    }
+    if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } });
+    if (serviceId) await prisma.service.deleteMany({ where: { id: serviceId } });
+    if (customerId) await prisma.customer.deleteMany({ where: { id: customerId } });
+    await prisma.businessHour.deleteMany();
+    if (previousHours.length > 0) await prisma.businessHour.createMany({ data: previousHours });
+    if (previousSettings) {
+      const { id, createdAt, updatedAt, ...restore } = previousSettings;
+      void id;
+      void createdAt;
+      void updatedAt;
+      await prisma.businessSettings.update({
+        where: { id: 1 },
+        data: restore as Prisma.BusinessSettingsUncheckedUpdateInput,
+      });
+    } else {
+      await prisma.businessSettings.deleteMany({ where: { id: 1 } });
+    }
+    await prisma.$disconnect();
   }
 });

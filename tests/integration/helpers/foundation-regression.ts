@@ -1,8 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Temporal } from "@js-temporal/polyfill";
 // @ts-expect-error pg no incluye declaraciones de tipos en este proyecto.
 import { Client } from "pg";
-import { Temporal } from "@js-temporal/polyfill";
 
 import { localTimeToInstant } from "../../../src/domain/availability";
 
@@ -13,25 +15,45 @@ export interface Queryable {
   ): Promise<{ rows: Array<Record<string, unknown>> }>;
 }
 
-export const LEGACY_DATE = "2027-03-08";
-export const LEGACY_TIMEZONE = "Europe/Madrid";
-export const LEGACY_NOW = new Date("2026-12-26T07:00:00.000Z");
+export const BASELINE_MIGRATION = "20261228120000_bookingcore_1_0_baseline";
+export const CLEAN_DATE = "2027-03-08";
+export const CLEAN_TIMEZONE = "Europe/Madrid";
+export const CLEAN_NOW = new Date("2026-12-26T07:00:00.000Z");
 
-export interface LegacyFixture {
+const FIXTURE_CREATED_AT = new Date("2026-12-01T09:00:00.000Z");
+const FIXTURE_POLICY_SQL = `'{"fixture":true}'::jsonb`;
+
+function iso(value: Date): string {
+  return value.toISOString();
+}
+
+export interface CleanFixture {
   suffix: string;
   date: string;
   nextDate: string;
   dayOfWeek: number;
   serviceId: string;
   service2Id: string;
+  variantId: string;
+  packId: string;
   staffId: string;
   staff2Id: string;
+  resourceExclusiveId: string;
+  resourceSharedId: string;
+  seriesId: string;
+  groupSessionId: string;
+  holdId: string;
+  gapId: string;
+  waitlistId: string;
   customerIds: { primary: string; shared: string; third: string };
-  bookingIds: Record<string, string>;
-  service1: {
-    id: string;
-    durationMinutes: number;
-    bufferMinutes: number;
+  bookingIds: {
+    simple: string;
+    multi: string;
+    pack: string;
+    resourceOnly: string;
+    resourceShared: string;
+    series: string;
+    cancelled: string;
   };
   settings: {
     timezone: string;
@@ -43,324 +65,785 @@ export interface LegacyFixture {
   sharedPhone: string;
 }
 
-function iso(value: Date): string {
-  return value.toISOString();
-}
-
-export async function seedLegacyFixture(
+/**
+ * Semilla representativa del modelo definitivo 1.0: todas las modalidades
+ * (simple, multi-item, pack, resource-only, recurso compartido, serie, grupo,
+ * lista de espera, hold, gap y cancelada) cumplen las invariantes verificadas
+ * por `verifyMigrationData`.
+ */
+export async function seedCleanFixture(
   db: Queryable,
   suffix = randomUUID().slice(0, 8),
-): Promise<LegacyFixture> {
-  const date = LEGACY_DATE;
+): Promise<CleanFixture> {
+  const date = CLEAN_DATE;
   const nextDate = Temporal.PlainDate.from(date).add({ days: 1 }).toString();
   const dayOfWeek = Temporal.PlainDate.from(date).dayOfWeek % 7;
+  const at = (day: string, minute: number) =>
+    localTimeToInstant(day, minute, CLEAN_TIMEZONE);
+
   const serviceId = `svc1-${suffix}`;
   const service2Id = `svc2-${suffix}`;
+  const variantId = `var1-${suffix}`;
+  const packId = `pack1-${suffix}`;
   const staffId = `stf1-${suffix}`;
   const staff2Id = `stf2-${suffix}`;
+  const staffService1Id = `ss1-${suffix}`;
+  const staffService2Id = `ss2-${suffix}`;
+  const staffService3Id = `ss3-${suffix}`;
+  const staffServiceVariantId = `ssv1-${suffix}`;
+  const resourceExclusiveId = `resx-${suffix}`;
+  const resourceSharedId = `ress-${suffix}`;
   const customerPrimary = `cus1-${suffix}`;
   const customerShared = `cus2-${suffix}`;
   const customerThird = `cus3-${suffix}`;
   const sharedPhone = `+34600111${suffix.slice(0, 3)}`;
-  const createdAt = new Date("2026-12-01T09:00:00.000Z");
+  const bookingIds = {
+    simple: `bk-simple-${suffix}`,
+    multi: `bk-multi-${suffix}`,
+    pack: `bk-pack-${suffix}`,
+    resourceOnly: `bk-res-${suffix}`,
+    resourceShared: `bk-shared-${suffix}`,
+    series: `bk-series-${suffix}`,
+    cancelled: `bk-cancel-${suffix}`,
+  };
+  const seriesId = `ser-${suffix}`;
+  const groupSessionId = `gs-${suffix}`;
+  const groupEnrollmentId = `gse-${suffix}`;
+  const holdId = `hold-${suffix}`;
+  const gapId = `gap-${suffix}`;
+  const waitlistId = `wait-${suffix}`;
+  const createdAt = FIXTURE_CREATED_AT;
 
   await db.query(
     `INSERT INTO "BusinessSettings"
       ("id","name","timezone","currency","slotMinutes","minLeadMinutes",
        "maxLeadDays","gapMinutes","autoConfirm","allowCancellation",
        "allowRescheduling","cancellationMinutes","reschedulingMinutes",
+       "seriesMaxOccurrences","pendingExpiryMinutes","waitlistOfferMinutes",
        "updatedAt")
-     VALUES (1,$1,$2,'EUR',15,60,365,5,true,true,true,60,60,$3)`,
-    ["Fixture legacy", LEGACY_TIMEZONE, createdAt],
+     VALUES (1,'Fixture limpia 1.0',$1,'EUR',15,60,365,5,true,true,true,60,60,5,30,30,$2)`,
+    [CLEAN_TIMEZONE, createdAt],
   );
-  await db.query(
-    `INSERT INTO "BusinessHour" ("id","dayOfWeek","opensMinute","closesMinute")
-     VALUES ($1,$2,540,1080)`,
-    [`bh-${suffix}`, dayOfWeek],
-  );
+  for (let day = 0; day < 7; day += 1) {
+    await db.query(
+      `INSERT INTO "BusinessHour" ("id","dayOfWeek","opensMinute","closesMinute")
+       VALUES ($1,$2,480,1200)`,
+      [`bh-${day}-${suffix}`, day],
+    );
+  }
 
   await db.query(
     `INSERT INTO "Service"
-      ("id","name","slug","priceCents","durationMinutes","bufferMinutes",
-       "active","displayOrder","updatedAt")
+      ("id","name","slug","priceCents","durationMinutes","bufferBeforeMinutes",
+       "bufferAfterMinutes","active","bookableOnline","displayOrder","translations","updatedAt")
      VALUES
-      ($1,'Corte legacy',$2,2500,40,10,true,1,$4),
-      ($3,'Color legacy',$5,6000,90,15,true,2,$4)`,
+      ($1,'Corte limpio',$2,2500,40,0,10,true,true,1,'{}'::jsonb,$5),
+      ($3,'Color limpio',$4,6000,90,5,15,true,true,2,'{}'::jsonb,$5)`,
     [
       serviceId,
-      `legacy-corte-${suffix}`,
+      `clean-corte-${suffix}`,
       service2Id,
+      `clean-color-${suffix}`,
       createdAt,
-      `legacy-color-${suffix}`,
     ],
+  );
+  await db.query(
+    `INSERT INTO "ServiceVariant"
+      ("id","serviceId","name","slug","priceCents","durationMinutes",
+       "bufferBeforeMinutes","bufferAfterMinutes","active","displayOrder","translations","updatedAt")
+     VALUES ($1,$2,'Variante limpia',$3,3000,45,0,10,true,1,'{}'::jsonb,$4)`,
+    [variantId, serviceId, `variante-${suffix}`, createdAt],
   );
   await db.query(
     `INSERT INTO "Staff"
-      ("id","firstName","lastName","active","publiclyBookable","updatedAt")
+      ("id","firstName","lastName","active","publiclyBookable","displayOrder","updatedAt")
      VALUES
-      ($1,'Ana','Legacy',true,true,$3),
-      ($2,'Luis','Legacy',true,true,$3)`,
+      ($1,'Ana','Limpia',true,true,1,$3),
+      ($2,'Luis','Limpio',true,true,2,$3)`,
     [staffId, staff2Id, createdAt],
   );
   await db.query(
-    `INSERT INTO "_ServiceToStaff" ("A","B") VALUES ($1,$2), ($3,$2), ($1,$4)`,
-    [serviceId, staffId, service2Id, staff2Id],
+    `INSERT INTO "StaffService" ("id","staffId","serviceId","enabled","updatedAt")
+     VALUES
+      ($1,$4,$6,true,$7),
+      ($2,$4,$5,true,$7),
+      ($3,$8,$5,true,$7)`,
+    [
+      staffService1Id,
+      staffService2Id,
+      staffService3Id,
+      staffId,
+      service2Id,
+      serviceId,
+      createdAt,
+      staff2Id,
+    ],
+  );
+  await db.query(
+    `INSERT INTO "StaffServiceVariant"
+      ("id","staffServiceId","variantId","enabled","priceCents","updatedAt")
+     VALUES ($1,$2,$3,true,3500,$4)`,
+    [staffServiceVariantId, staffService1Id, variantId, createdAt],
   );
   await db.query(
     `INSERT INTO "StaffHour" ("id","staffId","dayOfWeek","opensMinute","closesMinute")
-     VALUES ($1,$2,$3,600,840)`,
+     VALUES ($1,$2,$3,540,1080)`,
     [`sh-${suffix}`, staffId, dayOfWeek],
   );
+
+  await db.query(
+    `INSERT INTO "Pack"
+      ("id","name","slug","pricingMode","fixedPriceCents","divisible","active",
+       "displayOrder","translations","updatedAt")
+     VALUES ($1,'Pack limpio',$2,'sum',NULL,false,true,1,'{}'::jsonb,$3)`,
+    [packId, `pack-${suffix}`, createdAt],
+  );
+  await db.query(
+    `INSERT INTO "PackItem"
+      ("id","packId","serviceId","variantId","quantity","order","updatedAt")
+     VALUES ($1,$2,$3,$4,1,1,$5)`,
+    [`pi-${suffix}`, packId, serviceId, variantId, createdAt],
+  );
+
+  await db.query(
+    `INSERT INTO "Resource"
+      ("id","name","slug","kind","capacity","active","displayOrder","updatedAt")
+     VALUES
+      ($1,'Sillón limpio',$2,'exclusive',1,true,1,$5),
+      ($3,'Lavacabezas limpio',$4,'shared',3,true,2,$5)`,
+    [
+      resourceExclusiveId,
+      `sillon-${suffix}`,
+      resourceSharedId,
+      `lavacabezas-${suffix}`,
+      createdAt,
+    ],
+  );
+
   await db.query(
     `INSERT INTO "Customer"
-      ("id","firstName","lastName","phone","email","updatedAt")
+      ("id","firstName","lastName","active","identityStatus","updatedAt")
      VALUES
-      ($1,'Cliente','Uno',$4,$5,$7),
-      ($2,'Cliente','Dos',$4,NULL,$7),
-      ($3,'Cliente','Tres',$6,$8,$7)`,
+      ($1,'Cliente','Uno',true,'unverified',$4),
+      ($2,'Cliente','Dos',true,'unverified',$4),
+      ($3,'Cliente','Tres',true,'unverified',$4)`,
+    [customerPrimary, customerShared, customerThird, createdAt],
+  );
+  const contacts = [
+    [`cc-p1-${suffix}`, customerPrimary, "phone", sharedPhone],
+    [`cc-e1-${suffix}`, customerPrimary, "email", `clean1-${suffix}@example.test`],
+    [`cc-p2-${suffix}`, customerShared, "phone", sharedPhone],
+    [`cc-e2-${suffix}`, customerShared, "email", `clean2-${suffix}@example.test`],
     [
-      customerPrimary,
-      customerShared,
+      `cc-p3-${suffix}`,
       customerThird,
-      sharedPhone,
-      `legacy1-${suffix}@example.test`,
+      "phone",
       `+34600113${suffix.slice(0, 3)}`,
-      createdAt,
-      `legacy3-${suffix}@example.test`,
     ],
-  );
-
-  const nextStart = localTimeToInstant(nextDate, 9 * 60 + 30, LEGACY_TIMEZONE);
-  await db.query(
-    `INSERT INTO "StaffAbsence" ("id","staffId","kind","startsAt","endsAt","notes")
-     VALUES ($1,$2,'absence',$3,$4,'Fixture legacy')`,
-    [
-      `abs-${suffix}`,
-      staffId,
-      iso(nextStart),
-      iso(new Date(nextStart.getTime() + 60 * 60_000)),
-    ],
-  );
-  const nextBlock = localTimeToInstant(nextDate, 11 * 60, LEGACY_TIMEZONE);
-  await db.query(
-    `INSERT INTO "ManualBlock" ("id","staffId","startsAt","endsAt","reason")
-     VALUES ($1,$2,$3,$4,'Fixture legacy')`,
-    [
-      `blk-${suffix}`,
-      staffId,
-      iso(nextBlock),
-      iso(new Date(nextBlock.getTime() + 60 * 60_000)),
-    ],
-  );
-  const nextClosure = localTimeToInstant(nextDate, 13 * 60, LEGACY_TIMEZONE);
-  await db.query(
-    `INSERT INTO "BusinessClosure" ("id","startsAt","endsAt","reason")
-     VALUES ($1,$2,$3,'Fixture legacy')`,
-    [
-      `cls-${suffix}`,
-      iso(nextClosure),
-      iso(new Date(nextClosure.getTime() + 60 * 60_000)),
-    ],
-  );
-
-  const bookingSpecs = [
-    {
-      key: "pending",
-      start: 10 * 60,
-      duration: 40,
-      buffer: 10,
-      price: 2500,
-      status: "pending",
-      source: "online",
-      staffId,
-      serviceId,
-      customerId: customerPrimary,
-      notes: { customer: "Nota cliente", internal: null as string | null },
-    },
-    {
-      key: "confirmed",
-      start: 11 * 60,
-      duration: 40,
-      buffer: 10,
-      price: 2500,
-      status: "confirmed",
-      source: "manual",
-      staffId,
-      serviceId,
-      customerId: customerShared,
-      notes: { customer: null as string | null, internal: "Nota interna" },
-    },
-    {
-      key: "inProgress",
-      start: 12 * 60,
-      duration: 40,
-      buffer: 10,
-      price: 2500,
-      status: "in_progress",
-      source: "manual",
-      staffId,
-      serviceId,
-      customerId: customerThird,
-      notes: { customer: null as string | null, internal: null as string | null },
-    },
-    {
-      key: "cancelled",
-      start: 13 * 60,
-      duration: 40,
-      buffer: 10,
-      price: 2500,
-      status: "cancelled",
-      source: "online",
-      staffId,
-      serviceId,
-      customerId: customerPrimary,
-      notes: { customer: null as string | null, internal: null as string | null },
-    },
-    {
-      key: "completed",
-      start: 15 * 60,
-      duration: 40,
-      buffer: 10,
-      price: 2500,
-      status: "completed",
-      source: "manual",
-      staffId,
-      serviceId,
-      customerId: customerThird,
-      notes: { customer: null as string | null, internal: null as string | null },
-    },
-    {
-      key: "noShow",
-      start: 16 * 60,
-      duration: 40,
-      buffer: 10,
-      price: 2500,
-      status: "no_show",
-      source: "manual",
-      staffId,
-      serviceId,
-      customerId: customerShared,
-      notes: { customer: null as string | null, internal: null as string | null },
-    },
-    {
-      key: "service2",
-      start: 10 * 60,
-      duration: 90,
-      buffer: 15,
-      price: 6000,
-      status: "confirmed",
-      source: "phone",
-      staffId: staff2Id,
-      serviceId: service2Id,
-      customerId: customerShared,
-      notes: { customer: null as string | null, internal: null as string | null },
-    },
+    [`cc-e3-${suffix}`, customerThird, "email", `clean3-${suffix}@example.test`],
   ] as const;
-
-  const bookingIds: Record<string, string> = {};
-  for (const spec of bookingSpecs) {
-    const id = `bk-${spec.key.toLowerCase()}-${suffix}`;
-    bookingIds[spec.key] = id;
-    const startsAt = localTimeToInstant(date, spec.start, LEGACY_TIMEZONE);
-    const endsAt = new Date(startsAt.getTime() + spec.duration * 60_000);
-    const occupiedUntil = new Date(
-      endsAt.getTime() + spec.buffer * 60_000,
+  for (const [id, customerId, type, value] of contacts) {
+    await db.query(
+      `INSERT INTO "CustomerContact"
+        ("id","customerId","type","value","isPrimary","updatedAt")
+       VALUES ($1,$2,$3::"CustomerContactType",$4,true,$5)`,
+      [id, customerId, type, value, createdAt],
     );
+  }
+
+  await db.query(
+    `INSERT INTO "Series"
+      ("id","name","customerId","serviceId","staffId","frequency","intervalCount",
+       "startDate","endDate","count","monthMissingPolicy","timeOfDayMinute",
+       "durationMinutes","source","status","maxOccurrences","config","updatedAt")
+     VALUES ($1,'Serie limpia',$2,$3,$4,'weekly',1,$5,NULL,2,'omit',600,40,'manual','active',5,'{}'::jsonb,$6)`,
+    [
+      seriesId,
+      customerPrimary,
+      serviceId,
+      staffId,
+      new Date(`${nextDate}T00:00:00.000Z`),
+      createdAt,
+    ],
+  );
+
+  await db.query(
+    `INSERT INTO "GroupSession"
+      ("id","name","serviceId","staffId","startsAt","endsAt","capacityMin",
+       "capacityMax","priceMode","priceCents","currency","visibility","active","updatedAt")
+     VALUES ($1,'Sesión limpia',$2,$3,$4,$5,2,3,'per_place',1500,'EUR','open',true,$6)`,
+    [
+      groupSessionId,
+      serviceId,
+      staffId,
+      at(date, 16 * 60),
+      at(date, 17 * 60),
+      createdAt,
+    ],
+  );
+  await db.query(
+    `INSERT INTO "GroupSessionEnrollment"
+      ("id","sessionId","customerId","status","seatsCount","totalPriceCents","updatedAt")
+     VALUES ($1,$2,$3,'pending',2,3000,$4)`,
+    [groupEnrollmentId, groupSessionId, customerThird, createdAt],
+  );
+  await db.query(
+    `INSERT INTO "GroupSessionSeat"
+      ("id","sessionId","enrollmentId","seatNumber","status","updatedAt")
+     VALUES
+      ($1,$3,$4,1,'held',$5),
+      ($2,$3,$4,2,'held',$5)`,
+    [
+      `gss1-${suffix}`,
+      `gss2-${suffix}`,
+      groupSessionId,
+      groupEnrollmentId,
+      createdAt,
+    ],
+  );
+
+  await db.query(
+    `INSERT INTO "WaitlistEntry"
+      ("id","customerId","targetType","serviceId","partySize","status","updatedAt")
+     VALUES ($1,$2,'service',$3,1,'waiting',$4)`,
+    [waitlistId, customerThird, serviceId, createdAt],
+  );
+
+  await db.query(
+    `INSERT INTO "Hold"
+      ("id","customerId","staffId","kind","startsAt","endsAt","expiresAt","status","reason","updatedAt")
+     VALUES ($1,$2,$3,'general',$4,$5,$6,'active','Hold de fixture',$7)`,
+    [
+      holdId,
+      customerPrimary,
+      staffId,
+      at(date, 17 * 60),
+      at(date, 17 * 60 + 30),
+      new Date("2030-01-01T00:00:00.000Z"),
+      createdAt,
+    ],
+  );
+
+  const insertBooking = async (input: {
+    id: string;
+    reference: string;
+    customerId: string;
+    priceCents: number;
+    commercialStatus: "pending" | "confirmed" | "cancelled" | "expired";
+    fulfillmentStatus:
+      | "scheduled"
+      | "in_progress"
+      | "completed"
+      | "no_show"
+      | "interrupted"
+      | "cancelled";
+    packId?: string | null;
+    seriesId?: string | null;
+    occurrenceKey?: string | null;
+    cancelledAt?: Date | null;
+    cancellationReason?: string | null;
+  }) => {
     await db.query(
       `INSERT INTO "Booking"
-        ("id","reference","customerId","staffId","serviceId","startsAt",
-         "endsAt","occupiedUntil","durationMinutes","priceCents","bufferMinutes",
-         "status","source","customerNotes","internalNotes","cancellationReason",
-         "cancelledAt","createdAt","updatedAt")
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+        ("id","reference","customerId","priceCents","commercialStatus",
+         "fulfillmentStatus","currency","policySnapshot","source","packId",
+         "seriesId","occurrenceKey","cancellationReason","cancelledAt",
+         "createdAt","updatedAt")
+       VALUES ($1,$2,$3,$4,$5::"BookingCommercialStatus",
+         $6::"BookingFulfillmentStatus",'EUR',${FIXTURE_POLICY_SQL},'manual',
+         $7,$8,$9,$10,$11,$12,$12)`,
       [
-        id,
-        `LEG-${spec.key.toUpperCase()}-${suffix.toUpperCase()}`,
-        spec.customerId,
-        spec.staffId,
-        spec.serviceId,
-        iso(startsAt),
-        iso(endsAt),
-        iso(occupiedUntil),
-        spec.duration,
-        spec.price,
-        spec.buffer,
-        spec.status,
-        spec.source,
-        spec.notes.customer,
-        spec.notes.internal,
-        spec.key === "cancelled" ? "Prueba cancelación" : null,
-        spec.key === "cancelled" ? iso(createdAt) : null,
-        iso(createdAt),
+        input.id,
+        input.reference,
+        input.customerId,
+        input.priceCents,
+        input.commercialStatus,
+        input.fulfillmentStatus,
+        input.packId ?? null,
+        input.seriesId ?? null,
+        input.occurrenceKey ?? null,
+        input.cancellationReason ?? null,
+        input.cancelledAt ?? null,
         iso(createdAt),
       ],
     );
-  }
+  };
 
-  const confirmedStart = localTimeToInstant(date, 11 * 60, LEGACY_TIMEZONE);
-  const cancelledStart = localTimeToInstant(date, 13 * 60, LEGACY_TIMEZONE);
-  const pendingStart = localTimeToInstant(date, 10 * 60, LEGACY_TIMEZONE);
-  const events = [
-    {
-      id: `evt-created-pending-${suffix}`,
-      bookingId: bookingIds.pending,
-      type: "created",
-      actor: "system",
-      toStartsAt: pendingStart,
-      reason: null,
-    },
-    {
-      id: `evt-created-confirmed-${suffix}`,
-      bookingId: bookingIds.confirmed,
-      type: "created",
-      actor: "customer",
-      toStartsAt: confirmedStart,
-      reason: "Reserva online",
-    },
-    {
-      id: `evt-confirmed-${suffix}`,
-      bookingId: bookingIds.confirmed,
-      type: "confirmed",
-      actor: "admin",
-      toStartsAt: confirmedStart,
-      reason: "Confirmada",
-    },
-    {
-      id: `evt-cancelled-${suffix}`,
-      bookingId: bookingIds.cancelled,
-      type: "cancelled",
-      actor: "customer",
-      toStartsAt: cancelledStart,
-      reason: "Prueba cancelación",
-    },
-  ];
-  for (const event of events) {
+  const insertItem = async (input: {
+    id: string;
+    bookingId: string;
+    serviceId: string;
+    staffId: string | null;
+    order: number;
+    startsAt: Date;
+    endsAt: Date;
+    durationMinutes: number;
+    bufferBeforeMinutes: number;
+    bufferAfterMinutes: number;
+    gapMinutes: number;
+    priceCents: number;
+    serviceName: string;
+    staffName: string | null;
+    fulfillment?: "scheduled" | "cancelled";
+    cancelledAt?: Date | null;
+  }) => {
     await db.query(
-      `INSERT INTO "BookingEvent"
-        ("id","bookingId","type","actor","toStartsAt","reason","createdAt")
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      `INSERT INTO "BookingItem"
+        ("id","bookingId","serviceId","staffId","order","startsAt","endsAt",
+         "originalStartsAt","originalEndsAt","durationMinutes",
+         "bufferBeforeMinutes","bufferAfterMinutes","gapMinutes","priceCents",
+         "currency","serviceNameSnapshot","staffNameSnapshot","policySnapshot",
+         "fulfillment","cancelledAt","cancellationReason","createdAt","updatedAt")
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$6,$7,$8,$9,$10,$11,$12,'EUR',$13,$14,
+         ${FIXTURE_POLICY_SQL},$15::"BookingFulfillmentStatus",$16,$17,$18,$18)`,
       [
-        event.id,
-        event.bookingId,
-        event.type,
-        event.actor,
-        iso(event.toStartsAt),
-        event.reason,
+        input.id,
+        input.bookingId,
+        input.serviceId,
+        input.staffId,
+        input.order,
+        iso(input.startsAt),
+        iso(input.endsAt),
+        input.durationMinutes,
+        input.bufferBeforeMinutes,
+        input.bufferAfterMinutes,
+        input.gapMinutes,
+        input.priceCents,
+        input.serviceName,
+        input.staffName,
+        input.fulfillment ?? "scheduled",
+        input.cancelledAt ? iso(input.cancelledAt) : null,
+        input.fulfillment === "cancelled" ? "Cancelada en fixture" : null,
         iso(createdAt),
       ],
     );
-  }
+  };
+
+  // 1) Simple (un item, staff + allocation + envelope).
+  const simpleStart = at(date, 10 * 60);
+  const simpleEnd = at(date, 10 * 60 + 40);
+  await insertBooking({
+    id: bookingIds.simple,
+    reference: `CLEAN-SIMPLE-${suffix.toUpperCase()}`,
+    customerId: customerPrimary,
+    priceCents: 2500,
+    commercialStatus: "confirmed",
+    fulfillmentStatus: "scheduled",
+  });
+  await insertItem({
+    id: `bi-simple-${suffix}`,
+    bookingId: bookingIds.simple,
+    serviceId,
+    staffId,
+    order: 1,
+    startsAt: simpleStart,
+    endsAt: simpleEnd,
+    durationMinutes: 40,
+    bufferBeforeMinutes: 0,
+    bufferAfterMinutes: 10,
+    gapMinutes: 5,
+    priceCents: 2500,
+    serviceName: "Corte limpio",
+    staffName: "Ana Limpia",
+  });
   await db.query(
-    `INSERT INTO "NotificationMessage"
-      ("id","bookingId","kind","dedupeKey","recipient","subject","text",
-       "status","scheduledFor","createdAt","updatedAt")
-     VALUES ($1,$2,'booking_created',$3,$4,'Reserva confirmada',
-             'Contenido de prueba','pending',$5,$5,$5)`,
+    `INSERT INTO "StaffAllocation"
+      ("id","bookingId","bookingItemId","staffId","occupiedFrom","occupiedUntil","updatedAt")
+     VALUES ($1,$2,$3,$4,$5,$6,$7)`,
     [
-      `notif-${suffix}`,
-      bookingIds.confirmed,
-      `legacy-notif-${suffix}`,
-      `legacy1-${suffix}@example.test`,
+      `sa-simple-${suffix}`,
+      bookingIds.simple,
+      `bi-simple-${suffix}`,
+      staffId,
+      iso(simpleStart),
+      iso(at(date, 10 * 60 + 50)),
+      iso(createdAt),
+    ],
+  );
+  await db.query(
+    `INSERT INTO "BookingEnvelope"
+      ("id","bookingId","staffId","envelopeFrom","envelopeUntil","gapMinutes","updatedAt")
+     VALUES ($1,$2,$3,$4,$5,5,$6)`,
+    [
+      `env-simple-${suffix}`,
+      bookingIds.simple,
+      staffId,
+      iso(simpleStart),
+      iso(at(date, 10 * 60 + 55)),
+      iso(createdAt),
+    ],
+  );
+
+  // 2) Multi-item secuencial con dos allocations activas no solapadas.
+  const multiStart1 = at(date, 11 * 60);
+  const multiEnd1 = at(date, 11 * 60 + 40);
+  const multiStart2 = at(date, 12 * 60);
+  const multiEnd2 = at(date, 12 * 60 + 90);
+  await insertBooking({
+    id: bookingIds.multi,
+    reference: `CLEAN-MULTI-${suffix.toUpperCase()}`,
+    customerId: customerShared,
+    priceCents: 8500,
+    commercialStatus: "confirmed",
+    fulfillmentStatus: "scheduled",
+  });
+  await insertItem({
+    id: `bi-multi-1-${suffix}`,
+    bookingId: bookingIds.multi,
+    serviceId,
+    staffId,
+    order: 1,
+    startsAt: multiStart1,
+    endsAt: multiEnd1,
+    durationMinutes: 40,
+    bufferBeforeMinutes: 0,
+    bufferAfterMinutes: 10,
+    gapMinutes: 5,
+    priceCents: 2500,
+    serviceName: "Corte limpio",
+    staffName: "Ana Limpia",
+  });
+  await insertItem({
+    id: `bi-multi-2-${suffix}`,
+    bookingId: bookingIds.multi,
+    serviceId: service2Id,
+    staffId,
+    order: 2,
+    startsAt: multiStart2,
+    endsAt: multiEnd2,
+    durationMinutes: 90,
+    bufferBeforeMinutes: 5,
+    bufferAfterMinutes: 15,
+    gapMinutes: 5,
+    priceCents: 6000,
+    serviceName: "Color limpio",
+    staffName: "Ana Limpia",
+  });
+  await db.query(
+    `INSERT INTO "StaffAllocation"
+      ("id","bookingId","bookingItemId","staffId","occupiedFrom","occupiedUntil","updatedAt")
+     VALUES
+      ($1,$3,$4,$5,$6,$7,$11),
+      ($2,$3,$8,$5,$9,$10,$11)`,
+    [
+      `sa-multi-1-${suffix}`,
+      `sa-multi-2-${suffix}`,
+      bookingIds.multi,
+      `bi-multi-1-${suffix}`,
+      staffId,
+      iso(multiStart1),
+      iso(at(date, 11 * 60 + 50)),
+      `bi-multi-2-${suffix}`,
+      iso(at(date, 11 * 60 + 55)),
+      iso(at(date, 12 * 60 + 90 + 15)),
+      iso(createdAt),
+    ],
+  );
+  await db.query(
+    `INSERT INTO "BookingEnvelope"
+      ("id","bookingId","staffId","envelopeFrom","envelopeUntil","gapMinutes","updatedAt")
+     VALUES ($1,$2,$3,$4,$5,5,$6)`,
+    [
+      `env-multi-${suffix}`,
+      bookingIds.multi,
+      staffId,
+      iso(multiStart1),
+      iso(at(date, 12 * 60 + 90 + 15 + 5)),
+      iso(createdAt),
+    ],
+  );
+
+  // 3) Pack con snapshot completo y envelope extendido.
+  const packStart = at(date, 14 * 60);
+  const packEnd = at(date, 14 * 60 + 40);
+  await insertBooking({
+    id: bookingIds.pack,
+    reference: `CLEAN-PACK-${suffix.toUpperCase()}`,
+    customerId: customerPrimary,
+    priceCents: 2500,
+    commercialStatus: "confirmed",
+    fulfillmentStatus: "scheduled",
+    packId,
+  });
+  await insertItem({
+    id: `bi-pack-${suffix}`,
+    bookingId: bookingIds.pack,
+    serviceId,
+    staffId,
+    order: 1,
+    startsAt: packStart,
+    endsAt: packEnd,
+    durationMinutes: 40,
+    bufferBeforeMinutes: 0,
+    bufferAfterMinutes: 10,
+    gapMinutes: 5,
+    priceCents: 2500,
+    serviceName: "Corte limpio",
+    staffName: "Ana Limpia",
+  });
+  await db.query(
+    `INSERT INTO "StaffAllocation"
+      ("id","bookingId","bookingItemId","staffId","occupiedFrom","occupiedUntil","updatedAt")
+     VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [
+      `sa-pack-${suffix}`,
+      bookingIds.pack,
+      `bi-pack-${suffix}`,
+      staffId,
+      iso(packStart),
+      iso(at(date, 14 * 60 + 50)),
+      iso(createdAt),
+    ],
+  );
+  await db.query(
+    `INSERT INTO "BookingEnvelope"
+      ("id","bookingId","staffId","envelopeFrom","envelopeUntil","gapMinutes","updatedAt")
+     VALUES ($1,$2,$3,$4,$5,5,$6)`,
+    [
+      `env-pack-${suffix}`,
+      bookingIds.pack,
+      staffId,
+      iso(packStart),
+      iso(at(date, 15 * 60 + 45)),
+      iso(createdAt),
+    ],
+  );
+  await db.query(
+    `INSERT INTO "BookingGap"
+      ("id","bookingId","staffId","startsAt","endsAt","releasedAt","reason","updatedAt")
+     VALUES ($1,$2,$3,$4,$5,NULL,'Hueco interno de fixture',$6)`,
+    [
+      gapId,
+      bookingIds.pack,
+      staffId,
+      iso(at(date, 15 * 60)),
+      iso(at(date, 15 * 60 + 30)),
+      iso(createdAt),
+    ],
+  );
+
+  // 4) Resource-only exclusivo (sin staff ni allocation de staff).
+  const resStart = at(date, 10 * 60);
+  const resEnd = at(date, 11 * 60 + 30);
+  await insertBooking({
+    id: bookingIds.resourceOnly,
+    reference: `CLEAN-RES-${suffix.toUpperCase()}`,
+    customerId: customerThird,
+    priceCents: 6000,
+    commercialStatus: "confirmed",
+    fulfillmentStatus: "scheduled",
+  });
+  await insertItem({
+    id: `bi-res-${suffix}`,
+    bookingId: bookingIds.resourceOnly,
+    serviceId: service2Id,
+    staffId: null,
+    order: 1,
+    startsAt: resStart,
+    endsAt: resEnd,
+    durationMinutes: 90,
+    bufferBeforeMinutes: 5,
+    bufferAfterMinutes: 15,
+    gapMinutes: 5,
+    priceCents: 6000,
+    serviceName: "Color limpio",
+    staffName: null,
+  });
+  await db.query(
+    `INSERT INTO "BookingEnvelope"
+      ("id","bookingId","staffId","envelopeFrom","envelopeUntil","gapMinutes","updatedAt")
+     VALUES ($1,$2,NULL,$3,$4,5,$5)`,
+    [
+      `env-res-${suffix}`,
+      bookingIds.resourceOnly,
+      iso(at(date, 10 * 60 - 5)),
+      iso(at(date, 11 * 60 + 30 + 15 + 5)),
+      iso(createdAt),
+    ],
+  );
+  await db.query(
+    `INSERT INTO "ResourceExclusiveAllocation"
+      ("id","resourceId","bookingId","bookingItemId","occupiedFrom","occupiedUntil","updatedAt")
+     VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [
+      `rea-${suffix}`,
+      resourceExclusiveId,
+      bookingIds.resourceOnly,
+      `bi-res-${suffix}`,
+      iso(at(date, 10 * 60 - 5)),
+      iso(at(date, 11 * 60 + 30 + 15)),
+      iso(createdAt),
+    ],
+  );
+
+  // 5) Reserva con recurso compartido.
+  const sharedStart = at(date, 15 * 60);
+  const sharedEnd = at(date, 16 * 60 + 30);
+  await insertBooking({
+    id: bookingIds.resourceShared,
+    reference: `CLEAN-SHARED-${suffix.toUpperCase()}`,
+    customerId: customerShared,
+    priceCents: 6000,
+    commercialStatus: "confirmed",
+    fulfillmentStatus: "scheduled",
+  });
+  await insertItem({
+    id: `bi-shared-${suffix}`,
+    bookingId: bookingIds.resourceShared,
+    serviceId: service2Id,
+    staffId: null,
+    order: 1,
+    startsAt: sharedStart,
+    endsAt: sharedEnd,
+    durationMinutes: 90,
+    bufferBeforeMinutes: 5,
+    bufferAfterMinutes: 15,
+    gapMinutes: 5,
+    priceCents: 6000,
+    serviceName: "Color limpio",
+    staffName: null,
+  });
+  await db.query(
+    `INSERT INTO "BookingEnvelope"
+      ("id","bookingId","staffId","envelopeFrom","envelopeUntil","gapMinutes","updatedAt")
+     VALUES ($1,$2,NULL,$3,$4,5,$5)`,
+    [
+      `env-shared-${suffix}`,
+      bookingIds.resourceShared,
+      iso(at(date, 15 * 60 - 5)),
+      iso(at(date, 16 * 60 + 30 + 15 + 5)),
+      iso(createdAt),
+    ],
+  );
+  await db.query(
+    `INSERT INTO "ResourceSharedUsage"
+      ("id","resourceId","bookingId","bookingItemId","startsAt","endsAt","quantity","updatedAt")
+     VALUES ($1,$2,$3,$4,$5,$6,1,$7)`,
+    [
+      `rsu-${suffix}`,
+      resourceSharedId,
+      bookingIds.resourceShared,
+      `bi-shared-${suffix}`,
+      iso(at(date, 15 * 60 - 5)),
+      iso(at(date, 16 * 60 + 30 + 15)),
+      iso(createdAt),
+    ],
+  );
+
+  // 6) Ocurrencia de serie.
+  const seriesStart = at(nextDate, 10 * 60);
+  const seriesEnd = at(nextDate, 10 * 60 + 40);
+  await insertBooking({
+    id: bookingIds.series,
+    reference: `CLEAN-SERIES-${suffix.toUpperCase()}`,
+    customerId: customerPrimary,
+    priceCents: 2500,
+    commercialStatus: "confirmed",
+    fulfillmentStatus: "scheduled",
+    seriesId,
+    occurrenceKey: `${seriesId}:${nextDate}`,
+  });
+  await insertItem({
+    id: `bi-series-${suffix}`,
+    bookingId: bookingIds.series,
+    serviceId,
+    staffId,
+    order: 1,
+    startsAt: seriesStart,
+    endsAt: seriesEnd,
+    durationMinutes: 40,
+    bufferBeforeMinutes: 0,
+    bufferAfterMinutes: 10,
+    gapMinutes: 5,
+    priceCents: 2500,
+    serviceName: "Corte limpio",
+    staffName: "Ana Limpia",
+  });
+  await db.query(
+    `INSERT INTO "StaffAllocation"
+      ("id","bookingId","bookingItemId","staffId","occupiedFrom","occupiedUntil","updatedAt")
+     VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [
+      `sa-series-${suffix}`,
+      bookingIds.series,
+      `bi-series-${suffix}`,
+      staffId,
+      iso(seriesStart),
+      iso(at(nextDate, 10 * 60 + 50)),
+      iso(createdAt),
+    ],
+  );
+  await db.query(
+    `INSERT INTO "BookingEnvelope"
+      ("id","bookingId","staffId","envelopeFrom","envelopeUntil","gapMinutes","updatedAt")
+     VALUES ($1,$2,$3,$4,$5,5,$6)`,
+    [
+      `env-series-${suffix}`,
+      bookingIds.series,
+      staffId,
+      iso(seriesStart),
+      iso(at(nextDate, 10 * 60 + 55)),
+      iso(createdAt),
+    ],
+  );
+
+  // 7) Reserva cancelada: item cancelado, allocation liberada y precio 0.
+  const cancelledStart = at(date, 16 * 60);
+  const cancelledEnd = at(date, 16 * 60 + 40);
+  await insertBooking({
+    id: bookingIds.cancelled,
+    reference: `CLEAN-CANCEL-${suffix.toUpperCase()}`,
+    customerId: customerThird,
+    priceCents: 0,
+    commercialStatus: "cancelled",
+    fulfillmentStatus: "cancelled",
+    cancelledAt: createdAt,
+    cancellationReason: "Cancelada en fixture",
+  });
+  await insertItem({
+    id: `bi-cancel-${suffix}`,
+    bookingId: bookingIds.cancelled,
+    serviceId,
+    staffId,
+    order: 1,
+    startsAt: cancelledStart,
+    endsAt: cancelledEnd,
+    durationMinutes: 40,
+    bufferBeforeMinutes: 0,
+    bufferAfterMinutes: 10,
+    gapMinutes: 5,
+    priceCents: 2500,
+    serviceName: "Corte limpio",
+    staffName: "Ana Limpia",
+    fulfillment: "cancelled",
+    cancelledAt: createdAt,
+  });
+  await db.query(
+    `INSERT INTO "StaffAllocation"
+      ("id","bookingId","bookingItemId","staffId","occupiedFrom","occupiedUntil",
+       "releasedAt","releaseReason","updatedAt")
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'Cancelada en fixture',$8)`,
+    [
+      `sa-cancel-${suffix}`,
+      bookingIds.cancelled,
+      `bi-cancel-${suffix}`,
+      staffId,
+      iso(cancelledStart),
+      iso(at(date, 16 * 60 + 50)),
+      iso(createdAt),
+      iso(createdAt),
+    ],
+  );
+  await db.query(
+    `INSERT INTO "BookingEnvelope"
+      ("id","bookingId","staffId","envelopeFrom","envelopeUntil","gapMinutes","updatedAt")
+     VALUES ($1,$2,$3,$4,$5,5,$6)`,
+    [
+      `env-cancel-${suffix}`,
+      bookingIds.cancelled,
+      staffId,
+      iso(cancelledStart),
+      iso(at(date, 16 * 60 + 55)),
       iso(createdAt),
     ],
   );
@@ -372,17 +855,25 @@ export async function seedLegacyFixture(
     dayOfWeek,
     serviceId,
     service2Id,
+    variantId,
+    packId,
     staffId,
     staff2Id,
+    resourceExclusiveId,
+    resourceSharedId,
+    seriesId,
+    groupSessionId,
+    holdId,
+    gapId,
+    waitlistId,
     customerIds: {
       primary: customerPrimary,
       shared: customerShared,
       third: customerThird,
     },
     bookingIds,
-    service1: { id: serviceId, durationMinutes: 40, bufferMinutes: 10 },
     settings: {
-      timezone: LEGACY_TIMEZONE,
+      timezone: CLEAN_TIMEZONE,
       slotMinutes: 15,
       minLeadMinutes: 60,
       maxLeadDays: 365,
@@ -392,483 +883,99 @@ export async function seedLegacyFixture(
   };
 }
 
-const ALL_COLUMN_TABLES = [
+const SNAPSHOT_TABLES = [
+  "BusinessSettings",
   "BusinessHour",
   "StaffHour",
-  "StaffAbsence",
-  "BusinessClosure",
-  "ManualBlock",
+  "Service",
+  "ServiceVariant",
+  "Staff",
+  "StaffService",
+  "StaffServiceVariant",
+  "Pack",
+  "PackItem",
+  "Resource",
+  "ResourceExclusiveAllocation",
+  "ResourceSharedUsage",
   "Customer",
   "CustomerContact",
-  "BookingEvent",
-  "NotificationMessage",
-];
-
-const EXPLICIT_COLUMNS: Record<
-  string,
-  { columns: string[]; orderBy: string }
-> = {
-  BusinessSettings: {
-    columns: [
-      "id",
-      "name",
-      "legalName",
-      "taxId",
-      "businessType",
-      "shortDescription",
-      "longDescription",
-      "logoUrl",
-      "faviconUrl",
-      "phone",
-      "whatsapp",
-      "email",
-      "address",
-      "postalCode",
-      "city",
-      "province",
-      "country",
-      "latitude",
-      "longitude",
-      "timezone",
-      "locale",
-      "currency",
-      "labels",
-      "appearance",
-      "social",
-      "onlineBooking",
-      "allowGuests",
-      "publicRegistration",
-      "autoConfirm",
-      "allowStaffSelection",
-      "allowStaffAssignment",
-      "allowCancellation",
-      "allowRescheduling",
-      "cancellationMinutes",
-      "reschedulingMinutes",
-      "slotMinutes",
-      "minLeadMinutes",
-      "maxLeadDays",
-      "gapMinutes",
-      "confirmationMessage",
-      "seo",
-      "legal",
-      "createdAt",
-      "updatedAt",
-      "requireGuestVerification",
-      "guestVerificationMethod",
-      "allowStaffOtherAgendas",
-    ],
-    orderBy: '"id"',
-  },
-  Service: {
-    columns: [
-      "id",
-      "name",
-      "slug",
-      "description",
-      "priceCents",
-      "durationMinutes",
-      "bufferMinutes",
-      "imageUrl",
-      "color",
-      "active",
-      "displayOrder",
-      "createdAt",
-      "updatedAt",
-    ],
-    orderBy: '"id"',
-  },
-  Staff: {
-    columns: [
-      "id",
-      "firstName",
-      "lastName",
-      "photoUrl",
-      "phone",
-      "email",
-      "specialty",
-      "bio",
-      "color",
-      "active",
-      "publiclyBookable",
-      "displayOrder",
-      "userId",
-      "panelRole",
-      "createdAt",
-      "updatedAt",
-    ],
-    orderBy: '"id"',
-  },
-  Booking: {
-    columns: [
-      "id",
-      "reference",
-      "customerId",
-      "staffId",
-      "serviceId",
-      "startsAt",
-      "endsAt",
-      "occupiedUntil",
-      "durationMinutes",
-      "priceCents",
-      "bufferMinutes",
-      "status",
-      "source",
-      "customerNotes",
-      "internalNotes",
-      "cancellationReason",
-      "cancelledAt",
-      "createdAt",
-      "updatedAt",
-      "guestVerificationRequired",
-      "guestEmailVerifiedAt",
-      "guestVerificationExpiresAt",
-    ],
-    orderBy: '"id"',
-  },
-  Customer: {
-    columns: [
-      "id",
-      "firstName",
-      "lastName",
-      "phone",
-      "email",
-      "internalNotes",
-      "active",
-      "onlineBookingBlocked",
-      "onlineBookingBlockedUntil",
-      "onlineBookingBlockReason",
-      "onlineBookingBlockedAt",
-      "onlineBookingBlockedById",
-      "userId",
-      "identityStatus",
-      "mergedIntoId",
-      "mergedAt",
-      "createdAt",
-      "updatedAt",
-    ],
-    orderBy: '"id"',
-  },
-  _ServiceToStaff: {
-    columns: ["A", "B"],
-    orderBy: '"A", "B"',
-  },
-};
-
-export const LEGACY_TABLES = [
-  ...ALL_COLUMN_TABLES,
-  "BusinessSettings",
-  "Service",
-  "Staff",
   "Booking",
-  "_ServiceToStaff",
-];
+  "BookingItem",
+  "StaffAllocation",
+  "BookingEnvelope",
+  "BookingGap",
+  "Hold",
+  "GroupSession",
+  "GroupSessionEnrollment",
+  "GroupSessionSeat",
+  "Series",
+  "WaitlistEntry",
+  "WaitlistOffer",
+  "AuditEvent",
+] as const;
 
-export interface LegacySnapshot {
+export interface CleanSnapshot {
   counts: Record<string, number>;
   sums: {
     bookingPriceCents: number;
-    bookingDurationMinutes: number;
+    bookingItemPriceCents: number;
+    nonCancelledBookingItemPriceCents: number;
   };
   fingerprints: Record<string, string>;
 }
 
-export async function snapshotLegacy(
-  db: Queryable,
-): Promise<LegacySnapshot> {
+export async function snapshotClean(db: Queryable): Promise<CleanSnapshot> {
   const counts: Record<string, number> = {};
   const fingerprints: Record<string, string> = {};
-  for (const table of LEGACY_TABLES) {
+  for (const table of SNAPSHOT_TABLES) {
     const countResult = await db.query(
       `SELECT count(*)::int AS count FROM "${table}"`,
     );
     counts[table] = Number(countResult.rows[0]?.count ?? 0);
-    const explicit = EXPLICIT_COLUMNS[table];
-    const orderBy = explicit
-      ? explicit.orderBy
-          .split(",")
-          .map((part) => `t.${part.trim()}`)
-          .join(", ")
-      : `t."id"`;
-    const expression = explicit
-      ? `jsonb_agg(jsonb_build_array(${explicit.columns
-          .map((column) => `t."${column}"`)
-          .join(", ")}) ORDER BY ${orderBy})`
-      : `jsonb_agg(to_jsonb(t) ORDER BY ${orderBy})`;
     const fp = await db.query(
-      `SELECT md5(COALESCE(${expression}, '[]'::jsonb)::text) AS fp FROM "${table}" t`,
+      `SELECT md5(COALESCE(jsonb_agg(to_jsonb(t) ORDER BY t."id"), '[]'::jsonb)::text) AS fp
+       FROM "${table}" t`,
     );
     fingerprints[table] = String(fp.rows[0]?.fp ?? "");
   }
   const sumsResult = await db.query(
     `SELECT
-       COALESCE(SUM("priceCents"), 0)::bigint AS price,
-       COALESCE(SUM("durationMinutes"), 0)::bigint AS duration
-     FROM "Booking"`,
+       COALESCE((SELECT SUM("priceCents") FROM "Booking"), 0)::bigint AS price,
+       COALESCE((SELECT SUM("priceCents") FROM "BookingItem"), 0)::bigint AS item_price,
+       COALESCE((SELECT SUM("priceCents") FROM "BookingItem" WHERE "fulfillment" <> 'cancelled'), 0)::bigint AS active_item_price`,
   );
   return {
     counts,
     sums: {
       bookingPriceCents: Number(sumsResult.rows[0]?.price ?? 0),
-      bookingDurationMinutes: Number(sumsResult.rows[0]?.duration ?? 0),
+      bookingItemPriceCents: Number(sumsResult.rows[0]?.item_price ?? 0),
+      nonCancelledBookingItemPriceCents: Number(
+        sumsResult.rows[0]?.active_item_price ?? 0,
+      ),
     },
     fingerprints,
   };
 }
 
-export interface WeeklyRange {
-  dayOfWeek: number;
-  opensMinute: number;
-  closesMinute: number;
+export function listMigrationNames(): string[] {
+  const migrationsDir = join(process.cwd(), "prisma", "migrations");
+  return readdirSync(migrationsDir)
+    .filter((name) => /^\d+_/.test(name))
+    .sort();
 }
 
-export interface LegacyAvailabilityInput {
-  date: string;
-  timezone: string;
-  slotMinutes: number;
-  minLeadMinutes: number;
-  maxLeadDays: number;
-  gapMinutes: number;
-  service: { id: string; durationMinutes: number; bufferMinutes: number };
-  staff: { id: string; weeklyHours?: WeeklyRange[] };
-  businessHours: WeeklyRange[];
-  now: Date;
-  bookings: Array<{
-    staffId: string;
-    startsAt: Date;
-    endsAt: Date;
-    status: string;
-  }>;
-  absences: Array<{ staffId: string; startsAt: Date; endsAt: Date }>;
-  blocks: Array<{
-    staffId: string | null;
-    startsAt: Date;
-    endsAt: Date;
-  }>;
-  closures: Array<{ startsAt: Date; endsAt: Date }>;
+export function readMigrationSql(name: string): string {
+  const migrationsDir = join(process.cwd(), "prisma", "migrations");
+  return readFileSync(join(migrationsDir, name, "migration.sql"), "utf8");
 }
 
-export async function loadLegacyAvailabilityInput(
-  db: Queryable,
-  fixture: LegacyFixture,
-): Promise<LegacyAvailabilityInput> {
-  const dayStart = localTimeToInstant(fixture.date, 0, LEGACY_TIMEZONE);
-  const dayEnd = localTimeToInstant(fixture.nextDate, 0, LEGACY_TIMEZONE);
-  const businessHours = await db.query(
-    `SELECT "dayOfWeek","opensMinute","closesMinute"
-     FROM "BusinessHour" ORDER BY "dayOfWeek","opensMinute","closesMinute"`,
-  );
-  const staffHours = await db.query(
-    `SELECT "dayOfWeek","opensMinute","closesMinute"
-     FROM "StaffHour" WHERE "staffId" = $1 ORDER BY "dayOfWeek","opensMinute"`,
-    [fixture.staffId],
-  );
-  const bookings = await db.query(
-    `SELECT "staffId","startsAt","occupiedUntil" AS "endsAt","status"::text AS status
-     FROM "Booking"
-     WHERE "staffId" = $1 AND "startsAt" < $3 AND "occupiedUntil" > $2
-     ORDER BY "startsAt"`,
-    [fixture.staffId, dayStart, dayEnd],
-  );
-  const absences = await db.query(
-    `SELECT "staffId","startsAt","endsAt"
-     FROM "StaffAbsence"
-     WHERE "staffId" = $1 AND "startsAt" < $3 AND "endsAt" > $2`,
-    [fixture.staffId, dayStart, dayEnd],
-  );
-  const blocks = await db.query(
-    `SELECT "staffId","startsAt","endsAt"
-     FROM "ManualBlock"
-     WHERE ("staffId" IS NULL OR "staffId" = $1) AND "startsAt" < $3 AND "endsAt" > $2`,
-    [fixture.staffId, dayStart, dayEnd],
-  );
-  const closures = await db.query(
-    `SELECT "startsAt","endsAt"
-     FROM "BusinessClosure"
-     WHERE "startsAt" < $2 AND "endsAt" > $1`,
-    [dayStart, dayEnd],
-  );
-
-  return {
-    date: fixture.date,
-    timezone: fixture.settings.timezone,
-    slotMinutes: fixture.settings.slotMinutes,
-    minLeadMinutes: fixture.settings.minLeadMinutes,
-    maxLeadDays: fixture.settings.maxLeadDays,
-    gapMinutes: fixture.settings.gapMinutes,
-    service: fixture.service1,
-    staff: {
-      id: fixture.staffId,
-      weeklyHours:
-        staffHours.rows.length > 0
-          ? staffHours.rows.map((row) => ({
-              dayOfWeek: Number(row.dayOfWeek),
-              opensMinute: Number(row.opensMinute),
-              closesMinute: Number(row.closesMinute),
-            }))
-          : undefined,
-    },
-    businessHours: businessHours.rows.map((row) => ({
-      dayOfWeek: Number(row.dayOfWeek),
-      opensMinute: Number(row.opensMinute),
-      closesMinute: Number(row.closesMinute),
-    })),
-    now: LEGACY_NOW,
-    bookings: bookings.rows.map((row) => ({
-      staffId: String(row.staffId),
-      startsAt: row.startsAt as Date,
-      endsAt: row.endsAt as Date,
-      status: String(row.status),
-    })),
-    absences: absences.rows.map((row) => ({
-      staffId: String(row.staffId),
-      startsAt: row.startsAt as Date,
-      endsAt: row.endsAt as Date,
-    })),
-    blocks: blocks.rows.map((row) => ({
-      staffId: row.staffId === null ? null : String(row.staffId),
-      startsAt: row.startsAt as Date,
-      endsAt: row.endsAt as Date,
-    })),
-    closures: closures.rows.map((row) => ({
-      startsAt: row.startsAt as Date,
-      endsAt: row.endsAt as Date,
-    })),
-  };
-}
-
-/**
- * Cálculo de disponibilidad previo a BC-FND-03 conservado en la suite como
- * oráculo de equivalencia para datos legacy (sin tocar el motor actual).
- */
-export function legacyAvailability(input: LegacyAvailabilityInput): Array<{
-  staffId: string;
-  startsAt: string;
-  endsAt: string;
-  occupiedUntil: string;
-}> {
-  const weekday = Temporal.PlainDate.from(input.date).dayOfWeek % 7;
-  const dayBusiness = input.businessHours.filter(
-    (range) => range.dayOfWeek === weekday,
-  );
-  if (dayBusiness.length === 0) return [];
-  const localWindows = dayBusiness.map((range) => ({
-    start: localTimeToInstant(
-      input.date,
-      range.opensMinute,
-      input.timezone,
-    ).getTime(),
-    end: localTimeToInstant(
-      input.date,
-      range.closesMinute,
-      input.timezone,
-    ).getTime(),
-  }));
-  const earliest = input.now.getTime() + input.minLeadMinutes * 60_000;
-  const latest = input.now.getTime() + input.maxLeadDays * 86_400_000;
-  const extra = input.service.bufferMinutes + input.gapMinutes;
-  const slots: Array<{
-    staffId: string;
-    startsAt: string;
-    endsAt: string;
-    occupiedUntil: string;
-  }> = [];
-  const member = input.staff;
-  if (!input.staff.id) return [];
-  const staffDay = (member.weeklyHours ?? []).filter(
-    (range) => range.dayOfWeek === weekday,
-  );
-  const staffWindows =
-    (member.weeklyHours?.length ?? 0) > 0
-      ? staffDay.map((range) => ({
-          start: localTimeToInstant(
-            input.date,
-            range.opensMinute,
-            input.timezone,
-          ).getTime(),
-          end: localTimeToInstant(
-            input.date,
-            range.closesMinute,
-            input.timezone,
-          ).getTime(),
-        }))
-      : localWindows;
-  const windows = Array.from(
-    new Map(
-      staffWindows
-        .flatMap((staffWindow) =>
-          localWindows
-            .map((businessWindow) => ({
-              start: Math.max(staffWindow.start, businessWindow.start),
-              end: Math.min(staffWindow.end, businessWindow.end),
-            }))
-            .filter((window) => window.start < window.end),
-        )
-        .map((window) => [`${window.start}-${window.end}`, window]),
-    ).values(),
-  );
-  const occupied: Array<{ start: number; end: number }> = [];
-  for (const booking of input.bookings) {
-    if (booking.staffId === member.id && booking.status !== "cancelled") {
-      occupied.push({
-        start: booking.startsAt.getTime(),
-        end: booking.endsAt.getTime(),
-      });
-    }
+export async function applyMigrations(
+  db: { query(sql: string): Promise<unknown> },
+  names: readonly string[] = listMigrationNames(),
+): Promise<void> {
+  for (const name of names) {
+    await db.query(readMigrationSql(name));
   }
-  for (const absence of input.absences) {
-    if (absence.staffId === member.id) {
-      occupied.push({
-        start: absence.startsAt.getTime(),
-        end: absence.endsAt.getTime(),
-      });
-    }
-  }
-  for (const block of input.blocks) {
-    if (block.staffId === null || block.staffId === member.id) {
-      occupied.push({
-        start: block.startsAt.getTime(),
-        end: block.endsAt.getTime(),
-      });
-    }
-  }
-  for (const closure of input.closures) {
-    occupied.push({
-      start: closure.startsAt.getTime(),
-      end: closure.endsAt.getTime(),
-    });
-  }
-  for (const window of windows) {
-    for (
-      let start = window.start;
-      start + input.service.durationMinutes * 60_000 <= window.end;
-      start += input.slotMinutes * 60_000
-    ) {
-      const occupancyEnd = start + (input.service.durationMinutes + extra) * 60_000;
-      if (occupancyEnd > window.end) continue;
-      if (start < earliest || start > latest) continue;
-      if (
-        occupied.some(
-          (busy) =>
-            start < busy.end && occupancyEnd > busy.start,
-        )
-      ) {
-        continue;
-      }
-      const end = start + input.service.durationMinutes * 60_000;
-      slots.push({
-        staffId: member.id,
-        startsAt: new Date(start).toISOString(),
-        endsAt: new Date(end).toISOString(),
-        occupiedUntil: new Date(occupancyEnd).toISOString(),
-      });
-    }
-  }
-  return slots.sort(
-    (left, right) =>
-      Date.parse(left.startsAt) - Date.parse(right.startsAt) ||
-      left.staffId.localeCompare(right.staffId),
-  );
 }
 
 export function databaseUrlFor(baseUrl: string, databaseName: string): string {

@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  getPrimaryCustomerContact,
+  getPrimaryCustomerEmail,
+  getPrimaryCustomerPhone,
+} from "../../src/domain/customer-contacts";
+import {
   ANONYMIZATION_FIELDS,
   ANONYMIZATION_TABLES_LIST,
   PRIVACY_REQUEST_CANCELLED_AUDIT_EVENT,
@@ -137,13 +142,18 @@ test("anonimización: scope/fields solo contienen nombres, sin valores PII", () 
   }
   for (const required of [
     "Customer.firstName",
-    "Customer.email",
-    "Customer.phone",
+    "Customer.lastName",
     "Customer.internalNotes",
     "CustomerContact.value",
     "CustomerCustomFieldValue.value",
     "CustomerConsent.evidence",
+    "Booking.customerNotes",
     "Booking.internalNotes",
+    "Booking.cancellationReason",
+    "BookingItem.cancellationReason",
+    "BookingItem.interruptionReason",
+    "StaffAllocation.releaseReason",
+    "BookingGap.reason",
     "BookingEvent.reason",
     "BookingBeneficiary.email",
     "WaitlistEntry.guestEmail",
@@ -163,4 +173,42 @@ test("anonimización: scope/fields solo contienen nombres, sin valores PII", () 
       `Falta campo de anonimización: ${required}`,
     );
   }
+  // El modelo único elimina las columnas legacy de contacto en Customer:
+  // CustomerContact es la única autoridad.
+  assert.equal(ANONYMIZATION_FIELDS.includes("Customer.email"), false);
+  assert.equal(ANONYMIZATION_FIELDS.includes("Customer.phone"), false);
+  assert.equal(ANONYMIZATION_FIELDS.includes("Booking.interruptionReason"), false);
+  for (const table of [
+    "CustomerContact",
+    "BookingItem",
+    "StaffAllocation",
+    "BookingEnvelope",
+    "BookingGap",
+  ]) {
+    assert.ok(
+      ANONYMIZATION_TABLES_LIST.includes(table),
+      `Falta tabla de anonimización: ${table}`,
+    );
+  }
+});
+
+test("contactos primarios: resolución desde CustomerContact sin asumir orden", () => {
+  const contacts = [
+    { type: "phone", value: "+34600111000", isPrimary: false },
+    { type: "email", value: "secundario@example.test", isPrimary: false },
+    { type: "phone", value: "+34600111222", isPrimary: true },
+    { type: "email", value: "primario@example.test", isPrimary: true },
+  ];
+  assert.equal(getPrimaryCustomerPhone(contacts), "+34600111222");
+  assert.equal(getPrimaryCustomerEmail(contacts), "primario@example.test");
+  assert.equal(
+    getPrimaryCustomerContact(contacts, "phone")?.value,
+    "+34600111222",
+  );
+  assert.equal(getPrimaryCustomerContact([], "phone"), null);
+  assert.equal(getPrimaryCustomerContact(null, "email"), null);
+  assert.equal(
+    getPrimaryCustomerPhone([{ type: "phone", value: "+34600", isPrimary: false }]),
+    null,
+  );
 });

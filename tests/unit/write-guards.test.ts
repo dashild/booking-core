@@ -40,10 +40,22 @@ test("BC-SEC-06: allowlist de campos y rechazo de campos protegidos/nested write
   assert.equal(
     validateGenericWrite({
       model: "Customer",
-      values: { firstName: "Ana", phone: "+34600000000", active: true },
+      values: { firstName: "Ana", lastName: "Pérez", active: true },
     }).ok,
     true,
   );
+  // El contacto vive en CustomerContact; phone/email no son campos editables
+  // del CRUD genérico de Customer.
+  for (const field of ["phone", "email"]) {
+    assert.equal(
+      validateGenericWrite({
+        model: "Customer",
+        values: { [field]: "+34600000000" },
+      }).ok,
+      false,
+      field,
+    );
+  }
   for (const field of ["identityStatus", "userId", "mergedIntoId", "onlineBookingBlocked"]) {
     const result = validateGenericWrite({
       model: "Customer",
@@ -62,11 +74,12 @@ test("BC-SEC-06: allowlist de campos y rechazo de campos protegidos/nested write
     values: { priceCents: 1 },
   });
   assert.equal(bookingPrice.ok, false);
+  // Staff.services se eliminó del esquema (autoridad única: StaffService).
   const staffServices = validateGenericWrite({
     model: "Staff",
     values: { services: ["service-1"] },
   });
-  assert.equal(staffServices.ok, true);
+  assert.equal(staffServices.ok, false);
   const staffNested = validateGenericWrite({
     model: "Staff",
     values: { services: [{ connect: { id: "service-1" } }] },
@@ -113,13 +126,15 @@ test("BC-SEC-06: guardas de permiso en save y relación allowlist", () => {
     false,
   );
 
+  // Sin relaciones editables por el adaptador genérico: Staff.services ahora
+  // se gestiona mediante StaffService (casos de uso de dominio).
   assert.equal(
     guardRelationWrite({
       model: "Staff",
       relation: "services",
       user: { permissions: ["staff.manage"] },
     }).ok,
-    true,
+    false,
   );
   assert.equal(
     guardRelationWrite({

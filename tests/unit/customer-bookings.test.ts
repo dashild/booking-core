@@ -5,6 +5,7 @@ import {
   describeLeadMinutes,
   getCustomerBookingActions,
 } from "../../src/domain/customer-bookings";
+import { statePairForDisplayStatus } from "../../src/domain/booking-status-view";
 
 const now = new Date("2026-12-22T10:00:00.000Z");
 const enabled = {
@@ -16,7 +17,10 @@ const enabled = {
 
 test("permite cancelar y reprogramar dentro de plazo con la configuración activa", () => {
   const actions = getCustomerBookingActions(
-    { status: "confirmed", startsAt: new Date(now.getTime() + 180 * 60_000) },
+    {
+      ...statePairForDisplayStatus("confirmed"),
+      startsAt: new Date(now.getTime() + 180 * 60_000),
+    },
     enabled,
     now,
   );
@@ -28,7 +32,10 @@ test("permite cancelar y reprogramar dentro de plazo con la configuración activ
 
 test("bloquea acciones si están desactivadas, fuera de plazo o en estados finales", () => {
   const disabled = getCustomerBookingActions(
-    { status: "pending", startsAt: new Date(now.getTime() + 24 * 60 * 60_000) },
+    {
+      ...statePairForDisplayStatus("pending"),
+      startsAt: new Date(now.getTime() + 24 * 60 * 60_000),
+    },
     { ...enabled, allowCancellation: false, allowRescheduling: false },
     now,
   );
@@ -36,7 +43,10 @@ test("bloquea acciones si están desactivadas, fuera de plazo o en estados final
   assert.equal(disabled.canReschedule, false);
 
   const tooLate = getCustomerBookingActions(
-    { status: "confirmed", startsAt: new Date(now.getTime() + 90 * 60_000) },
+    {
+      ...statePairForDisplayStatus("confirmed"),
+      startsAt: new Date(now.getTime() + 90 * 60_000),
+    },
     enabled,
     now,
   );
@@ -46,7 +56,10 @@ test("bloquea acciones si están desactivadas, fuera de plazo o en estados final
 
   for (const status of ["cancelled", "completed", "no_show", "in_progress"] as const) {
     const actions = getCustomerBookingActions(
-      { status, startsAt: new Date(now.getTime() + 24 * 60 * 60_000) },
+      {
+        ...statePairForDisplayStatus(status),
+        startsAt: new Date(now.getTime() + 24 * 60 * 60_000),
+      },
       enabled,
       now,
     );

@@ -152,7 +152,15 @@ test("RBAC: matriz integrada y adaptador Dashild delegando en el mismo evaluador
     assert.equal(staffBooking.ok, true);
     if (staffBooking.ok) {
       assert.deepEqual(staffBooking.policy.where, {
-        staff: { userId: staff.id },
+        OR: [
+          { items: { some: { staff: { userId: staff.id } } } },
+          {
+            allocations: {
+              some: { staff: { userId: staff.id }, releasedAt: null },
+            },
+          },
+          { envelope: { is: { staff: { userId: staff.id } } } },
+        ],
       });
       assert.equal(
         await canPerform(staffBooking.policy, "updateBookingStatus"),
@@ -366,7 +374,15 @@ test("RBAC: staff otras agendas solo con autorización del negocio y excepción 
     assert.equal(policyOff.ok, true);
     if (policyOff.ok) {
       assert.deepEqual(policyOff.policy.where, {
-        staff: { userId: staff.id },
+        OR: [
+          { items: { some: { staff: { userId: staff.id } } } },
+          {
+            allocations: {
+              some: { staff: { userId: staff.id }, releasedAt: null },
+            },
+          },
+          { envelope: { is: { staff: { userId: staff.id } } } },
+        ],
       });
     }
 
@@ -404,7 +420,15 @@ test("RBAC: staff otras agendas solo con autorización del negocio y excepción 
     assert.equal(policyDenied.ok, true);
     if (policyDenied.ok) {
       assert.deepEqual(policyDenied.policy.where, {
-        staff: { userId: staff.id },
+        OR: [
+          { items: { some: { staff: { userId: staff.id } } } },
+          {
+            allocations: {
+              some: { staff: { userId: staff.id }, releasedAt: null },
+            },
+          },
+          { envelope: { is: { staff: { userId: staff.id } } } },
+        ],
       });
     }
   } finally {
@@ -446,8 +470,6 @@ test("RBAC: casos de uso de dominio exigen permisos específicos y no solo el ro
       data: {
         firstName: "Origen",
         lastName: "Rbac",
-        phone: `+3461${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: `origen-rbac-${randomUUID().slice(0, 6)}@example.test`,
       },
       select: { id: true },
     });
@@ -455,10 +477,36 @@ test("RBAC: casos de uso de dominio exigen permisos específicos y no solo el ro
       data: {
         firstName: "Destino",
         lastName: "Rbac",
-        phone: `+3462${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: `destino-rbac-${randomUUID().slice(0, 6)}@example.test`,
       },
       select: { id: true },
+    });
+    await prisma.customerContact.createMany({
+      data: [
+        {
+          customerId: source.id,
+          type: "phone",
+          value: `+3461${Math.floor(1000000 + Math.random() * 8999999)}`,
+          isPrimary: true,
+        },
+        {
+          customerId: source.id,
+          type: "email",
+          value: `origen-rbac-${randomUUID().slice(0, 6)}@example.test`,
+          isPrimary: true,
+        },
+        {
+          customerId: target.id,
+          type: "phone",
+          value: `+3462${Math.floor(1000000 + Math.random() * 8999999)}`,
+          isPrimary: true,
+        },
+        {
+          customerId: target.id,
+          type: "email",
+          value: `destino-rbac-${randomUUID().slice(0, 6)}@example.test`,
+          isPrimary: true,
+        },
+      ],
     });
     created.customers.push(source.id, target.id);
 

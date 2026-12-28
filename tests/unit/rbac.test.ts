@@ -136,6 +136,7 @@ test("permisos de campo en el adaptador Dashild: contacto y notas se ocultan", (
   const filtered = resourceForUser(customerResource, limited);
   const columnFields = filtered.table.columns.map((column) => column.field);
   const formFields = filtered.form.fields.map((field) => field.field);
+  // Customer ya no tiene columnas de contacto directas (autoridad: CustomerContact).
   assert.equal(columnFields.includes("email"), false);
   assert.equal(columnFields.includes("phone"), false);
   assert.equal(columnFields.includes("internalNotes"), false);
@@ -145,7 +146,14 @@ test("permisos de campo en el adaptador Dashild: contacto y notas se ocultan", (
 
   const owner = { permissions: [...BUILT_IN_ROLE_PERMISSIONS.owner] };
   const full = resourceForUser(customerResource, owner);
-  assert.ok(full.table.columns.some((column) => column.field === "email"));
+  assert.equal(
+    full.table.columns.some((column) => column.field === "email"),
+    false,
+  );
+  assert.equal(
+    full.table.columns.some((column) => column.field === "phone"),
+    false,
+  );
   assert.ok(full.form.fields.some((field) => field.field === "internalNotes"));
 
   const bookingLimited = resourceForUser(bookingResource, {
@@ -154,5 +162,15 @@ test("permisos de campo en el adaptador Dashild: contacto y notas se ocultan", (
   assert.equal(
     bookingLimited.table.columns.some((column) => column.field === "internalNotes"),
     false,
+  );
+  assert.equal(
+    bookingLimited.form.fields.some(
+      (field) => field.field === "internalNotes" || field.field === "customerNotes",
+    ),
+    false,
+  );
+  const bookingFull = resourceForUser(bookingResource, owner);
+  assert.ok(
+    bookingFull.form.fields.some((field) => field.field === "internalNotes"),
   );
 });

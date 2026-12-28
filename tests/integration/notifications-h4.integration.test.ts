@@ -58,6 +58,43 @@ async function createUser(role: "owner" | "staff" | "customer", label: string) {
   });
 }
 
+async function createTestCustomer(input: {
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email: string;
+  locale?: string | null;
+  userId?: string;
+  preference?: { create: { locale: string } };
+}) {
+  const customer = await prisma.customer.create({
+    data: {
+      firstName: input.firstName,
+      lastName: input.lastName,
+      locale: input.locale ?? null,
+      ...(input.userId ? { userId: input.userId } : {}),
+      ...(input.preference ? { preference: input.preference } : {}),
+    },
+  });
+  await prisma.customerContact.createMany({
+    data: [
+      {
+        customerId: customer.id,
+        type: "phone",
+        value: input.phone,
+        isPrimary: true,
+      },
+      {
+        customerId: customer.id,
+        type: "email",
+        value: input.email,
+        isPrimary: true,
+      },
+    ],
+  });
+  return { ...customer, email: input.email, phone: input.phone };
+}
+
 async function createFixture() {
   const suffix = randomUUID().slice(0, 8);
   const service = await prisma.service.create({
@@ -66,23 +103,23 @@ async function createFixture() {
       slug: `notif-h4-${suffix}`,
       priceCents: 2000,
       durationMinutes: 30,
-      bufferMinutes: 0,
+      bufferAfterMinutes: 0,
     },
   });
   const staff = await prisma.staff.create({
     data: {
       firstName: "Staff",
       lastName: suffix,
-      services: { connect: { id: service.id } },
     },
   });
-  const customer = await prisma.customer.create({
-    data: {
-      firstName: "Cliente",
-      lastName: suffix,
-      phone: `+3463${Math.floor(1000000 + Math.random() * 8999999)}`,
-      email: `h4-${suffix}@example.test`,
-    },
+  await prisma.staffService.create({
+    data: { staffId: staff.id, serviceId: service.id, enabled: true },
+  });
+  const customer = await createTestCustomer({
+    firstName: "Cliente",
+    lastName: suffix,
+    phone: `+3463${Math.floor(1000000 + Math.random() * 8999999)}`,
+    email: `h4-${suffix}@example.test`,
   });
   return { suffix, service, staff, customer };
 }
@@ -97,21 +134,38 @@ async function createBooking(input: {
   priceCents?: number;
 }) {
   const endsAt = new Date(input.startsAt.getTime() + 30 * 60_000);
+  const status = input.status ?? "confirmed";
+  const pair =
+    status === "pending"
+      ? { commercialStatus: "pending" as const, fulfillmentStatus: "scheduled" as const }
+      : { commercialStatus: "confirmed" as const, fulfillmentStatus: "scheduled" as const };
   return prisma.booking.create({
     data: {
       reference: `H4-${randomUUID().slice(0, 10).toUpperCase()}`,
       customerId: input.customerId,
-      staffId: input.staffId,
-      serviceId: input.serviceId,
-      startsAt: input.startsAt,
-      endsAt,
-      occupiedUntil: endsAt,
-      durationMinutes: 30,
+      currency: "EUR",
+      policySnapshot: {},
       priceCents: input.priceCents ?? 2000,
-      bufferMinutes: 0,
-      status: input.status ?? "confirmed",
       source: "manual",
+      commercialStatus: pair.commercialStatus,
+      fulfillmentStatus: pair.fulfillmentStatus,
       ...(input.createdAt ? { createdAt: input.createdAt } : {}),
+      items: {
+        create: {
+          serviceId: input.serviceId,
+          staffId: input.staffId,
+          order: 1,
+          startsAt: input.startsAt,
+          endsAt,
+          durationMinutes: 30,
+          priceCents: input.priceCents ?? 2000,
+          currency: "EUR",
+          policySnapshot: {},
+          fulfillment: pair.fulfillmentStatus,
+          serviceNameSnapshot: "Servicio H4",
+          staffNameSnapshot: "Staff H4",
+        },
+      },
     },
   });
 }
@@ -120,24 +174,22 @@ test("H4 plantillas versionadas, permisos, auditoría, preferencias e internas",
   const owner = await createUser("owner", "notif-owner");
   const customerUser = await createUser("customer", "notif-customer");
   const suffix = randomUUID().slice(0, 8);
-  const customer = await prisma.customer.create({
-    data: {
-      firstName: "Lucía",
-      lastName: suffix,
-      phone: "+346100000001",
-      email: `prefs-${suffix}@example.test`,
-      locale: "en",
-      userId: customerUser.id,
-    },
+  const customerEmail = `prefs-${suffix}@example.test`;
+  const customerPhone = "+346100000001";
+  const customer = await createTestCustomer({
+    firstName: "Lucía",
+    lastName: suffix,
+    phone: customerPhone,
+    email: customerEmail,
+    locale: "en",
+    userId: customerUser.id,
   });
-  const customerFallback = await prisma.customer.create({
-    data: {
-      firstName: "Sin",
-      lastName: "Locale",
-      phone: "+346100000002",
-      email: `fallback-${suffix}@example.test`,
-      locale: null,
-    },
+  const customerFallback = await createTestCustomer({
+    firstName: "Sin",
+    lastName: "Locale",
+    phone: "+346100000002",
+    email: `fallback-${suffix}@example.test`,
+    locale: null,
   });
   try {
     const firstSeed = await ensureDefaultTemplates();
@@ -241,7 +293,7 @@ test("H4 plantillas versionadas, permisos, auditoría, preferencias e internas",
     });
     assert.ok(templateAudits.length >= 2);
     const templateAuditJson = JSON.stringify(templateAudits);
-    assert.equal(templateAuditJson.includes(customer.email!), false);
+    assert.equal(templateAuditJson.includes(customerEmail), false);
     assert.equal(templateAuditJson.includes("Hola {{customerName}}"), false);
 
     // Locale del destinatario independiente del panel/negocio.
@@ -338,8 +390,8 @@ test("H4 plantillas versionadas, permisos, auditoría, preferencias e internas",
       orderBy: { createdAt: "desc" },
     });
     const prefAuditJson = JSON.stringify(prefAudit);
-    assert.equal(prefAuditJson.includes(customer.email!), false);
-    assert.equal(prefAuditJson.includes(customer.phone), false);
+    assert.equal(prefAuditJson.includes(customerEmail), false);
+    assert.equal(prefAuditJson.includes(customerPhone), false);
     assert.equal(
       await isNotificationEnabled({
         customerId: customer.id,
@@ -473,23 +525,19 @@ test("H4 email localizado ES/EN, outbox y avisos internos de reserva", async () 
   const staffUser = await createUser("staff", "mail-staff");
   const fixture = await createFixture();
   const suffix = randomUUID().slice(0, 8);
-  const customerEs = await prisma.customer.create({
-    data: {
-      firstName: "Elena",
-      lastName: suffix,
-      phone: "+346200000001",
-      email: `es-${suffix}@example.test`,
-      locale: "es",
-    },
+  const customerEs = await createTestCustomer({
+    firstName: "Elena",
+    lastName: suffix,
+    phone: "+346200000001",
+    email: `es-${suffix}@example.test`,
+    locale: "es",
   });
-  const customerEn = await prisma.customer.create({
-    data: {
-      firstName: "Emma",
-      lastName: suffix,
-      phone: "+346200000002",
-      email: `en-${suffix}@example.test`,
-      locale: null,
-    },
+  const customerEn = await createTestCustomer({
+    firstName: "Emma",
+    lastName: suffix,
+    phone: "+346200000002",
+    email: `en-${suffix}@example.test`,
+    locale: null,
   });
   const staff = await prisma.staff.create({
     data: {
@@ -497,8 +545,10 @@ test("H4 email localizado ES/EN, outbox y avisos internos de reserva", async () 
       lastName: "Mail",
       email: `staff-mail-${suffix}@example.test`,
       userId: staffUser.id,
-      services: { connect: { id: fixture.service.id } },
     },
+  });
+  await prisma.staffService.create({
+    data: { staffId: staff.id, serviceId: fixture.service.id, enabled: true },
   });
   const bookings: string[] = [];
   try {
@@ -633,13 +683,11 @@ test("H4 recordatorios múltiples, precondición, dedupe, CRUD y preferencias", 
   const owner = await createUser("owner", "rem-owner");
   const customerUser = await createUser("customer", "rem-customer");
   const fixture = await createFixture();
-  const customer = await prisma.customer.create({
-    data: {
-      firstName: "Rem",
-      lastName: fixture.suffix,
-      phone: "+346300000001",
-      email: `rem-${fixture.suffix}@example.test`,
-    },
+  const customer = await createTestCustomer({
+    firstName: "Rem",
+    lastName: fixture.suffix,
+    phone: "+346300000001",
+    email: `rem-${fixture.suffix}@example.test`,
   });
   const bookings: string[] = [];
   try {
@@ -691,11 +739,12 @@ test("H4 recordatorios múltiples, precondición, dedupe, CRUD y preferencias", 
 
     // Escenario A: defaults 30/1440, ventana de recuperación y precondición.
     const base = new Date("2027-06-01T10:00:00.000Z");
+    const due30StartsAt = new Date(base.getTime() + 20 * 60_000);
     const due30 = await createBooking({
       serviceId: fixture.service.id,
       staffId: fixture.staff.id,
       customerId: customer.id,
-      startsAt: new Date(base.getTime() + 20 * 60_000),
+      startsAt: due30StartsAt,
       createdAt: new Date(base.getTime() - 10 * 86_400_000),
     });
     bookings.push(due30.id);
@@ -706,7 +755,7 @@ test("H4 recordatorios múltiples, precondición, dedupe, CRUD y preferencias", 
     });
     assert.equal(
       reminderA.dedupeKey,
-      `${due30.id}:reminder:${due30.startsAt.toISOString()}`,
+      `${due30.id}:reminder:${due30StartsAt.toISOString()}`,
     );
     assert.equal((await processDueBookingReminders(base)).remindersQueued, 0);
 

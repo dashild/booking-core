@@ -4,6 +4,8 @@ import { expect, type Page, test } from "@playwright/test";
 // @ts-expect-error pg no incluye declaraciones de tipos en este proyecto.
 import { Client } from "pg";
 
+import { createCustomerInPanel } from "./helpers/panel-actions";
+
 async function signInOwner(page: Page) {
   const email = process.env.E2E_OWNER_EMAIL;
   const password = process.env.E2E_OWNER_PASSWORD;
@@ -19,13 +21,12 @@ async function createCustomer(
   page: Page,
   input: { firstName: string; email: string; phone: string },
 ) {
-  await page.goto("/dashboard/customers/create");
-  await page.getByLabel("Nombre", { exact: true }).fill(input.firstName);
-  await page.getByLabel("Apellidos", { exact: true }).fill("Soporte");
-  await page.getByRole("textbox", { name: "Teléfono", exact: true }).fill(input.phone);
-  await page.getByLabel("Correo electrónico", { exact: true }).fill(input.email);
-  await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/customers(?:\?flash=saved)?$/);
+  await createCustomerInPanel(page, {
+    firstName: input.firstName,
+    lastName: "Soporte",
+    phone: input.phone,
+    email: input.email,
+  });
 }
 
 async function openRowAction(page: Page, rowText: string, actionLabel: string) {
@@ -66,9 +67,14 @@ test("Soporte: el panel fusiona dos fichas con motivo y audita la operación", a
 
   const db = new Client({ connectionString: databaseUrl });
   await db.connect();
+  let sourceId = "";
+  let targetId = "";
   try {
     const rows = await db.query<{ id: string; first_name: string }>(
-      'SELECT "id", "firstName" AS first_name FROM "Customer" WHERE "email" IN ($1, $2)',
+      `SELECT c."id", c."firstName" AS first_name
+         FROM "Customer" c
+         JOIN "CustomerContact" cc ON cc."customerId" = c."id"
+        WHERE cc."type" = 'email' AND cc."value" IN ($1, $2)`,
       [sourceEmail, targetEmail],
     );
     const source = rows.rows.find(
@@ -79,6 +85,8 @@ test("Soporte: el panel fusiona dos fichas con motivo y audita la operación", a
     );
     expect(source).toBeTruthy();
     expect(target).toBeTruthy();
+    sourceId = source!.id;
+    targetId = target!.id;
 
     await page.goto(
       `/dashboard/customers?q=${encodeURIComponent(sourceName)}`,
@@ -124,36 +132,41 @@ test("Soporte: el panel fusiona dos fichas con motivo y audita la operación", a
     expect(sourceRow.rows[0].active).toBe(false);
     expect(sourceRow.rows[0].merged_into).toBe(target!.id);
   } finally {
-    await db.query(
-      `DELETE FROM "CustomerAccountLink" WHERE "customerId" IN (
-         SELECT "id" FROM "Customer" WHERE "email" IN ($1, $2)
-       )`,
-      [sourceEmail, targetEmail],
-    );
-    await db.query(
-      `DELETE FROM "CustomerIdentityVerification" WHERE "customerId" IN (
-         SELECT "id" FROM "Customer" WHERE "email" IN ($1, $2)
-       )`,
-      [sourceEmail, targetEmail],
-    );
-    await db.query(
-      `DELETE FROM "CustomerMerge" WHERE "sourceCustomerId" IN (
-         SELECT "id" FROM "Customer" WHERE "email" IN ($1, $2)
-       )`,
-      [sourceEmail, targetEmail],
-    );
-    await db.query(
-      'UPDATE "Customer" SET "mergedIntoId" = NULL WHERE "email" IN ($1, $2)',
-      [sourceEmail, targetEmail],
-    );
-    await db.query(
-      'DELETE FROM "CustomerBlockEvent" WHERE "customerId" IN (SELECT "id" FROM "Customer" WHERE "email" IN ($1, $2))',
-      [sourceEmail, targetEmail],
-    );
-    await db.query('DELETE FROM "Customer" WHERE "email" IN ($1, $2)', [
-      sourceEmail,
-      targetEmail,
-    ]);
+    const ids = [sourceId, targetId].filter(Boolean);
+    if (ids.length > 0) {
+      await db.query(
+        'DELETE FROM "CustomerAccountLink" WHERE "customerId" = ANY($1::text[])',
+        [ids],
+      );
+      await db.query(
+        'DELETE FROM "CustomerIdentityVerification" WHERE "customerId" = ANY($1::text[])',
+        [ids],
+      );
+      await db.query(
+        'DELETE FROM "CustomerMerge" WHERE "sourceCustomerId" = ANY($1::text[]) OR "targetCustomerId" = ANY($1::text[])',
+        [ids],
+      );
+      await db.query(
+        'UPDATE "Customer" SET "mergedIntoId" = NULL WHERE "id" = ANY($1::text[]) OR "mergedIntoId" = ANY($1::text[])',
+        [ids],
+      );
+      await db.query(
+        'DELETE FROM "CustomerBlockEvent" WHERE "customerId" = ANY($1::text[])',
+        [ids],
+      );
+      await db.query('DELETE FROM "Customer" WHERE "id" = ANY($1::text[])', [
+        ids,
+      ]);
+    } else {
+      await db.query(
+        `DELETE FROM "Customer"
+          WHERE "id" IN (
+            SELECT "customerId" FROM "CustomerContact"
+             WHERE "type" = 'email' AND "value" IN ($1, $2)
+          )`,
+        [sourceEmail, targetEmail],
+      );
+    }
     await db.end();
   }
 });

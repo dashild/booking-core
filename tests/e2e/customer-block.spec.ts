@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 
+import { createCustomerInPanel } from "./helpers/panel-actions";
+
 async function signInOwner(page: Page) {
   const email = process.env.E2E_OWNER_EMAIL;
   const password = process.env.E2E_OWNER_PASSWORD;
@@ -13,12 +15,11 @@ async function signInOwner(page: Page) {
 }
 
 async function createCustomer(page: Page, input: { firstName: string; phone: string }) {
-  await page.goto("/dashboard/customers/create");
-  await page.getByLabel("Nombre", { exact: true }).fill(input.firstName);
-  await page.getByLabel("Apellidos", { exact: true }).fill("Compartido");
-  await page.getByRole("textbox", { name: "Teléfono", exact: true }).fill(input.phone);
-  await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/customers(?:\?flash=saved)?$/);
+  await createCustomerInPanel(page, {
+    firstName: input.firstName,
+    lastName: "Compartido",
+    phone: input.phone,
+  });
 }
 
 async function openRowAction(page: Page, rowText: string, actionLabel: string) {

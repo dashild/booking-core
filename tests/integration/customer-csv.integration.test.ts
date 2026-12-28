@@ -178,6 +178,17 @@ async function createExistingCustomer(input: {
   return created;
 }
 
+function customerWithEmail(email: string) {
+  return {
+    contacts: {
+      some: {
+        type: "email" as const,
+        value: { equals: email, mode: "insensitive" as const },
+      },
+    },
+  };
+}
+
 async function cleanup(): Promise<void> {
   if (state.customerIds.length > 0) {
     await prisma.customer.deleteMany({
@@ -377,21 +388,23 @@ test("CSV preview sin escritura, filas sanitizadas, auditoría sin PII e importa
     assert.equal(duplicateRow?.duplicateOfCustomerId, existing.id);
 
     const ana = await prisma.customer.findFirstOrThrow({
-      where: { email: `ana-${suffix}@example.test` },
+      where: customerWithEmail(`ana-${suffix}@example.test`),
       include: { contacts: true },
     });
     assert.equal(ana.firstName, "Ana");
     assert.equal(ana.active, true);
     assert.equal(ana.internalNotes, note);
-    assert.equal(ana.phone, p1);
+    const anaPrimaryPhone = ana.contacts.find(
+      (contact) => contact.type === "phone" && contact.isPrimary,
+    );
+    assert.equal(anaPrimaryPhone?.value, p1);
     assert.equal(
       ana.contacts.find((contact) => contact.type === "email")?.value,
       `ana-${suffix}@example.test`,
     );
-    assert.ok(ana.contacts.find((contact) => contact.type === "phone")?.isPrimary);
 
     const eva = await prisma.customer.findFirstOrThrow({
-      where: { email: emailEva.toLowerCase() },
+      where: customerWithEmail(emailEva.toLowerCase()),
     });
     assert.equal(eva.active, false);
     assert.equal(eva.internalNotes, null);
@@ -404,7 +417,12 @@ test("CSV preview sin escritura, filas sanitizadas, auditoría sin PII e importa
     assert.equal(leakedContacts.length, 0);
     const invalidEmails = await prisma.customer.findMany({
       where: {
-        email: { in: [`luis-${suffix}@`, `cinco-${suffix}@example.test`] },
+        contacts: {
+          some: {
+            type: "email",
+            value: { in: [`luis-${suffix}@`, `cinco-${suffix}@example.test`] },
+          },
+        },
       },
       select: { id: true },
     });
@@ -486,7 +504,7 @@ test("confirmación atómica: rollback completo si aparece un duplicado tras el 
     );
 
     const createdFirst = await prisma.customer.findFirst({
-      where: { email: email1 },
+      where: customerWithEmail(email1),
       select: { id: true },
     });
     assert.equal(createdFirst, null, "La transacción atómica debe revertir la fila 1.");
@@ -542,7 +560,7 @@ test("confirmación atómica: rollback completo si aparece un duplicado tras el 
       if (row.customerId) state.customerIds.push(row.customerId);
     }
     const inactive = await prisma.customer.findFirstOrThrow({
-      where: { email: email4 },
+      where: customerWithEmail(email4),
     });
     assert.equal(inactive.active, false);
   } finally {
@@ -596,7 +614,9 @@ test("idempotencia por job/idempotencyKey, reintentos sin duplicar y expiración
     assert.equal(third.idempotent, true);
     assert.equal(third.importedCount, 1);
 
-    const emailCount = await prisma.customer.count({ where: { email } });
+    const emailCount = await prisma.customer.count({
+      where: customerWithEmail(email),
+    });
     assert.equal(emailCount, 1, "Reintentar no debe duplicar el cliente.");
 
     // Misma clave de idempotencia en otro job -> conflicto.
@@ -641,7 +661,7 @@ test("idempotencia por job/idempotencyKey, reintentos sin duplicar y expiración
       (error: unknown) => error instanceof CustomerCsvError && error.code === "expired",
     );
     const expiredCustomer = await prisma.customer.findFirst({
-      where: { email: `caducado-${suffix}@example.test` },
+      where: customerWithEmail(`caducado-${suffix}@example.test`),
       select: { id: true },
     });
     assert.equal(expiredCustomer, null);
@@ -1007,7 +1027,7 @@ test("confirmación rechaza cambiar el modo entre preview y confirmación", asyn
     });
     assert.equal(untouchedJob.status, "preview");
     assert.equal(
-      await prisma.customer.count({ where: { email: emailPartial } }),
+      await prisma.customer.count({ where: customerWithEmail(emailPartial) }),
       0,
     );
     const ok = await confirmCustomerCsvImport({
@@ -1041,7 +1061,7 @@ test("confirmación rechaza cambiar el modo entre preview y confirmación", asyn
         error instanceof CustomerCsvError && error.code === "mode_conflict",
     );
     assert.equal(
-      await prisma.customer.count({ where: { email: emailAtomic } }),
+      await prisma.customer.count({ where: customerWithEmail(emailAtomic) }),
       0,
     );
     const atomicOk = await confirmCustomerCsvImport({
@@ -1100,7 +1120,10 @@ test("cleanupExpiredCsvImports cancela previews caducados, limpia el payload cif
       (error: unknown) =>
         error instanceof CustomerCsvError && error.code === "expired",
     );
-    assert.equal(await prisma.customer.count({ where: { email } }), 0);
+    assert.equal(
+      await prisma.customer.count({ where: customerWithEmail(email) }),
+      0,
+    );
 
     // Un preview nuevo limpia automáticamente otros previews caducados.
     const stalePreview = await previewCustomerCsv({
@@ -1200,7 +1223,10 @@ test("confirmaciones concurrentes del mismo contacto se serializan entre jobs", 
     for (const row of importedPartial?.rows ?? []) {
       if (row.customerId) state.customerIds.push(row.customerId);
     }
-    assert.equal(await prisma.customer.count({ where: { email } }), 1);
+    assert.equal(
+      await prisma.customer.count({ where: customerWithEmail(email) }),
+      1,
+    );
 
     // Atomic vs atomic: uno importa y el otro revierte por duplicado.
     const emailAtomic = `carrera-a-${suffix}@example.test`;
@@ -1253,7 +1279,7 @@ test("confirmaciones concurrentes del mismo contacto se serializan entre jobs", 
       if (row.customerId) state.customerIds.push(row.customerId);
     }
     assert.equal(
-      await prisma.customer.count({ where: { email: emailAtomic } }),
+      await prisma.customer.count({ where: customerWithEmail(emailAtomic) }),
       1,
     );
     const raceJobs = await prisma.csvImportJob.findMany({
@@ -1309,7 +1335,6 @@ test("exportación: fechas inválidas rechazadas y truncado explícito por lími
         id: `${prefix}${String(index).padStart(4, "0")}`,
         firstName: `Bulk${index}`,
         lastName: `Bulk${suffix}`,
-        phone: "+34699000000",
         active: true,
       })),
     });

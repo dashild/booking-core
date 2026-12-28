@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
 import { Temporal } from "@js-temporal/polyfill";
 // @ts-expect-error pg no incluye declaraciones de tipos en este proyecto.
 import { Client } from "pg";
 
+import { verifyMigrationData } from "../../scripts/lib/migration-verification";
 import { dateInTimeZone, localTimeToInstant } from "../../src/domain/availability";
 import { createBooking } from "../../src/domain/bookings";
 import {
@@ -14,11 +13,16 @@ import {
   rescheduleCustomerBooking,
 } from "../../src/domain/customer-bookings";
 import { prisma } from "../../src/lib/prisma";
+import {
+  BASELINE_MIGRATION,
+  readMigrationSql,
+} from "./helpers/foundation-regression";
 
 test("BC-FND-01: crear/reschedule/cancelar mantiene BookingItem, StaffAllocation y envelope sincronizados", async () => {
   const previousSettings = await prisma.businessSettings.findUnique({ where: { id: 1 } });
   const previousHours = await prisma.businessHour.findMany();
   const suffix = randomUUID().slice(0, 8);
+  const phone = `+3463${Math.floor(1000000 + Math.random() * 8999999)}`;
   let serviceId = "";
   let staffId = "";
   let customerId = "";
@@ -67,7 +71,8 @@ test("BC-FND-01: crear/reschedule/cancelar mantiene BookingItem, StaffAllocation
         slug: `foundation-${suffix}`,
         priceCents: 2100,
         durationMinutes: 30,
-        bufferMinutes: 10,
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 10,
       },
       select: { id: true, name: true },
     });
@@ -76,17 +81,28 @@ test("BC-FND-01: crear/reschedule/cancelar mantiene BookingItem, StaffAllocation
       data: {
         firstName: "Fund",
         lastName: suffix,
-        services: { connect: { id: service.id } },
       },
       select: { id: true },
     });
     staffId = staff.id;
+    // StaffService es la autoridad explícita de la relación profesional-servicio.
+    await prisma.staffService.create({
+      data: { staffId, serviceId, enabled: true },
+    });
     const customer = await prisma.customer.create({
       data: {
         firstName: "Cliente",
         lastName: suffix,
-        phone: `+3463${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: `foundation-${suffix}@example.test`,
+        contacts: {
+          create: [
+            { type: "phone", value: phone, isPrimary: true },
+            {
+              type: "email",
+              value: `foundation-${suffix}@example.test`,
+              isPrimary: true,
+            },
+          ],
+        },
       },
       select: { id: true },
     });
@@ -110,7 +126,6 @@ test("BC-FND-01: crear/reschedule/cancelar mantiene BookingItem, StaffAllocation
     const item = await prisma.bookingItem.findFirstOrThrow({
       where: { bookingId: booking.id, order: 1 },
     });
-    assert.equal(item.snapshotStatus, "complete");
     assert.equal(item.priceCents, 2100);
     assert.equal(item.durationMinutes, 30);
     assert.equal(item.bufferBeforeMinutes, 0);
@@ -121,6 +136,12 @@ test("BC-FND-01: crear/reschedule/cancelar mantiene BookingItem, StaffAllocation
     assert.equal(item.staffNameSnapshot, `Fund ${suffix}`);
     assert.equal(item.fulfillment, "scheduled");
     assert.equal(item.originalStartsAt?.getTime(), startsAt.getTime());
+    assert.equal(item.staffId, staffId);
+    assert.ok(
+      item.policySnapshot &&
+        typeof item.policySnapshot === "object" &&
+        !Array.isArray(item.policySnapshot),
+    );
     const allocation = await prisma.staffAllocation.findFirstOrThrow({
       where: { bookingId: booking.id, releasedAt: null },
     });
@@ -129,19 +150,29 @@ test("BC-FND-01: crear/reschedule/cancelar mantiene BookingItem, StaffAllocation
     assert.equal(allocation.occupiedFrom.getTime(), startsAt.getTime());
     assert.equal(
       allocation.occupiedUntil.getTime(),
-      booking.endsAt.getTime() + 10 * 60_000,
+      item.endsAt.getTime() + 10 * 60_000,
     );
     const envelope = await prisma.bookingEnvelope.findUniqueOrThrow({
       where: { bookingId: booking.id },
     });
-    assert.equal(envelope.snapshotStatus, "complete");
+    assert.equal(envelope.staffId, staffId);
     assert.equal(envelope.gapMinutes, 5);
-    assert.equal(envelope.envelopeUntil.getTime(), booking.occupiedUntil.getTime());
+    assert.equal(envelope.envelopeFrom.getTime(), startsAt.getTime());
+    assert.equal(
+      envelope.envelopeUntil.getTime(),
+      item.endsAt.getTime() + 15 * 60_000,
+    );
     assert.equal(booking.commercialStatus, "confirmed");
     assert.equal(booking.fulfillmentStatus, "scheduled");
+    assert.equal(booking.currency, "EUR");
     assert.equal(booking.version, 1);
+    assert.ok(
+      booking.policySnapshot &&
+        typeof booking.policySnapshot === "object" &&
+        !Array.isArray(booking.policySnapshot),
+    );
 
-    // GiST de StaffAllocation: un solape activo falla; liberado se permite como histórico.
+    // GiST parcial de StaffAllocation: solape activo falla; liberado se permite como histórico.
     const overlapEnd = new Date(startsAt.getTime() + 10 * 60_000);
     await assert.rejects(
       prisma.staffAllocation.create({
@@ -169,7 +200,7 @@ test("BC-FND-01: crear/reschedule/cancelar mantiene BookingItem, StaffAllocation
     });
     await prisma.staffAllocation.delete({ where: { id: releasedOverlap.id } });
 
-    // CHECK de Hold y trigger de estados legacy.
+    // CHECK de Hold y de la pareja canónica de estados de Booking.
     await assert.rejects(
       prisma.hold.create({
         data: {
@@ -181,18 +212,29 @@ test("BC-FND-01: crear/reschedule/cancelar mantiene BookingItem, StaffAllocation
       }),
       /Hold_valid_range/,
     );
+    await assert.rejects(
+      prisma.booking.create({
+        data: {
+          reference: `BAD-${suffix.toUpperCase()}`,
+          customerId,
+          priceCents: 0,
+          currency: "EUR",
+          policySnapshot: { fixture: true },
+          commercialStatus: "pending",
+          fulfillmentStatus: "completed",
+        },
+      }),
+      /Booking_valid_values/,
+    );
     const directBooking = await prisma.booking.create({
       data: {
         reference: `TR-${suffix.toUpperCase()}`,
         customerId,
-        staffId,
-        serviceId,
-        startsAt: new Date(startsAt.getTime() + 2 * 3600_000),
-        endsAt: new Date(startsAt.getTime() + 2.5 * 3600_000),
-        occupiedUntil: new Date(startsAt.getTime() + 2.5 * 3600_000),
-        durationMinutes: 30,
-        priceCents: 2100,
-        status: "in_progress",
+        priceCents: 0,
+        currency: "EUR",
+        policySnapshot: { fixture: true },
+        commercialStatus: "confirmed",
+        fulfillmentStatus: "in_progress",
         source: "manual",
       },
       select: { id: true, commercialStatus: true, fulfillmentStatus: true },
@@ -224,14 +266,14 @@ test("BC-FND-01: crear/reschedule/cancelar mantiene BookingItem, StaffAllocation
     assert.equal(movedAllocation.occupiedFrom.getTime(), movedAt.getTime());
     assert.equal(
       movedAllocation.occupiedUntil.getTime(),
-      movedBooking.endsAt.getTime() + 10 * 60_000,
+      movedItem.endsAt.getTime() + 10 * 60_000,
     );
     const movedEnvelope = await prisma.bookingEnvelope.findUniqueOrThrow({
       where: { bookingId: booking.id },
     });
     assert.equal(movedEnvelope.envelopeFrom.getTime(), movedAt.getTime());
 
-    // Cancelar libera la allocation y actualiza fulfillment.
+    // Cancelar libera la allocation y actualiza fulfillment pareja.
     await cancelCustomerBooking({
       bookingId: booking.id,
       customerId,
@@ -259,7 +301,9 @@ test("BC-FND-01: crear/reschedule/cancelar mantiene BookingItem, StaffAllocation
       await prisma.booking.deleteMany({ where: { id: bookingId } });
     }
     if (staffId) {
-      await prisma.booking.deleteMany({ where: { staffId } });
+      await prisma.booking.deleteMany({
+        where: { items: { some: { staffId } } },
+      });
       await prisma.staff.deleteMany({ where: { id: staffId } });
     }
     if (serviceId) await prisma.service.deleteMany({ where: { id: serviceId } });
@@ -283,154 +327,89 @@ test("BC-FND-01: crear/reschedule/cancelar mantiene BookingItem, StaffAllocation
   }
 });
 
-test("BC-FND-01: migración backfill honesto de reservas legacy en esquema aislado", async () => {
+test("BC-FND-01: la línea base instala el esquema limpio 1.0 sin objetos legacy", async () => {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("Falta DATABASE_URL.");
-  const schema = `foundation_legacy_${randomUUID().slice(0, 8)}`;
+  const schema = `foundation_baseline_${randomUUID().slice(0, 8)}`;
   const client = new Client({ connectionString });
   await client.connect();
-  const migrationsDir = join(process.cwd(), "prisma", "migrations");
-  const foundationMigration = "20261225220000_foundation_schema";
   try {
+    // btree_gist es requerido por las exclusiones GiST; se instala fuera del
+    // esquema aislado para que DROP SCHEMA no arrastre la extensión compartida.
+    await client.query(`CREATE EXTENSION IF NOT EXISTS btree_gist`);
     await client.query(`CREATE SCHEMA "${schema}"`);
     await client.query(`SET search_path TO "${schema}", public`);
-    const migrations = readdirSync(migrationsDir)
-      .filter((name) => /^\d+_/.test(name))
-      .sort();
-    for (const name of migrations) {
-      if (name >= foundationMigration) continue;
-      const sql = readFileSync(join(migrationsDir, name, "migration.sql"), "utf8");
-      await client.query(sql);
-    }
-    const serviceId = `svc-${randomUUID()}`;
-    const staffId = `stf-${randomUUID()}`;
-    const customerId = `cus-${randomUUID()}`;
-    const activeId = `bk-active-${randomUUID()}`;
-    const cancelledId = `bk-cancel-${randomUUID()}`;
-    await client.query(
-      `INSERT INTO "Service" ("id","name","slug","priceCents","durationMinutes","bufferMinutes","updatedAt")
-       VALUES ($1,'Legacy corte',$2,2500,40,10,NOW())`,
-      [serviceId, `legacy-${serviceId}`],
-    );
-    await client.query(
-      `INSERT INTO "Staff" ("id","firstName","lastName","updatedAt")
-       VALUES ($1,'Legacy','Staff',NOW())`,
-      [staffId],
-    );
-    await client.query(
-      `INSERT INTO "Customer" ("id","firstName","lastName","phone","updatedAt")
-       VALUES ($1,'Legacy','Cliente','+34600000000',NOW())`,
-      [customerId],
-    );
-    const start = new Date("2026-12-26T10:00:00.000Z");
-    const end = new Date("2026-12-26T10:40:00.000Z");
-    const occupiedUntil = new Date("2026-12-26T10:50:00.000Z");
-    await client.query(
-      `INSERT INTO "Booking"
-        ("id","reference","customerId","staffId","serviceId","startsAt","endsAt","occupiedUntil",
-         "durationMinutes","priceCents","bufferMinutes","status","source","updatedAt")
-       VALUES
-        ($1,$2,$3,$4,$5,$6,$7,$8,40,2500,10,'confirmed','online',NOW()),
-        ($9,$10,$3,$4,$5,$6,$7,$8,40,2500,10,'cancelled','online',NOW())`,
-      [
-        activeId,
-        `LEGACY-A-${suffixSafe(schema)}`,
-        customerId,
-        staffId,
-        serviceId,
-        start,
-        end,
-        occupiedUntil,
-        cancelledId,
-        `LEGACY-C-${suffixSafe(schema)}`,
-      ],
-    );
-    const foundationSql = readFileSync(
-      join(migrationsDir, foundationMigration, "migration.sql"),
-      "utf8",
-    );
-    await client.query(foundationSql);
+    await client.query(readMigrationSql(BASELINE_MIGRATION));
 
-    const bookings = await client.query(
-      `SELECT "id", "commercialStatus"::text AS commercial, "fulfillmentStatus"::text AS fulfillment,
-              "snapshotStatus"::text AS snapshot, "currency"
-       FROM "Booking" ORDER BY "reference"`,
-    );
-    assert.equal(bookings.rows.length, 2);
-    const activeRow = bookings.rows.find(
-      (row: { id: string }) => row.id === activeId,
-    );
-    const cancelledRow = bookings.rows.find(
-      (row: { id: string }) => row.id === cancelledId,
-    );
-    assert.equal(activeRow.commercial, "confirmed");
-    assert.equal(activeRow.fulfillment, "scheduled");
-    assert.equal(cancelledRow.commercial, "cancelled");
-    assert.equal(cancelledRow.fulfillment, "cancelled");
-    assert.equal(activeRow.snapshot, "legacy_incomplete");
-    assert.equal(activeRow.currency, null);
+    const report = await verifyMigrationData(client);
+    assert.equal(report.ok, true, JSON.stringify(report.issues));
+    assert.deepEqual(report.issues, []);
+    assert.deepEqual(report.constraints.missingConstraints, []);
+    assert.deepEqual(report.constraints.missingIndexes, []);
+    assert.deepEqual(report.constraints.missingTriggers, []);
 
-    const items = await client.query(
-      `SELECT "bookingId","priceCents","durationMinutes","bufferBeforeMinutes",
-              "bufferAfterMinutes","gapMinutes","snapshotStatus"::text AS snapshot,
-              "serviceNameSnapshot","staffNameSnapshot","currency",
-              "originalStartsAt","fulfillment"::text AS fulfillment
-       FROM "BookingItem"`,
+    const legacy = await client.query(
+      `SELECT
+         (SELECT count(*)::int FROM information_schema.columns
+          WHERE table_schema = current_schema() AND table_name = 'Booking'
+            AND column_name IN ('status','staffId','serviceId','startsAt','endsAt',
+              'occupiedUntil','durationMinutes','bufferMinutes','snapshotStatus',
+              'occupancyExempt','actualStartedAt','actualEndedAt','interruptedAt',
+              'interruptionReason')) AS booking_legacy_columns,
+         (SELECT count(*)::int FROM information_schema.columns
+          WHERE table_schema = current_schema() AND table_name = 'Service'
+            AND column_name = 'bufferMinutes') AS service_legacy_columns,
+         (SELECT count(*)::int FROM information_schema.columns
+          WHERE table_schema = current_schema() AND table_name = 'Customer'
+            AND column_name IN ('phone','email')) AS customer_legacy_columns,
+         to_regclass('"_ServiceToStaff"') AS legacy_join_table,
+         (SELECT count(*)::int FROM pg_constraint c
+          JOIN pg_namespace n ON n.oid = c.connamespace
+          WHERE n.nspname = current_schema()
+            AND c.conname = 'Booking_staff_no_overlap') AS legacy_constraint,
+         (SELECT count(*)::int FROM pg_type t
+          JOIN pg_namespace n ON n.oid = t.typnamespace
+          WHERE n.nspname = current_schema()
+            AND t.typname IN ('BookingStatus','SnapshotCompleteness','UserRole')) AS legacy_enums`,
     );
-    assert.equal(items.rows.length, 2);
-    for (const row of items.rows) {
-      assert.equal(row.priceCents, 2500);
-      assert.equal(row.durationMinutes, 40);
-      assert.equal(row.bufferBeforeMinutes, 0);
-      assert.equal(row.bufferAfterMinutes, 10);
-      assert.equal(row.gapMinutes, 0);
-      assert.equal(row.snapshot, "legacy_incomplete");
-      assert.equal(row.serviceNameSnapshot, null);
-      assert.equal(row.staffNameSnapshot, null);
-      assert.equal(row.currency, null);
-      assert.equal(row.originalStartsAt, null);
-    }
-    const cancelledItem = items.rows.find(
-      (row: { bookingId: string }) => row.bookingId === cancelledId,
-    );
-    assert.equal(cancelledItem.fulfillment, "cancelled");
+    assert.deepEqual(legacy.rows[0], {
+      booking_legacy_columns: 0,
+      service_legacy_columns: 0,
+      customer_legacy_columns: 0,
+      legacy_join_table: null,
+      legacy_constraint: 0,
+      legacy_enums: 0,
+    });
 
-    const envelopes = await client.query(
-      `SELECT "bookingId","snapshotStatus"::text AS snapshot,"gapMinutes",
-              "envelopeFrom","envelopeUntil" FROM "BookingEnvelope"`,
+    const clean = await client.query(
+      `SELECT
+         to_regclass('"BookingItem"') IS NOT NULL AS has_booking_item,
+         to_regclass('"StaffAllocation"') IS NOT NULL AS has_staff_allocation,
+         to_regclass('"BookingEnvelope"') IS NOT NULL AS has_booking_envelope,
+         to_regclass('"BookingGap"') IS NOT NULL AS has_booking_gap,
+         (SELECT count(*)::int FROM pg_constraint c
+          JOIN pg_namespace n ON n.oid = c.connamespace
+          WHERE n.nspname = current_schema() AND c.contype = 'x') AS exclusion_constraints,
+         (SELECT count(*)::int FROM pg_constraint c
+          JOIN pg_namespace n ON n.oid = c.connamespace
+          WHERE n.nspname = current_schema()
+            AND c.conname IN ('StaffAllocation_staff_no_overlap',
+              'ResourceExclusiveAllocation_resource_no_overlap')) AS expected_exclusions,
+         to_regclass('"CustomerContact_one_primary_per_type_idx"') IS NOT NULL AS has_partial_unique_contact,
+         to_regclass('"CustomerAccountLink_one_active_per_customer_idx"') IS NOT NULL AS has_partial_unique_account`,
     );
-    assert.equal(envelopes.rows.length, 2);
-    assert.ok(envelopes.rows.every((row: { snapshot: string }) => row.snapshot === "legacy_incomplete"));
-    assert.ok(envelopes.rows.every((row: { gapMinutes: number }) => row.gapMinutes === 0));
-
-    const allocations = await client.query(
-      `SELECT "bookingId","releasedAt","releaseReason","occupiedFrom","occupiedUntil"
-       FROM "StaffAllocation"`,
-    );
-    assert.equal(allocations.rows.length, 2);
-    const activeAllocation = allocations.rows.find(
-      (row: { bookingId: string }) => row.bookingId === activeId,
-    );
-    const cancelledAllocation = allocations.rows.find(
-      (row: { bookingId: string }) => row.bookingId === cancelledId,
-    );
-    assert.equal(activeAllocation.releasedAt, null);
-    assert.ok(cancelledAllocation.releasedAt);
-    assert.equal(cancelledAllocation.releaseReason, "legacy_cancelled");
-    assert.equal(
-      activeAllocation.occupiedFrom.getTime(),
-      start.getTime(),
-    );
-    assert.equal(
-      activeAllocation.occupiedUntil.getTime(),
-      occupiedUntil.getTime(),
-    );
+    assert.deepEqual(clean.rows[0], {
+      has_booking_item: true,
+      has_staff_allocation: true,
+      has_booking_envelope: true,
+      has_booking_gap: true,
+      exclusion_constraints: 2,
+      expected_exclusions: 2,
+      has_partial_unique_contact: true,
+      has_partial_unique_account: true,
+    });
   } finally {
     await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     await client.end();
   }
 });
-
-function suffixSafe(value: string): string {
-  return value.slice(-8).toUpperCase();
-}

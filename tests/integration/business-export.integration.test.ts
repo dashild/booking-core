@@ -316,7 +316,7 @@ test(
           slug: `svc-${suffix}`,
           priceCents: 2500,
           durationMinutes: 30,
-          bufferMinutes: 5,
+          bufferAfterMinutes: 5,
           categoryId: category.id,
           translations: { es: "Servicio" },
         },
@@ -468,12 +468,6 @@ test(
           enabled: true,
         },
       });
-      await source.$executeRawUnsafe(
-        `INSERT INTO "_ServiceToStaff" ("A", "B") VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-        service.id,
-        staff.id,
-      );
-
       const pack = await source.pack.create({
         data: {
           id: `pack-${suffix}`,
@@ -519,8 +513,6 @@ test(
           id: `cust-z-target-${suffix}`,
           firstName: "Cliente",
           lastName: "Destino",
-          phone: `+34611${suffix.slice(0, 6)}`,
-          email: `cliente-${suffix}@example.test`,
           userId: customerUser.id,
           onlineBookingBlocked: true,
           onlineBookingBlockedById: owner.id,
@@ -528,11 +520,29 @@ test(
           locale: "es-ES",
         },
       });
+      await source.customerContact.createMany({
+        data: [
+          {
+            id: `contact-phone-${suffix}`,
+            customerId: customerTarget.id,
+            type: "phone",
+            value: `+34611${suffix.slice(0, 6)}`,
+            isPrimary: true,
+          },
+          {
+            id: `contact-email-${suffix}`,
+            customerId: customerTarget.id,
+            type: "email",
+            value: `cliente-${suffix}@example.test`,
+            isPrimary: true,
+          },
+        ],
+      });
       const sourceContacts = await source.customerContact.findMany({
         where: { customerId: customerTarget.id },
         orderBy: { id: "asc" },
       });
-      assert.ok(sourceContacts.length >= 2, "El trigger debe crear contactos primarios.");
+      assert.equal(sourceContacts.length, 2, "Los contactos son explícitos en el modelo único.");
       await source.customerContact.create({
         data: {
           id: `contact-extra-${suffix}`,
@@ -547,20 +557,35 @@ test(
           id: `cust-a-merged-${suffix}`,
           firstName: "Cliente",
           lastName: "Fusionado",
-          phone: "",
-          email: null,
+          active: false,
           mergedIntoId: customerTarget.id,
           mergedAt: new Date("2026-12-20T10:00:00.000Z"),
         },
       });
-      await source.customer.create({
+      const mainCustomer = await source.customer.create({
         data: {
           id: `cust-m-main-${suffix}`,
           firstName: "Cliente",
           lastName: "Principal",
-          phone: `+34622${suffix.slice(0, 6)}`,
-          email: `principal-${suffix}@example.test`,
         },
+      });
+      await source.customerContact.createMany({
+        data: [
+          {
+            id: `contact-main-phone-${suffix}`,
+            customerId: mainCustomer.id,
+            type: "phone",
+            value: `+34622${suffix.slice(0, 6)}`,
+            isPrimary: true,
+          },
+          {
+            id: `contact-main-email-${suffix}`,
+            customerId: mainCustomer.id,
+            type: "email",
+            value: `principal-${suffix}@example.test`,
+            isPrimary: true,
+          },
+        ],
       });
       await source.customerMerge.create({
         data: {
@@ -664,26 +689,28 @@ test(
 
       const startsAt = new Date("2027-02-01T10:00:00.000Z");
       const endsAt = new Date("2027-02-01T10:30:00.000Z");
+      const bookingPolicySnapshot = {
+            allowCancellation: false,
+            allowRescheduling: false,
+            cancellationMinutes: 1440,
+            reschedulingMinutes: 1440,
+          };
       const booking = await source.booking.create({
         data: {
           id: `booking-${suffix}`,
           reference: `REF-${suffix}`,
           customerId: customerTarget.id,
-          staffId: staff.id,
-          serviceId: service.id,
-          startsAt,
-          endsAt,
-          occupiedUntil: endsAt,
-          durationMinutes: 30,
           priceCents: 2500,
-          status: "confirmed",
+          currency: "EUR",
+          commercialStatus: "confirmed",
+          fulfillmentStatus: "scheduled",
           source: "manual",
           packId: pack.id,
           seriesId: series.id,
           occurrenceKey: `occ-${suffix}`,
           quoteHash: `quote-${suffix}`,
           createdByUserId: owner.id,
-          policySnapshot: { cancellationMinutes: 1440 },
+          policySnapshot: bookingPolicySnapshot,
         },
       });
       const bookingItem = await source.bookingItem.create({
@@ -696,8 +723,15 @@ test(
           order: 1,
           startsAt,
           endsAt,
+          originalStartsAt: startsAt,
+          originalEndsAt: endsAt,
           durationMinutes: 30,
           priceCents: 2500,
+          currency: "EUR",
+          serviceNameSnapshot: service.name,
+          staffNameSnapshot: `${staff.firstName} ${staff.lastName}`.trim(),
+          policySnapshot: bookingPolicySnapshot,
+          fulfillment: "scheduled",
         },
       });
       await source.staffAllocation.create({
@@ -714,6 +748,7 @@ test(
         data: {
           id: `envelope-${suffix}`,
           bookingId: booking.id,
+          staffId: staff.id,
           envelopeFrom: startsAt,
           envelopeUntil: endsAt,
           gapMinutes: 0,
@@ -723,8 +758,9 @@ test(
         data: {
           id: `gap-${suffix}`,
           bookingId: booking.id,
-          startsAt: new Date("2027-02-01T10:40:00.000Z"),
-          endsAt: new Date("2027-02-01T10:50:00.000Z"),
+          staffId: staff.id,
+          startsAt: new Date("2027-02-01T10:10:00.000Z"),
+          endsAt: new Date("2027-02-01T10:20:00.000Z"),
           reason: "Hueco",
         },
       });
@@ -1053,7 +1089,7 @@ test(
       const files = exported.files;
       assert.ok(files instanceof Map);
       const manifest = exported.manifest;
-      assert.equal(manifest.formatVersion, 1);
+      assert.equal(manifest.formatVersion, 2);
       assert.equal(manifest.manifestVersion, BUSINESS_EXPORT_DEFAULT_VERSION);
       assert.equal(manifest.exportedAt, "2026-12-27T12:00:00.000Z");
       assert.equal(manifest.source.app, "booking-core");
@@ -1061,6 +1097,8 @@ test(
       assert.equal(Object.keys(manifest.entities).length, BUSINESS_EXPORT_ENTITIES.length);
       assert.ok(manifest.excludedEntities.includes("Session"));
       assert.ok(manifest.excludedEntities.includes("AuditEvent"));
+      assert.ok(manifest.excludedEntities.includes("Hold"));
+      assert.ok(!manifest.entities.StaffServiceLegacyLink);
       assert.ok(!("AuditEvent" in manifest.entities));
       assert.ok(!files.has("entities/Session.ndjson"));
       assert.ok(!files.has("entities/User.ndjson"));
@@ -1098,6 +1136,8 @@ test(
       const customerText = files.get("entities/Customer.ndjson")!.toString("utf8");
       assert.ok(!customerText.includes('"userId"'));
       assert.ok(!customerText.includes('"onlineBookingBlockedById"'));
+      assert.ok(!customerText.includes('"phone"'));
+      assert.ok(!customerText.includes('"email"'));
       const staffText = files.get("entities/Staff.ndjson")!.toString("utf8");
       assert.ok(!staffText.includes('"userId"'));
       const bookingText = files.get("entities/Booking.ndjson")!.toString("utf8");
@@ -1278,14 +1318,13 @@ test(
         where: { id: `offer-${suffix}` },
       });
       assert.equal(importedOffer.sessionId, groupSession.id);
-      const importedLink = await target.$queryRawUnsafe<
-        Array<{ A: string; B: string }>
-      >(`SELECT "A", "B" FROM "_ServiceToStaff"`);
-      assert.ok(
-        importedLink.some((row) => row.A === service.id && row.B === staff.id),
-      );
       assert.equal(await tableCount(target, "StaffService"), 1);
-      assert.equal(await tableCount(target, "_ServiceToStaff"), 1);
+      assert.equal(await tableCount(target, "StaffServiceVariant"), 1);
+      const importedStaffService = await target.staffService.findUniqueOrThrow({
+        where: { id: staffService.id },
+      });
+      assert.equal(importedStaffService.staffId, staff.id);
+      assert.equal(importedStaffService.serviceId, service.id);
 
       const importedMedia = await target.mediaAsset.findUniqueOrThrow({
         where: { id: media.id },
@@ -1358,7 +1397,7 @@ test(
       // Manifest manipulado: versión, checksum y campo prohibido.
       const badVersion = cloneFiles(files);
       const badVersionManifest = readManifestObject(badVersion);
-      badVersionManifest.formatVersion = 2;
+      badVersionManifest.formatVersion = 1;
       writeManifestObject(badVersion, badVersionManifest);
       await assert.rejects(
         () =>
@@ -1406,19 +1445,73 @@ test(
         (error: unknown) => assertImportCode(error, "forbidden_field"),
       );
 
-      // Rollback transaccional: duplicar una referencia única de Booking
-      // (pasa la validación de forma/referencias, falla al insertar en BD).
-      const duplicateBookingPackage = cloneFiles(files);
-      mutateEntityLines(duplicateBookingPackage, "Booking", (records) => {
+      // Validación semántica v2: el import rechaza un paquete incoherente
+      // antes de escribir en la base de datos.
+      const semanticalPriceMismatch = cloneFiles(files);
+      mutateEntityLines(semanticalPriceMismatch, "BookingItem", (records) => {
         assert.ok(records.length > 0);
-        const duplicate = { ...records[0], id: `${String(records[0].id)}-dup` };
+        return records.map((record) => ({ ...record, priceCents: 999 }));
+      });
+      await assert.rejects(
+        () =>
+          importBusinessData({
+            reader: new MemoryBusinessImportReader(semanticalPriceMismatch),
+            system: true,
+            dryRun: true,
+            replace: true,
+            db: target,
+          }),
+        (error: unknown) => assertImportCode(error, "invalid_semantics"),
+      );
+
+      const semanticMissingEnvelope = cloneFiles(files);
+      mutateEntityLines(semanticMissingEnvelope, "BookingEnvelope", () => []);
+      await assert.rejects(
+        () =>
+          importBusinessData({
+            reader: new MemoryBusinessImportReader(semanticMissingEnvelope),
+            system: true,
+            dryRun: true,
+            replace: true,
+            db: target,
+          }),
+        (error: unknown) => assertImportCode(error, "invalid_semantics"),
+      );
+
+      // Paquete legacy v1 con StaffServiceLegacyLink rechazado explícitamente.
+      const legacyV1Package = cloneFiles(files);
+      const legacyManifest = readManifestObject(legacyV1Package);
+      legacyManifest.formatVersion = 1;
+      writeManifestObject(legacyV1Package, legacyManifest);
+      await assert.rejects(
+        () =>
+          importBusinessData({
+            reader: new MemoryBusinessImportReader(legacyV1Package),
+            system: true,
+            dryRun: true,
+            replace: true,
+            db: target,
+          }),
+        (error: unknown) => assertImportCode(error, "unsupported_version"),
+      );
+
+      // Rollback transaccional: duplicar el slug único de un Service
+      // (pasa la validación de forma/referencias/semántica, falla al insertar
+      // en BD por la restricción única de slug y revierte toda la transacción).
+      const duplicateServicePackage = cloneFiles(files);
+      mutateEntityLines(duplicateServicePackage, "Service", (records) => {
+        assert.ok(records.length > 0);
+        const duplicate = {
+          ...records[0],
+          id: `${String(records[0].id)}-dup`,
+        };
         return [...records, duplicate];
       });
       const auditBeforeRollback = await tableCount(target, "AuditEvent");
       await assert.rejects(
         () =>
           importBusinessData({
-            reader: new MemoryBusinessImportReader(duplicateBookingPackage),
+            reader: new MemoryBusinessImportReader(duplicateServicePackage),
             system: true,
             replace: true,
             confirmed: true,
@@ -1426,6 +1519,7 @@ test(
           }),
       );
       assert.equal(await tableCount(target, "Booking"), 1, "Rollback conserva Booking");
+      assert.equal(await tableCount(target, "Service"), 1, "Rollback conserva Service");
       assert.equal(
         await tableCount(target, "AuditEvent"),
         auditBeforeRollback,
@@ -1464,7 +1558,7 @@ test(
       const exportedManifestOnDisk = JSON.parse(
         await readFile(join(exportDir, "manifest.json"), "utf8"),
       ) as { formatVersion: number };
-      assert.equal(exportedManifestOnDisk.formatVersion, 1);
+      assert.equal(exportedManifestOnDisk.formatVersion, 2);
 
       const targetEnv = {
         ...process.env,

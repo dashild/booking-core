@@ -78,7 +78,8 @@ async function setup() {
       slug: `session-${suffix}`,
       priceCents: 2000,
       durationMinutes: 30,
-      bufferMinutes: 0,
+      bufferBeforeMinutes: 0,
+      bufferAfterMinutes: 0,
     },
     select: { id: true },
   });
@@ -86,17 +87,31 @@ async function setup() {
     data: {
       firstName: "Session",
       lastName: suffix,
-      services: { connect: { id: service.id } },
     },
     select: { id: true },
+  });
+  await prisma.staffService.create({
+    data: { staffId: staff.id, serviceId: service.id, enabled: true },
   });
   const makeCustomer = (label: string) =>
     prisma.customer.create({
       data: {
         firstName: label,
         lastName: suffix,
-        phone: `+3464${Math.floor(1000000 + Math.random() * 8999999)}`,
-        email: `${label.toLowerCase()}-${suffix}@example.test`,
+        contacts: {
+          create: [
+            {
+              type: "phone",
+              value: `+3464${Math.floor(1000000 + Math.random() * 8999999)}`,
+              isPrimary: true,
+            },
+            {
+              type: "email",
+              value: `${label.toLowerCase()}-${suffix}@example.test`,
+              isPrimary: true,
+            },
+          ],
+        },
       },
       select: { id: true },
     });
@@ -529,7 +544,11 @@ test("H3 lista de espera: FIFO, oferta sin bloqueo, expiración, conversión por
     });
     assert.ok(converted.bookingId);
     const booking = await prisma.booking.findUniqueOrThrow({ where: { id: converted.bookingId } });
-    assert.equal(booking.startsAt.toISOString(), slotStart.toISOString());
+    const convertedItem = await prisma.bookingItem.findFirstOrThrow({
+      where: { bookingId: booking.id },
+      orderBy: [{ order: "asc" }, { id: "asc" }],
+    });
+    assert.equal(convertedItem.startsAt.toISOString(), slotStart.toISOString());
     const convertedEntry = await prisma.waitlistEntry.findUniqueOrThrow({ where: { id: guestWait.id } });
     assert.equal(convertedEntry.status, "converted");
     assert.equal(convertedEntry.convertedBookingId, booking.id);
@@ -557,7 +576,8 @@ test("H3 lista de espera: FIFO, oferta sin bloqueo, expiración, conversión por
         slug: `recurso-${f.suffix}`,
         priceCents: 1000,
         durationMinutes: 30,
-        bufferMinutes: 0,
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 0,
       },
       select: { id: true },
     });

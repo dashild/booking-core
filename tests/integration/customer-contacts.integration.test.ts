@@ -5,6 +5,8 @@ import { Temporal } from "@js-temporal/polyfill";
 import type { Prisma } from "@prisma/client";
 
 import { dateInTimeZone, localTimeToInstant } from "../../src/domain/availability";
+import { createBookingFoundation } from "../../src/domain/booking-foundation";
+import { deriveBookingDisplayStatus } from "../../src/domain/booking-status-view";
 import { BookingError, createBooking } from "../../src/domain/bookings";
 import {
   CustomerBlockError,
@@ -19,6 +21,13 @@ import { createGuestBookingArtifacts } from "../../src/domain/guest-access";
 import { resourceActions } from "../../src/dashild/actions";
 import { customerResource } from "../../src/dashild/resources/customer";
 import { prisma } from "../../src/lib/prisma";
+
+const POLICY_SNAPSHOT = {
+  allowCancellation: false,
+  allowRescheduling: false,
+  cancellationMinutes: 1440,
+  reschedulingMinutes: 1440,
+};
 
 test("contactos compartidos: dos clientes pueden compartir teléfono y el primario se mantiene normalizado", async () => {
   const suffix = randomUUID().slice(0, 8);
@@ -59,12 +68,14 @@ test("contactos compartidos: dos clientes pueden compartir teléfono y el primar
     });
     assert.deepEqual(duplicates, [{ customerId: second.id, reasons: ["phone"] }]);
 
-    // El trigger de base de datos mantiene al primario sincronizado aunque se
-    // escriba directamente con Prisma.
+    // CustomerContact es la única autoridad: syncPrimaryContacts cambia el
+    // primario sin columnas legacy en Customer y conserva el contacto anterior
+    // como no primario.
     const newPhone = `+3461${Math.floor(1000000 + Math.random() * 8999999)}`;
-    await prisma.customer.update({
-      where: { id: first.id },
-      data: { phone: newPhone, email: `nuevo-${suffix}@example.test` },
+    const newEmail = `nuevo-${suffix}@example.test`;
+    await syncPrimaryContacts(prisma, first.id, {
+      phone: newPhone,
+      email: newEmail,
     });
     const updated = await prisma.customerContact.findMany({
       where: { customerId: first.id, type: "phone" },
@@ -72,14 +83,27 @@ test("contactos compartidos: dos clientes pueden compartir teléfono y el primar
     assert.equal(updated.length, 2);
     assert.equal(updated.find((contact) => contact.isPrimary)?.value, newPhone);
     assert.equal(updated.find((contact) => !contact.isPrimary)?.value, sharedPhone);
+    const updatedEmails = await prisma.customerContact.findMany({
+      where: { customerId: first.id, type: "email" },
+    });
+    assert.equal(updatedEmails.length, 2);
+    assert.equal(
+      updatedEmails.find((contact) => contact.isPrimary)?.value,
+      newEmail,
+    );
+    assert.equal(
+      updatedEmails.find((contact) => !contact.isPrimary)?.value,
+      `ana-${suffix}@example.test`,
+    );
 
+    // La base de datos garantiza un único primario por tipo y cliente.
     await assert.rejects(
       prisma.customerContact.create({
         data: {
           customerId: first.id,
           type: "phone",
-          value: newPhone,
-          isPrimary: false,
+          value: `+3463${Math.floor(1000000 + Math.random() * 8999999)}`,
+          isPrimary: true,
         },
       }),
     );
@@ -89,6 +113,16 @@ test("contactos compartidos: dos clientes pueden compartir teléfono y el primar
       where: { customerId: first.id, type: "phone", isPrimary: true },
     });
     assert.equal(restored.value, sharedPhone);
+    const previousPrimary = await prisma.customerContact.findUniqueOrThrow({
+      where: {
+        customerId_type_value: {
+          customerId: first.id,
+          type: "phone",
+          value: newPhone,
+        },
+      },
+    });
+    assert.equal(previousPrimary.isPrimary, false);
   } finally {
     await prisma.customer.deleteMany({ where: { id: { in: customerIds } } });
   }
@@ -141,7 +175,7 @@ test("bloqueo online: impide nuevas reservas online, conserva historial y permit
         slug: `block-${suffix}`,
         priceCents: 1500,
         durationMinutes: 30,
-        bufferMinutes: 0,
+        bufferAfterMinutes: 0,
       },
     });
     serviceId = service.id;
@@ -149,10 +183,12 @@ test("bloqueo online: impide nuevas reservas online, conserva historial y permit
       data: {
         firstName: "Profesional",
         lastName: suffix,
-        services: { connect: { id: service.id } },
       },
     });
     staffId = staff.id;
+    await prisma.staffService.create({
+      data: { staffId: staff.id, serviceId: service.id },
+    });
     const phone = `+3462${Math.floor(1000000 + Math.random() * 8999999)}`;
     const customer = await createCustomerWithContacts(prisma, {
       firstName: "Cliente",
@@ -190,7 +226,7 @@ test("bloqueo online: impide nuevas reservas online, conserva historial y permit
       },
       new Date(),
     );
-    assert.equal(first.status, "confirmed");
+    assert.equal(deriveBookingDisplayStatus(first), "confirmed");
 
     const until = new Date(Date.now() + 2 * 86_400_000);
     await assert.rejects(
@@ -254,7 +290,9 @@ test("bloqueo online: impide nuevas reservas online, conserva historial y permit
     assert.equal(blocked.onlineBookingBlockedById, ownerOne.id);
     assert.equal(blocked.blockEvents.length, 1);
     assert.equal(blocked.blockEvents[0]?.action, "blocked");
-    const savedBookings = await prisma.booking.findMany({ where: { staffId } });
+    const savedBookings = await prisma.booking.findMany({
+      where: { items: { some: { staffId } } },
+    });
     assert.equal(savedBookings.length, 2);
 
     await assert.rejects(
@@ -294,16 +332,17 @@ test("bloqueo online: impide nuevas reservas online, conserva historial y permit
       },
       new Date(),
     );
-    assert.equal(again.status, "confirmed");
+    assert.equal(deriveBookingDisplayStatus(again), "confirmed");
   } finally {
     if (staffId) {
       const bookings = await prisma.booking.findMany({
-        where: { staffId },
+        where: { items: { some: { staffId } } },
         select: { id: true },
       });
       if (bookings.length > 0) {
         await prisma.booking.deleteMany({ where: { id: { in: bookings.map((b) => b.id) } } });
       }
+      await prisma.staffService.deleteMany({ where: { staffId } });
       await prisma.staff.deleteMany({ where: { id: staffId } });
     }
     if (serviceId) await prisma.service.deleteMany({ where: { id: serviceId } });
@@ -379,7 +418,7 @@ test("bloqueo online por correo: impide ficha nueva de invitado y creación de a
         slug: `block-email-${suffix}`,
         priceCents: 1500,
         durationMinutes: 30,
-        bufferMinutes: 0,
+        bufferAfterMinutes: 0,
       },
     });
     serviceId = service.id;
@@ -387,10 +426,12 @@ test("bloqueo online por correo: impide ficha nueva de invitado y creación de a
       data: {
         firstName: "Profesional",
         lastName: suffix,
-        services: { connect: { id: service.id } },
       },
     });
     staffId = staff.id;
+    await prisma.staffService.create({
+      data: { staffId: staff.id, serviceId: service.id },
+    });
     const sharedPhone = `+3465${Math.floor(1000000 + Math.random() * 8999999)}`;
     const blockedEmail = `bloqueado-${suffix}@example.test`;
     const blocked = await createCustomerWithContacts(prisma, {
@@ -483,28 +524,55 @@ test("bloqueo online por correo: impide ficha nueva de invitado y creación de a
       },
       new Date(),
     );
-    assert.equal(online.status, "confirmed");
+    assert.equal(deriveBookingDisplayStatus(online), "confirmed");
 
     // Defensa en profundidad: una reserva online ya creada para el correo
     // bloqueado no puede emitir token/verificación de invitado.
     const now = new Date();
     const directStartsAt = localTimeToInstant(date, 6 * 60, "Europe/Madrid");
-    const directBooking = await prisma.booking.create({
-      data: {
-        reference: `BLK-${suffix.toUpperCase()}`,
-        customerId: guestSameEmail.id,
-        staffId,
-        serviceId,
+    const directEndsAt = new Date(directStartsAt.getTime() + 30 * 60_000);
+    const directBooking = await prisma.$transaction(async (tx) => {
+      const created = await tx.booking.create({
+        data: {
+          reference: `BLK-${suffix.toUpperCase()}`,
+          customerId: guestSameEmail.id,
+          priceCents: 1500,
+          currency: "EUR",
+          policySnapshot: POLICY_SNAPSHOT,
+          commercialStatus: "pending",
+          fulfillmentStatus: "scheduled",
+          source: "online",
+          guestVerificationRequired: true,
+        },
+        select: { id: true },
+      });
+      await createBookingFoundation(tx, {
+        bookingId: created.id,
+        service: {
+          id: service.id,
+          name: service.name,
+          durationMinutes: 30,
+          priceCents: 1500,
+        },
+        staff: {
+          id: staff.id,
+          firstName: staff.firstName,
+          lastName: staff.lastName,
+        },
         startsAt: directStartsAt,
-        endsAt: new Date(directStartsAt.getTime() + 30 * 60_000),
-        occupiedUntil: new Date(directStartsAt.getTime() + 30 * 60_000),
-        durationMinutes: 30,
-        priceCents: 1500,
+        endsAt: directEndsAt,
+        occupiedFrom: directStartsAt,
+        allocationUntil: directEndsAt,
+        occupiedUntil: directEndsAt,
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 0,
+        gapMinutes: 0,
+        currency: "EUR",
+        policySnapshot: POLICY_SNAPSHOT,
         status: "pending",
-        source: "online",
-        guestVerificationRequired: true,
-      },
-      select: { id: true },
+        now,
+      });
+      return created;
     });
     await assert.rejects(
       createGuestBookingArtifacts(directBooking.id, {
@@ -522,7 +590,10 @@ test("bloqueo online por correo: impide ficha nueva de invitado y creación de a
     await prisma.user.deleteMany({ where: { id: blockedOwner.id } });
   } finally {
     if (staffId) {
-      await prisma.booking.deleteMany({ where: { staffId } });
+      await prisma.booking.deleteMany({
+        where: { items: { some: { staffId } } },
+      });
+      await prisma.staffService.deleteMany({ where: { staffId } });
       await prisma.staff.deleteMany({ where: { id: staffId } });
     }
     if (serviceId) await prisma.service.deleteMany({ where: { id: serviceId } });

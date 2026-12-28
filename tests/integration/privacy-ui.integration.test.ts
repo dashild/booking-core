@@ -198,18 +198,23 @@ async function createActor(
 
 async function createCustomer(tag = suffix(), userId?: string | null) {
   const email = `cliente-${tag}@example.test`;
+  const phone = uniquePhone();
   const customer = await prisma.customer.create({
     data: {
       firstName: `Nombre${tag}`,
       lastName: `Apellido${tag}`,
-      phone: uniquePhone(),
-      email,
       locale: "es-ES",
       userId: userId ?? null,
     },
-    select: { id: true, email: true, firstName: true, lastName: true },
+    select: { id: true, firstName: true, lastName: true },
   });
-  return { ...customer, emailText: email, tag };
+  await prisma.customerContact.createMany({
+    data: [
+      { customerId: customer.id, type: "phone", value: phone, isPrimary: true },
+      { customerId: customer.id, type: "email", value: email, isPrimary: true },
+    ],
+  });
+  return { ...customer, emailText: email, phone, tag };
 }
 
 test("acciones cliente: solicitud propia, cancelación, exportación temporal y permisos", async () => {
@@ -545,7 +550,14 @@ test("acciones panel: rectificación, anonimización con confirmación y legal h
     where: { id: customer.id },
   });
   assert.equal(updated.firstName, "Ana");
-  assert.equal(updated.phone, "+34600111222");
+  const updatedPrimaryPhone = await prisma.customerContact.findFirstOrThrow({
+    where: { customerId: customer.id, type: "phone", isPrimary: true },
+  });
+  assert.equal(updatedPrimaryPhone.value, "+34600111222");
+  const updatedPrimaryEmail = await prisma.customerContact.findFirstOrThrow({
+    where: { customerId: customer.id, type: "email", isPrimary: true },
+  });
+  assert.equal(updatedPrimaryEmail.value, "ana@example.test");
 
   await assert.rejects(
     core.redactCustomerAuditByAdmin({
@@ -598,7 +610,13 @@ test("acciones panel: rectificación, anonimización con confirmación y legal h
   });
   assert.equal(scrubbed.firstName, "Cliente");
   assert.equal(scrubbed.lastName, "Anonimizado");
-  assert.equal(scrubbed.email, null);
+  const scrubbedContacts = await prisma.customerContact.findMany({
+    where: { customerId: customer.id },
+  });
+  assert.ok(scrubbedContacts.length >= 1);
+  assert.ok(
+    scrubbedContacts.every((contact) => contact.value === `redacted:${contact.id}`),
+  );
 
   // Retención legal activa bloquea la anonimización de otro cliente.
   const heldCustomer = await createCustomer();
@@ -628,19 +646,28 @@ test("acciones panel: rectificación, anonimización con confirmación y legal h
     core.reapplyAnonymizationsByAdmin({ actorUserId: reception.id }),
     /permiso/i,
   );
-  await prisma.customer.update({
-    where: { id: customer.id },
-    data: { email: "residual@example.test" },
+  const emailContactAfterScrub = await prisma.customerContact.findFirstOrThrow({
+    where: { customerId: customer.id, type: "email" },
+  });
+  await prisma.customerContact.update({
+    where: { id: emailContactAfterScrub.id },
+    data: { value: "residual@example.test" },
   });
   const reapplied = await core.reapplyAnonymizationsByAdmin({
     actorUserId: owner.id,
   });
   assert.ok(reapplied.checked >= 1);
   assert.ok(reapplied.reapplied >= 1);
-  const afterReapply = await prisma.customer.findUniqueOrThrow({
-    where: { id: customer.id },
+  const afterReapply = await prisma.customerContact.findMany({
+    where: { customerId: customer.id },
   });
-  assert.equal(afterReapply.email, null);
+  assert.ok(
+    afterReapply.every((contact) => contact.value === `redacted:${contact.id}`),
+  );
+  assert.equal(
+    JSON.stringify(afterReapply).includes("residual@example.test"),
+    false,
+  );
 });
 
 test("acciones panel: ejecución de solicitudes de rectificación y supresión con parámetros y confirmación", async () => {
@@ -717,7 +744,12 @@ test("acciones panel: ejecución de solicitudes de rectificación y supresión c
     where: { id: customer.id },
   });
   assert.equal(anonymizedCustomer.firstName, "Cliente");
-  assert.equal(anonymizedCustomer.email, null);
+  const anonymizedContacts = await prisma.customerContact.findMany({
+    where: { customerId: customer.id },
+  });
+  assert.ok(
+    anonymizedContacts.every((contact) => contact.value === `redacted:${contact.id}`),
+  );
 
   // Retención legal sobre la solicitud bloquea la ejecución de anonimización.
   const heldCustomer = await createCustomer();

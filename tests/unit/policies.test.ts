@@ -76,7 +76,17 @@ test("matriz de alcance y permisos CRUD por rol", async () => {
   assert.equal(await canPerform(ownerBooking.policy, "create"), false);
   const staffBooking = await check("staff", "Booking");
   assert.ok(staffBooking.ok);
-  assert.deepEqual(staffBooking.policy.where, { staff: { userId: "staff-user" } });
+  assert.deepEqual(staffBooking.policy.where, {
+    OR: [
+      { items: { some: { staff: { userId: "staff-user" } } } },
+      {
+        allocations: {
+          some: { staff: { userId: "staff-user" }, releasedAt: null },
+        },
+      },
+      { envelope: { is: { staff: { userId: "staff-user" } } } },
+    ],
+  });
   assert.equal((await check("customer", "Booking")).ok, false);
 
   // Notificaciones: solo propietario y recepción.

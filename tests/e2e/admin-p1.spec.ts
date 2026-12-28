@@ -6,6 +6,12 @@ import { expect, type Page, test } from "@playwright/test";
 // @ts-expect-error pg no incluye declaraciones de tipos en este proyecto.
 import { Client } from "pg";
 
+import {
+  createCustomerInPanel,
+  createStaffInPanel,
+  findResourceIdBySearch,
+} from "./helpers/panel-actions";
+
 const baseUrl = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 
 async function signInOwner(page: Page) {
@@ -108,13 +114,12 @@ test("Panel: invitar cliente, activar cuenta, reenviar, desvincular y vincular p
   const password = `Invitacion-Segura-${suffix}-2026`;
   const phone = `+3470${Math.floor(1000000 + Math.random() * 8999999)}`;
 
-  await page.goto("/dashboard/customers/create");
-  await page.getByLabel("Nombre", { exact: true }).fill(firstName);
-  await page.getByLabel("Apellidos", { exact: true }).fill(lastName);
-  await page.getByRole("textbox", { name: "Teléfono", exact: true }).fill(phone);
-  await page.getByLabel("Correo electrónico", { exact: true }).fill(email);
-  await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/customers(?:\?flash=saved)?$/);
+  await createCustomerInPanel(page, {
+    firstName,
+    lastName,
+    phone,
+    email,
+  });
 
   const listPath = `/dashboard/customers?q=${encodeURIComponent(firstName)}`;
   await page.goto(listPath);
@@ -211,23 +216,23 @@ test("Panel: reprogramar reserva y reenviar notificación fallida", async ({ pag
   await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page).toHaveURL(/\/dashboard\/services(?:\?flash=saved)?$/);
 
-  await page.goto("/dashboard/customers/create");
-  await page.getByLabel("Nombre", { exact: true }).fill(customerName);
-  await page.getByLabel("Apellidos", { exact: true }).fill("Prueba");
-  await page.getByRole("textbox", { name: "Teléfono", exact: true }).fill(`+3471${Math.floor(1000000 + Math.random() * 8999999)}`);
-  await page.getByLabel("Correo electrónico", { exact: true }).fill(customerEmail);
-  await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/customers(?:\?flash=saved)?$/);
-
-  await page.goto("/dashboard/staff/create");
-  await page.getByLabel("Nombre", { exact: true }).fill(staffName);
-  await page.getByLabel("Apellidos", { exact: true }).fill("Prueba");
-  await page
-    .getByRole("group", { name: "Selección múltiple" })
-    .getByLabel(serviceName, { exact: true })
-    .check();
-  await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/staff(?:\?flash=saved)?$/);
+  const serviceId = await findResourceIdBySearch(
+    page,
+    "/dashboard/services",
+    serviceName,
+    serviceName,
+  );
+  await createCustomerInPanel(page, {
+    firstName: customerName,
+    lastName: "Prueba",
+    phone: `+3471${Math.floor(1000000 + Math.random() * 8999999)}`,
+    email: customerEmail,
+  });
+  await createStaffInPanel(page, {
+    firstName: staffName,
+    lastName: "Prueba",
+    serviceId,
+  });
 
   await page.goto("/dashboard/settings?tab=hours");
   await page.getByRole("combobox", { name: "Día", exact: true }).selectOption("2");
@@ -264,7 +269,10 @@ test("Panel: reprogramar reserva y reenviar notificación fallida", async ({ pag
   await db.connect();
   try {
     const bookingRow = await db.query(
-      'SELECT id, "startsAt" FROM "Booking" WHERE reference = $1',
+      `SELECT b."id", i."startsAt"
+         FROM "Booking" b
+         JOIN "BookingItem" i ON i."bookingId" = b."id" AND i."order" = 1
+        WHERE b."reference" = $1`,
       [reference],
     );
     const bookingId = bookingRow.rows[0].id as string;
@@ -278,7 +286,9 @@ test("Panel: reprogramar reserva y reenviar notificación fallida", async ({ pag
       .poll(
         async () => {
           const result = await db.query(
-            'SELECT "startsAt" FROM "Booking" WHERE id = $1',
+            `SELECT i."startsAt"
+               FROM "BookingItem" i
+              WHERE i."bookingId" = $1 AND i."order" = 1`,
             [bookingId],
           );
           return new Intl.DateTimeFormat("es-ES", {
@@ -292,7 +302,9 @@ test("Panel: reprogramar reserva y reenviar notificación fallida", async ({ pag
       )
       .toBe("03:30");
     const moved = await db.query(
-      'SELECT "startsAt", "endsAt" FROM "Booking" WHERE id = $1',
+      `SELECT i."startsAt", i."endsAt"
+         FROM "BookingItem" i
+        WHERE i."bookingId" = $1 AND i."order" = 1`,
       [bookingId],
     );
     const movedStart = new Date(moved.rows[0].startsAt);

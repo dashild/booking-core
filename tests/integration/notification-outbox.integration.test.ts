@@ -60,51 +60,95 @@ async function createFixture() {
       slug: `outbox-${suffix}`,
       priceCents: 1800,
       durationMinutes: 30,
-      bufferMinutes: 0,
+      bufferAfterMinutes: 0,
     },
   });
   const staff = await prisma.staff.create({
     data: {
       firstName: "Outbox",
       lastName: suffix,
-      services: { connect: { id: service.id } },
     },
   });
+  await prisma.staffService.create({
+    data: { staffId: staff.id, serviceId: service.id, enabled: true },
+  });
+  const customerEmail = `outbox-${suffix}@example.test`;
   const customer = await prisma.customer.create({
     data: {
       firstName: "Cliente",
       lastName: suffix,
-      phone: `+3461${Math.floor(1000000 + Math.random() * 8999999)}`,
-      email: `outbox-${suffix}@example.test`,
     },
   });
+  await prisma.customerContact.createMany({
+    data: [
+      {
+        customerId: customer.id,
+        type: "phone",
+        value: `+3461${Math.floor(1000000 + Math.random() * 8999999)}`,
+        isPrimary: true,
+      },
+      {
+        customerId: customer.id,
+        type: "email",
+        value: customerEmail,
+        isPrimary: true,
+      },
+    ],
+  });
   const startsAt = new Date(Date.now() + 45 * 86_400_000);
+  const statusPairs = {
+    pending: { commercialStatus: "pending", fulfillmentStatus: "scheduled" },
+    confirmed: { commercialStatus: "confirmed", fulfillmentStatus: "scheduled" },
+    cancelled: { commercialStatus: "cancelled", fulfillmentStatus: "cancelled" },
+  } as const;
   const makeDirectBooking = async (status: "pending" | "confirmed" | "cancelled" = "confirmed") => {
     const endsAt = new Date(startsAt.getTime() + 30 * 60_000);
+    const pair = statusPairs[status];
     return prisma.booking.create({
       data: {
         reference: `OUT-${randomUUID().slice(0, 10).toUpperCase()}`,
         customerId: customer.id,
-        staffId: staff.id,
-        serviceId: service.id,
-        startsAt,
-        endsAt,
-        occupiedUntil: endsAt,
-        durationMinutes: 30,
+        currency: "EUR",
+        policySnapshot: {},
         priceCents: 1800,
-        bufferMinutes: 0,
-        status,
         source: "manual",
+        commercialStatus: pair.commercialStatus,
+        fulfillmentStatus: pair.fulfillmentStatus,
+        items: {
+          create: {
+            serviceId: service.id,
+            staffId: staff.id,
+            order: 1,
+            startsAt,
+            endsAt,
+            durationMinutes: 30,
+            priceCents: 1800,
+            currency: "EUR",
+            policySnapshot: {},
+            fulfillment: pair.fulfillmentStatus,
+            serviceNameSnapshot: "Servicio outbox",
+            staffNameSnapshot: `Outbox ${suffix}`,
+          },
+        },
       },
     });
   };
   const cleanup = async () => {
-    await prisma.booking.deleteMany({ where: { staffId: staff.id } });
+    await prisma.booking.deleteMany({ where: { customerId: customer.id } });
     await prisma.staff.deleteMany({ where: { id: staff.id } });
     await prisma.service.deleteMany({ where: { id: service.id } });
     await prisma.customer.deleteMany({ where: { id: customer.id } });
   };
-  return { suffix, service, staff, customer, startsAt, makeDirectBooking, cleanup };
+  return {
+    suffix,
+    service,
+    staff,
+    customer,
+    customerEmail,
+    startsAt,
+    makeDirectBooking,
+    cleanup,
+  };
 }
 
 test("outbox atómico: reserva + evento + mensaje pendiente, rollback sin huérfanos y sin tokens", async () => {
@@ -221,7 +265,7 @@ test("outbox atómico: reserva + evento + mensaje pendiente, rollback sin huérf
             bookingId: booking.id,
             kind: "booking_modified",
             dedupeKey: `${booking.id}:secret-guard-${randomUUID()}`,
-            recipient: fixture.customer.email!,
+            recipient: fixture.customerEmail,
             subject: "Prueba",
             text: `Gestiona tu reserva: https://example.test/reserva/${"a".repeat(32)}`,
           }),
@@ -261,7 +305,7 @@ test("dos workers concurrentes no duplican: claim SKIP LOCKED + lease", async ()
           bookingId: booking.id,
           kind: "booking_created",
           dedupeKey: `${booking.id}:concurrent-${randomUUID()}`,
-          recipient: fixture.customer.email!,
+          recipient: fixture.customerEmail,
           subject: "Prueba concurrente",
           text: "Contenido concurrente",
           scheduledFor: new Date(now.getTime() - 1_000),
@@ -309,7 +353,7 @@ test("crash del worker: el lease expira y otro worker reintenta sin perder el me
           bookingId: booking.id,
           kind: "booking_created",
           dedupeKey: `${booking.id}:crash-${randomUUID()}`,
-          recipient: fixture.customer.email!,
+          recipient: fixture.customerEmail,
           subject: "Prueba crash",
           text: "Contenido crash",
           scheduledFor: new Date(now.getTime() - 1_000),
@@ -382,7 +426,7 @@ test("supersesión: mensajes obsoletos no se entregan y el reenvío de un obsole
           bookingId: booking.id,
           kind: "booking_reminder",
           dedupeKey: `${booking.id}:reminder:old`,
-          recipient: fixture.customer.email!,
+          recipient: fixture.customerEmail,
           subject: "Recordatorio obsoleto",
           text: "Recordatorio obsoleto",
           scheduledFor: new Date(now.getTime() + 3_600_000),
@@ -464,7 +508,7 @@ test("backoff, DLQ y reenvío manual seguro", async () => {
         bookingId: booking.id,
         kind: "booking_created",
         dedupeKey: `${booking.id}:dlq-${randomUUID()}`,
-        recipient: fixture.customer.email!,
+        recipient: fixture.customerEmail,
         subject: "Prueba DLQ",
         text: "Contenido DLQ",
         scheduledFor: new Date(now.getTime() - 1_000),
