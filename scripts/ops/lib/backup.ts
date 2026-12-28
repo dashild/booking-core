@@ -719,7 +719,7 @@ export function parsePgMajorVersion(
 
 export interface PgVersionAlignment {
   ok: boolean;
-  code: "pg_client_server_mismatch" | null;
+  code: "pg_client_server_mismatch" | "pg_version_check_failed" | null;
   toolMajor: number | null;
   serverMajor: number | null;
   message: string | null;
@@ -730,6 +730,10 @@ export interface PgVersionAlignment {
  * servidor (p. ej. pg_restore 18 con `SET transaction_timeout` contra PG16)
  * provoca el rollback de toda la carga. Se exige la misma versión mayor o se
  * falla cerrado antes de ejecutar `pg_restore --clean`.
+ *
+ * Fail-closed: si la versión de la herramienta o del servidor no se puede
+ * parsear, no se omite la comprobación preventiva; se devuelve
+ * `pg_version_check_failed` y el restore no continúa.
  */
 export function evaluatePgToolServerAlignment(input: {
   tool: PgToolKind;
@@ -739,12 +743,15 @@ export function evaluatePgToolServerAlignment(input: {
   const toolMajor = parsePgMajorVersion(input.toolVersion);
   const serverMajor = parsePgMajorVersion(input.serverVersion);
   if (toolMajor === null || serverMajor === null) {
+    const unknown: string[] = [];
+    if (toolMajor === null) unknown.push(`versión de ${input.tool}`);
+    if (serverMajor === null) unknown.push("versión del servidor PostgreSQL");
     return {
-      ok: true,
-      code: null,
+      ok: false,
+      code: "pg_version_check_failed",
       toolMajor,
       serverMajor,
-      message: null,
+      message: `No se pudo determinar la ${unknown.join(" ni la ")}; no se ejecuta pg_restore sin verificar la alineación cliente/servidor.`,
     };
   }
   if (toolMajor !== serverMajor) {

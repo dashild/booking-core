@@ -298,12 +298,15 @@ Barreras de seguridad (se validan antes de tocar la BD):
 
 Flujo de un restore real:
 
-1. Valida guard/checksum/cifrado y, solo ahora, ejecuta
+1. Valida guard/checksum/cifrado, consulta la versión del servidor y comprueba
+   la alineación con `pg_restore` (si la base destino aún no existe, consulta
+   por `/postgres` o `/template1`; un desalineado o una versión no parseable
+   falla cerrado antes de crear la base destino). Solo ahora ejecuta
    `ensureTargetDatabase` (`CREATE DATABASE` si `--create-db` y no existe; un
    nombre de base no seguro falla). Si está cifrado, descifra a un directorio
    temporal privado que se borra al terminar (o al fallar).
 2. `pg_restore --clean --if-exists --single-transaction --no-owner --no-privileges` contra el destino.
-   **B3 resuelto:** `--single-transaction` garantiza rollback completo si falla cualquier objeto (compatible con `--clean --if-exists` y dump custom sin `-j`; no se usa `--create-db` de `pg_restore` porque la base se crea antes con `ensureTargetDatabase`). Antes de ejecutar `pg_restore`, `ops:restore` consulta la versión del servidor y exige la misma versión mayor que `pg_restore`; si no coincide falla cerrado con `pg_client_server_mismatch` sin migrar ni verificar (p. ej. `pg_restore` 18 contra PostgreSQL 16, donde un dump con `SET transaction_timeout` revierte toda la transacción con `--single-transaction`). Con `--single-transaction`, cualquier `status != 0` de `pg_restore` es fallo (`restore_failed`, o `pg_client_server_mismatch` si stderr contiene solo el error exacto de `transaction_timeout`): nunca se declara éxito ni se continúa migrando sobre una base vacía. La evaluación de stderr sigue siendo **estricta** (solo patrones exactos y acotados de `transaction_timeout` y `does not exist, skipping`; cualquier otra línea, o una frase benigna dentro de un error más largo, aborta incluso con status 0); la tolerancia del caso benigno solo aplica sin `--single-transaction`.
+   **B3 resuelto:** `--single-transaction` garantiza rollback completo si falla cualquier objeto (compatible con `--clean --if-exists` y dump custom sin `-j`; no se usa `--create-db` de `pg_restore` porque la base se crea antes con `ensureTargetDatabase`). Antes de crear la base destino y de ejecutar `pg_restore`, `ops:restore` consulta la versión del servidor (si la base destino aún no existe, a través de la URL de mantenimiento `/postgres` o `/template1`) y exige la misma versión mayor que `pg_restore`; si no coincide falla cerrado con `pg_client_server_mismatch` sin crear la base destino, migrar ni verificar (p. ej. `pg_restore` 18 contra PostgreSQL 16, donde un dump con `SET transaction_timeout` revierte toda la transacción con `--single-transaction`). Si la versión de `pg_restore` o del servidor no se puede parsear, también falla cerrado con `pg_version_check_failed` (nunca se omite la comprobación). Con `--single-transaction`, cualquier `status != 0` de `pg_restore` es fallo (`restore_failed`, o `pg_client_server_mismatch` si stderr contiene solo el error exacto de `transaction_timeout`): nunca se declara éxito ni se continúa migrando sobre una base vacía. La evaluación de stderr sigue siendo **estricta** (solo patrones exactos y acotados de `transaction_timeout` y `does not exist, skipping`; cualquier otra línea, o una frase benigna dentro de un error más largo, aborta incluso con status 0); la tolerancia del caso benigno solo aplica sin `--single-transaction`.
 3. `prisma migrate deploy` contra la base restaurada (si el backup es anterior
    al código desplegado).
 4. Ejecuta `scripts/privacy-restore.ts --apply` (reaplica
@@ -336,7 +339,9 @@ Flujo de un restore real:
 - `pg_dump`/`pg_restore` más nuevos que el servidor pueden emitir
   `transaction_timeout`; con `--single-transaction` cualquier error revierte la
   carga completa, por lo que `ops:restore` exige la misma versión mayor y falla
-  cerrado (`pg_client_server_mismatch`) en caso contrario. Alinea versiones
+  cerrado (`pg_client_server_mismatch`) en caso contrario; si la versión no se
+  puede determinar, falla cerrado con `pg_version_check_failed`. Comprueba la
+  versión antes de crear la base destino (`ensureTargetDatabase`). Alinea versiones
   (p. ej. `postgresql-client-16` para PostgreSQL 16).
 - Timeouts: probe 5 s, `pg_dump` 30 min (`PG_DUMP_TIMEOUT_MS` como constante),
   `pg_restore --list` 60 s y `pg_restore` real 30 min internos.

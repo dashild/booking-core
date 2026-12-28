@@ -594,13 +594,56 @@ test("ops restore: alineación de versión pg_restore/servidor y mensaje claro",
   assert.equal(olderClient.ok, false);
   assert.equal(olderClient.code, "pg_client_server_mismatch");
 
-  const unknown = evaluatePgToolServerAlignment({
+  // Fail-closed: una versión null o no parseable no omite la comprobación.
+  const unknownTool = evaluatePgToolServerAlignment({
     tool: "pg_restore",
     toolVersion: null,
     serverVersion: "16.15",
   });
-  assert.equal(unknown.ok, true);
-  assert.equal(unknown.code, null);
+  assert.equal(unknownTool.ok, false);
+  assert.equal(unknownTool.code, "pg_version_check_failed");
+  assert.equal(unknownTool.toolMajor, null);
+  assert.equal(unknownTool.serverMajor, 16);
+  assert.ok(unknownTool.message?.includes("versión de pg_restore"));
+
+  const unparseableTool = evaluatePgToolServerAlignment({
+    tool: "pg_restore",
+    toolVersion: "sin versión parseable",
+    serverVersion: "16.15",
+  });
+  assert.equal(unparseableTool.ok, false);
+  assert.equal(unparseableTool.code, "pg_version_check_failed");
+  assert.equal(unparseableTool.toolMajor, null);
+
+  const unknownServer = evaluatePgToolServerAlignment({
+    tool: "pg_restore",
+    toolVersion: "pg_restore (PostgreSQL) 16.15",
+    serverVersion: null,
+  });
+  assert.equal(unknownServer.ok, false);
+  assert.equal(unknownServer.code, "pg_version_check_failed");
+  assert.equal(unknownServer.toolMajor, 16);
+  assert.equal(unknownServer.serverMajor, null);
+  assert.ok(unknownServer.message?.includes("versión del servidor PostgreSQL"));
+
+  const unparseableServer = evaluatePgToolServerAlignment({
+    tool: "pg_restore",
+    toolVersion: "pg_restore (PostgreSQL) 16.15",
+    serverVersion: "salida no numérica",
+  });
+  assert.equal(unparseableServer.ok, false);
+  assert.equal(unparseableServer.code, "pg_version_check_failed");
+  assert.equal(unparseableServer.serverMajor, null);
+
+  const bothUnknown = evaluatePgToolServerAlignment({
+    tool: "pg_restore",
+    toolVersion: "sin versión",
+    serverVersion: null,
+  });
+  assert.equal(bothUnknown.ok, false);
+  assert.equal(bothUnknown.code, "pg_version_check_failed");
+  assert.equal(bothUnknown.toolMajor, null);
+  assert.equal(bothUnknown.serverMajor, null);
 });
 
 test("ops restore: falla cerrado antes de restaurar si pg_restore no está alineado con el servidor", async () => {
@@ -609,6 +652,7 @@ test("ops restore: falla cerrado antes de restaurar si pg_restore no está aline
     const backupPath = join(dir, "backup.dump");
     writeFileSync(backupPath, Buffer.from("PGDMP-contenido-de-prueba"));
     await writeSha256File(backupPath);
+    let ensureCalled = false;
     const result = await runRestoreCommand({
       env: {
         RESTORE_DATABASE_URL:
@@ -623,6 +667,7 @@ test("ops restore: falla cerrado antes de restaurar si pg_restore no está aline
         "--yes",
         "--confirm",
         "booking_core_restore",
+        "--create-db",
       ],
       cwd: process.cwd(),
       deps: {
@@ -632,17 +677,22 @@ test("ops restore: falla cerrado antes de restaurar si pg_restore no está aline
           version: "pg_restore (PostgreSQL) 18.7",
           error: null,
         }),
-        ensureTargetDatabase: async () => ({
-          ok: true,
-          created: false,
-          existing: true,
-          error: null,
-        }),
+        ensureTargetDatabase: async () => {
+          ensureCalled = true;
+          return {
+            ok: true,
+            created: true,
+            existing: false,
+            error: null,
+          };
+        },
         getServerVersion: async () => "16.15",
       },
     });
     assert.equal(result.exitCode, 1);
     assert.equal(result.report.ok, false);
+    // La comprobación de versión ocurre antes de crear la base destino.
+    assert.equal(ensureCalled, false);
     const errors = result.report.errors as Array<{ code: string; message: string }>;
     assert.ok(
       errors.some((error) => error.code === "pg_client_server_mismatch"),
@@ -658,6 +708,78 @@ test("ops restore: falla cerrado antes de restaurar si pg_restore no está aline
     assert.equal(steps.version?.toolMajor, 18);
     assert.equal(steps.version?.serverMajor, 16);
     assert.equal(steps.restore?.ok, false);
+    assert.equal(steps.migrate, undefined);
+    assert.ok(!JSON.stringify(result.report).includes("secretpass"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ops restore: falla cerrado si la versión no es parseable y no crea base destino", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "booking-ops-unit-restore-unparseable-"));
+  try {
+    const backupPath = join(dir, "backup.dump");
+    writeFileSync(backupPath, Buffer.from("PGDMP-contenido-de-prueba"));
+    await writeSha256File(backupPath);
+    let ensureCalled = false;
+    const result = await runRestoreCommand({
+      env: {
+        RESTORE_DATABASE_URL:
+          "postgresql://user:secretpass@db.test:5432/booking_core_restore",
+        DATABASE_URL: baseEnv.DATABASE_URL,
+        DIRECT_URL: baseEnv.DIRECT_URL,
+        NODE_ENV: "test",
+      },
+      argv: [
+        "--file",
+        backupPath,
+        "--yes",
+        "--confirm",
+        "booking_core_restore",
+        "--create-db",
+      ],
+      cwd: process.cwd(),
+      deps: {
+        probePgTool: () => ({
+          ok: true,
+          binary: "pg_restore",
+          version: "pg_restore (PostgreSQL) 16.15",
+          error: null,
+        }),
+        ensureTargetDatabase: async () => {
+          ensureCalled = true;
+          return {
+            ok: true,
+            created: true,
+            existing: false,
+            error: null,
+          };
+        },
+        getServerVersion: async () => null,
+      },
+    });
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.report.ok, false);
+    assert.equal(ensureCalled, false);
+    const errors = result.report.errors as Array<{ code: string; message: string }>;
+    assert.ok(
+      errors.some(
+        (error) =>
+          error.code === "pg_version_check_failed" &&
+          error.message.includes("servidor PostgreSQL"),
+      ),
+      JSON.stringify(result.report, null, 2),
+    );
+    const steps = result.report.steps as {
+      version?: { ok: boolean; code?: string; serverMajor: number | null };
+      restore?: { ok: boolean; code?: string };
+      migrate?: unknown;
+    };
+    assert.equal(steps.version?.ok, false);
+    assert.equal(steps.version?.code, "pg_version_check_failed");
+    assert.equal(steps.version?.serverMajor, null);
+    assert.equal(steps.restore?.ok, false);
+    assert.equal(steps.restore?.code, "pg_version_check_failed");
     assert.equal(steps.migrate, undefined);
     assert.ok(!JSON.stringify(result.report).includes("secretpass"));
   } finally {

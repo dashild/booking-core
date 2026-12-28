@@ -53,14 +53,44 @@ export interface RestoreDeps {
   ) => Promise<void>;
 }
 
+interface ServerVersionProbe {
+  ok: boolean;
+  version: string | null;
+  errorCode: string | null;
+}
+
+async function probeServerVersion(url: string): Promise<ServerVersionProbe> {
+  try {
+    return await withPgClient(url, async (client) => {
+      const check = await checkDatabaseConnection(client);
+      if (!check.ok) {
+        return { ok: false, version: null, errorCode: check.errorCode };
+      }
+      return { ok: true, version: check.serverVersion, errorCode: null };
+    });
+  } catch (error) {
+    return { ok: false, version: null, errorCode: pgErrorCode(error) };
+  }
+}
+
 async function queryServerVersion(targetUrl: string): Promise<string | null> {
-  return withPgClient(targetUrl, async (client) => {
-    const check = await checkDatabaseConnection(client);
-    if (!check.ok) {
-      throw new Error("No se pudo consultar la versión del servidor PostgreSQL.");
-    }
-    return check.serverVersion;
-  });
+  const targetProbe = await probeServerVersion(targetUrl);
+  if (targetProbe.ok) return targetProbe.version;
+  if (targetProbe.errorCode !== "3D000") {
+    throw new Error("No se pudo consultar la versión del servidor PostgreSQL.");
+  }
+  // La base destino aún no existe: se consulta la versión del servidor a
+  // través de una base de mantenimiento antes de crearla, para no crear la
+  // base destino si pg_restore no está alineado.
+  for (const pathname of ["/postgres", "/template1"]) {
+    const maintenanceUrl = new URL(targetUrl);
+    maintenanceUrl.pathname = pathname;
+    const maintenanceProbe = await probeServerVersion(
+      maintenanceUrl.toString(),
+    );
+    if (maintenanceProbe.ok) return maintenanceProbe.version;
+  }
+  throw new Error("No se pudo consultar la versión del servidor PostgreSQL.");
 }
 
 export interface RestoreOptions {
@@ -421,19 +451,8 @@ export async function runRestoreCommand(
     return finish();
   }
 
-  const targetState = await ensureTarget(targetUrl, args.createDb);
-  if (!targetState.ok) {
-    if (targetState.error) errors.push(targetState.error);
-    return finish();
-  }
-  report.target = {
-    database: guard.targetDatabase,
-    connectionChecked: true,
-    existing: targetState.existing,
-    created: targetState.created,
-  };
-  if (targetState.created) warnings.push("target_database_created");
-
+  // La comprobación de versión va antes de crear la base destino: si el
+  // cliente no está alineado, no se crea una base que luego no se restauraría.
   let serverVersion: string | null;
   try {
     serverVersion = await getServerVersion(targetUrl);
@@ -457,15 +476,35 @@ export async function runRestoreCommand(
     ...(alignment.code ? { code: alignment.code } : {}),
   };
   if (!alignment.ok) {
+    const code =
+      alignment.code ??
+      (alignment.toolMajor === null || alignment.serverMajor === null
+        ? "pg_version_check_failed"
+        : "pg_client_server_mismatch");
     const message = sanitizeError(
       alignment.message ??
-        "pg_restore no está alineado con la versión mayor del servidor PostgreSQL.",
+        (code === "pg_version_check_failed"
+          ? "No se pudo verificar la versión de pg_restore o del servidor PostgreSQL."
+          : "pg_restore no está alineado con la versión mayor del servidor PostgreSQL."),
       env,
     );
-    steps.restore = { ok: false, code: alignment.code, error: message };
-    errors.push({ code: alignment.code ?? "pg_client_server_mismatch", message });
+    steps.restore = { ok: false, code, error: message };
+    errors.push({ code, message });
     return finish();
   }
+
+  const targetState = await ensureTarget(targetUrl, args.createDb);
+  if (!targetState.ok) {
+    if (targetState.error) errors.push(targetState.error);
+    return finish();
+  }
+  report.target = {
+    database: guard.targetDatabase,
+    connectionChecked: true,
+    existing: targetState.existing,
+    created: targetState.created,
+  };
+  if (targetState.created) warnings.push("target_database_created");
 
   const pgRestoreArgs = buildPgRestoreArgs({
     dbnameArg: connection.arg,
