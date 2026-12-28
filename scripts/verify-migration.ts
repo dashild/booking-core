@@ -24,7 +24,9 @@ async function main() {
 
 main().catch((error: unknown) => {
   console.error(
-    error instanceof Error ? error.message : "No se pudo verificar la migración.",
+    error instanceof Error
+      ? error.message
+      : "No se pudo verificar la línea base de migraciones.",
   );
   process.exitCode = 1;
 });

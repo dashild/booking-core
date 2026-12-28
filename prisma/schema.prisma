@@ -107,7 +107,7 @@ model Service {
   description        String?
   priceCents         Int
   durationMinutes    Int
-  bufferMinutes      Int       @default(0)
+  bufferAfterMinutes Int       @default(0)
   bufferBeforeMinutes Int      @default(0)
   imageUrl           String?
   color              String?
@@ -121,12 +121,10 @@ model Service {
   translations       Json      @default("{}")
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
-  staff              Staff[]
   variants           ServiceVariant[]
   staffServices      StaffService[]
   packItems          PackItem[]
   resourceRequirements ServiceResourceRequirement[]
-  bookings           Booking[]
   bookingItems       BookingItem[]
   groupSessions      GroupSession[]
   series             Series[]
@@ -332,8 +330,6 @@ model Customer {
   id            String    @id @default(cuid())
   firstName     String
   lastName      String
-  phone         String
-  email         String?
   internalNotes String?
   active        Boolean   @default(true)
   onlineBookingBlocked        Boolean   @default(false)
@@ -347,7 +343,7 @@ model Customer {
   contacts      CustomerContact[]
   blockEvents   CustomerBlockEvent[]
   holds         Hold[]
-  identityStatus CustomerIdentityStatus @default(legacy_unverified)
+  identityStatus CustomerIdentityStatus @default(unverified)
   mergedIntoId  String?
   mergedInto    Customer? @relation("CustomerMergeTombstone", fields: [mergedIntoId], references: [id], onDelete: Restrict)
   mergedFrom    Customer[] @relation("CustomerMergeTombstone")
@@ -370,13 +366,11 @@ model Customer {
   createdAt     DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
 
-  @@index([phone])
-  @@index([email])
   @@index([mergedIntoId])
 }
 
 enum CustomerIdentityStatus {
-  legacy_unverified
+  unverified
   verified
 }
 
@@ -427,7 +421,7 @@ enum CustomerAccountLinkStatus {
 }
 
 enum CustomerAccountLinkMethod {
-  legacy_migration
+  migration
   registration
   invitation
   manual_verified
@@ -540,13 +534,13 @@ model Staff {
   panelRole        String?
   userId           String?        @unique
   user             User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
-  services         Service[]
   staffServices    StaffService[]
   hours            StaffHour[]
   absences         StaffAbsence[]
   blocks           ManualBlock[]
-  bookings         Booking[]
   bookingItems     BookingItem[]
+  bookingEnvelopes BookingEnvelope[]
+  bookingGaps      BookingGap[]
   allocations      StaffAllocation[]
   holds            Hold[]
   scheduleRules    ScheduleRule[]
@@ -684,17 +678,6 @@ model ManualBlock {
   @@index([staffId, startsAt, endsAt])
 }
 
-enum BookingStatus {
-  pending
-  confirmed
-  in_progress
-  completed
-  cancelled
-  no_show
-  interrupted
-  expired
-}
-
 enum BookingSource {
   online
   manual
@@ -708,17 +691,7 @@ model Booking {
   reference          String        @unique
   customerId         String
   customer           Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  staffId            String?
-  staff              Staff?        @relation(fields: [staffId], references: [id], onDelete: Restrict)
-  serviceId          String
-  service            Service       @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  startsAt           DateTime      @db.Timestamptz(3)
-  endsAt             DateTime      @db.Timestamptz(3)
-  occupiedUntil      DateTime      @db.Timestamptz(3)
-  durationMinutes    Int
   priceCents         Int
-  bufferMinutes      Int           @default(0)
-  status             BookingStatus @default(pending)
   source             BookingSource @default(manual)
   customerNotes      String?
   internalNotes      String?
@@ -727,13 +700,9 @@ model Booking {
   guestVerificationRequired Boolean @default(false)
   guestEmailVerifiedAt DateTime?   @db.Timestamptz(3)
   guestVerificationExpiresAt DateTime? @db.Timestamptz(3)
-  actualStartedAt     DateTime?     @db.Timestamptz(3)
-  actualEndedAt       DateTime?     @db.Timestamptz(3)
-  interruptedAt       DateTime?     @db.Timestamptz(3)
-  interruptionReason  String?
   pendingExpiresAt    DateTime?     @db.Timestamptz(3)
   expiredAt           DateTime?     @db.Timestamptz(3)
-  policySnapshot      Json?
+  policySnapshot      Json
   packId             String?
   pack               Pack?         @relation(fields: [packId], references: [id], onDelete: SetNull)
   seriesId           String?
@@ -741,7 +710,6 @@ model Booking {
   occurrenceKey      String?       @unique
   quoteHash          String?
   quoteVersion       Int           @default(1)
-  occupancyExempt    Boolean       @default(false)
   resourceExclusiveAllocations ResourceExclusiveAllocation[]
   resourceSharedUsages ResourceSharedUsage[]
   waitlistConversions WaitlistEntry[] @relation("WaitlistConvertedBooking")
@@ -752,10 +720,9 @@ model Booking {
   accessTokens       BookingAccessToken[]
   guestVerifications GuestVerification[]
   identityVerifications CustomerIdentityVerification[]
-  commercialStatus   BookingCommercialStatus?
-  fulfillmentStatus  BookingFulfillmentStatus?
-  snapshotStatus     SnapshotCompleteness @default(legacy_incomplete)
-  currency           String?
+  commercialStatus   BookingCommercialStatus @default(pending)
+  fulfillmentStatus  BookingFulfillmentStatus @default(scheduled)
+  currency           String
   version            Int @default(1)
   idempotencyKey     String? @unique
   createdByUserId    String?
@@ -769,13 +736,10 @@ model Booking {
   beneficiary        BookingBeneficiary?
   internalNotifications InternalNotification[]
 
-  @@index([staffId, startsAt])
-  @@index([customerId, startsAt])
-  @@index([serviceId, startsAt])
-  @@index([status, startsAt])
-  @@index([status, pendingExpiresAt])
-  @@index([startsAt])
-  @@index([commercialStatus, startsAt])
+  @@index([commercialStatus, fulfillmentStatus, createdAt])
+  @@index([commercialStatus, pendingExpiresAt])
+  @@index([customerId, createdAt])
+  @@index([seriesId, createdAt])
   @@index([fulfillmentStatus])
   @@index([createdByUserId])
 }
@@ -926,11 +890,6 @@ enum BookingFulfillmentStatus {
   cancelled
 }
 
-enum SnapshotCompleteness {
-  complete
-  legacy_incomplete
-}
-
 enum HoldKind {
   general
   verification
@@ -1057,16 +1016,17 @@ model BookingItem {
   originalEndsAt       DateTime?                @db.Timestamptz(3)
   actualStartedAt      DateTime?                @db.Timestamptz(3)
   actualEndedAt        DateTime?                @db.Timestamptz(3)
+  interruptedAt        DateTime?                @db.Timestamptz(3)
+  interruptionReason   String?
   durationMinutes      Int
   bufferBeforeMinutes  Int                      @default(0)
   bufferAfterMinutes   Int                      @default(0)
   gapMinutes           Int                      @default(0)
   priceCents           Int
-  currency             String?
-  serviceNameSnapshot  String?
+  currency             String
+  serviceNameSnapshot  String
   staffNameSnapshot    String?
-  policySnapshot       Json?
-  snapshotStatus       SnapshotCompleteness     @default(legacy_incomplete)
+  policySnapshot       Json
   fulfillment          BookingFulfillmentStatus @default(scheduled)
   cancelledAt          DateTime?                @db.Timestamptz(3)
   cancellationReason   String?
@@ -1078,6 +1038,8 @@ model BookingItem {
   resourceSharedUsages ResourceSharedUsage[]
 
   @@unique([bookingId, order])
+  @@index([bookingId, fulfillment, startsAt])
+  @@index([fulfillment, startsAt])
   @@index([staffId, startsAt])
   @@index([serviceId, startsAt])
   @@index([fulfillment])
@@ -1107,13 +1069,15 @@ model BookingEnvelope {
   id             String              @id @default(cuid())
   bookingId      String              @unique
   booking        Booking             @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  staffId        String?
+  staff          Staff?              @relation(fields: [staffId], references: [id], onDelete: Restrict)
   envelopeFrom   DateTime            @db.Timestamptz(3)
   envelopeUntil  DateTime            @db.Timestamptz(3)
   gapMinutes     Int                 @default(0)
-  snapshotStatus SnapshotCompleteness @default(legacy_incomplete)
   createdAt      DateTime            @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
 
+  @@index([staffId, envelopeFrom, envelopeUntil])
   @@index([envelopeFrom, envelopeUntil])
 }
 
@@ -1121,6 +1085,8 @@ model BookingGap {
   id         String    @id @default(cuid())
   bookingId  String
   booking    Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  staffId    String?
+  staff      Staff?    @relation(fields: [staffId], references: [id], onDelete: Restrict)
   startsAt   DateTime  @db.Timestamptz(3)
   endsAt     DateTime  @db.Timestamptz(3)
   releasedAt DateTime? @db.Timestamptz(3)
@@ -1128,6 +1094,7 @@ model BookingGap {
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
 
+  @@index([staffId, startsAt, endsAt])
   @@index([bookingId, startsAt])
 }
 
