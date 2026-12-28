@@ -8,7 +8,7 @@
 
 ### 1. Alcance de esta política
 
-Describe el modelo comercial previsto para **BookingCore 1.0** y la **futura edición licenciada para terceros** en el estado técnico actual (`0.1.0` pre-release). Las decisiones de negocio prevalecen; los importes concretos, plazos, fiscalidad y cláusulas contractuales se fijan en el presupuesto/contrato de cada cliente y quedan fuera de este repositorio.
+Describe el modelo comercial previsto para **BookingCore 1.0** y la **futura edición licenciada para terceros** en el estado técnico actual (`1.0.0-dev.1` en desarrollo). Las decisiones de negocio prevalecen; los importes concretos, plazos, fiscalidad y cláusulas contractuales se fijan en el presupuesto/contrato de cada cliente y quedan fuera de este repositorio.
 
 ### 2. Modelo de cobro
 
@@ -67,7 +67,7 @@ Describe el modelo comercial previsto para **BookingCore 1.0** y la **futura edi
 
 ### 1. Scope of this policy
 
-Describes the intended commercial model for **BookingCore 1.0** and the **future licensed edition for third parties** at the current technical state (`0.1.0` pre-release). Business decisions prevail; specific prices, terms, taxes and contractual clauses are set in each client's quote/contract and are outside this repository.
+Describes the intended commercial model for **BookingCore 1.0** and the **future licensed edition for third parties** at the current technical state (`1.0.0-dev.1` in development). Business decisions prevail; specific prices, terms, taxes and contractual clauses are set in each client's quote/contract and are outside this repository.
 
 ### 2. Pricing model
 

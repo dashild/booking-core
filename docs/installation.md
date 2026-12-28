@@ -4,7 +4,7 @@
 
 **Idioma / Language:** [Español](#español) · [English](#english)
 
-> **Estado:** documentación H6/H5 `BC-DOC-01` para la versión `0.1.0` en árbol de trabajo (pre-release). Los procedimientos de instalación/upgrade se han cubierto con pruebas unitarias/integración sobre PostgreSQL local aislado (unit 245/245, integración 134/134 en una pasada, E2E Norte 48/1 skipped y Centro 17/1 skipped, builds Norte/Centro exit 0) y un restore drill local de referencia; **Docker real validado localmente con Docker+PostgreSQL 16 (no staging)** con `Dockerfile` corregido (`openssl`/`ca-certificates` para `schema-engine-debian-openssl-3.0.x`), bootstrap de 28 migraciones + owner, healthchecks, backup/`.sha256` y restore real `--single-transaction` verificado; **no se ha ejecutado todavía una instalación limpia real en staging Netlify/Neon/VPS productivo** (`BC-OPS-01`/`BC-TEST-01` pendientes). H5 (calendario/dashboard/informes) está implementado y verificado (`BC-A11Y-01` con límite explícito de prueba manual con lector de pantalla/WebKit host). Dashild `0.1.0-alpha.28` integrado. H7 siguiente/no iniciado. No hay tag ni release publicada. No guardes secretos en el repositorio ni en logs.
+> **Estado:** documentación H6/H5 `BC-DOC-01` para la versión `1.0.0-dev.1` en desarrollo (pre-release). Los procedimientos de instalación/upgrade se han cubierto con pruebas unitarias/integración sobre PostgreSQL local aislado (unit 245/245, integración 134/134 en una pasada, E2E Norte 48/1 skipped y Centro 17/1 skipped, builds Norte/Centro exit 0) y un restore drill local de referencia; **Docker real validado localmente con Docker+PostgreSQL 16 (no staging)** con `Dockerfile` corregido (`openssl`/`ca-certificates` para `schema-engine-debian-openssl-3.0.x`), bootstrap de 28 migraciones + owner, healthchecks, backup/`.sha256` y restore real `--single-transaction` verificado; **no se ha ejecutado todavía una instalación limpia real en staging Netlify/Neon/VPS productivo** (`BC-OPS-01`/`BC-TEST-01` pendientes). H5 (calendario/dashboard/informes) está implementado y verificado (`BC-A11Y-01` con límite explícito de prueba manual con lector de pantalla/WebKit host). Dashild `0.1.0-alpha.28` integrado. H7 siguiente/no iniciado. No hay tag ni release publicada. No guardes secretos en el repositorio ni en logs.
 
 ## Español
 
@@ -176,7 +176,7 @@ La demo pública es para **bases dedicadas de demostración**, nunca para produc
 ### 8. Lista de comprobación tras instalar
 
 - [ ] `pnpm ops:doctor` (o `--ops-env-file`) devuelve `0`.
-- [ ] `pnpm ops:version` muestra versión `0.1.0`, Dashild `0.1.0-alpha.28` y migraciones aplicadas.
+- [ ] `pnpm ops:version` muestra versión `1.0.0-dev.1`, Dashild `0.1.0-alpha.28` (o la versión integrada vigente) y migraciones aplicadas.
 - [ ] `GET /` y `GET /reservar` responden correctamente; `/api/health` responde `200` con Bearer y `404` sin token.
 - [ ] `pnpm ops:health --strict` en verde.
 - [ ] Login owner y flujo de reserva de prueba (invitado y, si aplica, registrado) funcionan; el correo de prueba llega (Resend o SMTP real validado en staging).
@@ -367,7 +367,7 @@ The public demo is for **dedicated demo databases**, never production with real 
 ### 8. Post-install checklist
 
 - [ ] `pnpm ops:doctor` (or `--ops-env-file`) returns `0`.
-- [ ] `pnpm ops:version` shows `0.1.0`, Dashild `0.1.0-alpha.28` and applied migrations.
+- [ ] `pnpm ops:version` shows `1.0.0-dev.1`, Dashild `0.1.0-alpha.28` (or the current integrated version) and applied migrations.
 - [ ] `GET /` and `GET /reservar` respond; `/api/health` returns `200` with Bearer and `404` without token.
 - [ ] `pnpm ops:health --strict` is green.
 - [ ] Owner login and a test booking (guest and, if applicable, registered) work; test email arrives (Resend or real SMTP validated in staging).

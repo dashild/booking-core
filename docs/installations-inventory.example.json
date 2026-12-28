@@ -11,7 +11,7 @@
       "hosting": {
         "provider": "docker-vps",
         "region": "eu-west",
-        "appVersion": "0.1.0",
+        "appVersion": "1.0.0-dev.1",
         "dashildVersion": "0.1.0-alpha.27",
         "templateSlug": "norte-barberia",
         "schemaVersion": 1,

@@ -40,7 +40,7 @@ import { Prisma } from "@prisma/client";
 export const BUSINESS_EXPORT_FORMAT_VERSION = 1 as const;
 export const BUSINESS_EXPORT_APP = "booking-core";
 /** Sincronizado con package.json (manifestVersion/app package version). */
-export const BUSINESS_EXPORT_DEFAULT_VERSION = "0.1.0";
+export const BUSINESS_EXPORT_DEFAULT_VERSION = "1.0.0-dev.1";
 export const BUSINESS_EXPORT_MAX_MEDIA_BYTES = 2 * 1024 * 1024;
 export const BUSINESS_EXPORT_BATCH_SIZE = 500;
 

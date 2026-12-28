@@ -17,6 +17,7 @@ import {
   type BusinessImportLimits,
 } from "../../src/domain/business-export";
 import {
+  BUSINESS_EXPORT_DEFAULT_VERSION,
   BUSINESS_EXPORT_ENTITIES,
   BUSINESS_EXPORT_ORDER,
   EXCLUDED_BUSINESS_ENTITY_NAMES,
@@ -44,11 +45,11 @@ function sha256(value: string | Buffer): string {
 function validManifestObject(): Record<string, unknown> {
   return {
     formatVersion: 1,
-    manifestVersion: "0.1.0",
+    manifestVersion: BUSINESS_EXPORT_DEFAULT_VERSION,
     exportedAt: "2026-12-27T10:00:00.000Z",
     source: {
       app: "booking-core",
-      packageVersion: "0.1.0",
+      packageVersion: BUSINESS_EXPORT_DEFAULT_VERSION,
       templateSlug: "norte-barberia",
     },
     entities: Object.fromEntries(

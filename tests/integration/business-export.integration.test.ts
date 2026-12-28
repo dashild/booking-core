@@ -20,6 +20,7 @@ import {
   importBusinessData,
 } from "../../src/domain/business-export";
 import {
+  BUSINESS_EXPORT_DEFAULT_VERSION,
   BUSINESS_EXPORT_ENTITIES,
   getBusinessEntityColumns,
 } from "../../src/domain/business-export-entities";
@@ -1053,7 +1054,7 @@ test(
       assert.ok(files instanceof Map);
       const manifest = exported.manifest;
       assert.equal(manifest.formatVersion, 1);
-      assert.equal(manifest.manifestVersion, "0.1.0");
+      assert.equal(manifest.manifestVersion, BUSINESS_EXPORT_DEFAULT_VERSION);
       assert.equal(manifest.exportedAt, "2026-12-27T12:00:00.000Z");
       assert.equal(manifest.source.app, "booking-core");
       assert.equal(manifest.source.templateSlug, "centro-estetica");
