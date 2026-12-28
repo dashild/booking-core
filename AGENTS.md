@@ -4,6 +4,18 @@
 
 `DEVELOPMENT_RULES.md` es el reglamento permanente obligatorio de organización, protocolo de inicio, estrategia Git (`main`/`develop`/`feature/*`/`fix/*`), delegación, definición de terminado, seguridad/arquitectura, calidad, alcance, documentación y versionado. Los subagentes deben recibir en su prompt la orden explícita de leerlo. Cualquier contradicción se comunica a Jaime antes de actuar. Los estados de tareas viven en `TODO.md` y las decisiones arquitectónicas en los ADR; no se duplican aquí.
 
+## Skills disponibles y uso recomendado
+
+Las skills son herramientas de consulta; prevalecen `DEVELOPMENT_RULES.md`, los ADR y las reglas del proyecto. Antes de trabajar, comprueba si la tarea corresponde a una skill disponible y cárgala:
+
+- **graphify:** usar el grafo (`graphify-out/graph.json`) antes de búsquedas amplias; `graphify def/callers/callees/outline/query` para preguntas de código.
+- **prisma-client-api:** consultar al escribir o revisar consultas Prisma 7, filtros, relaciones, transacciones y SQL crudo.
+- **postgresql-table-design:** consultar al diseñar o revisar esquema, tipos, constraints, índices y rendimiento PostgreSQL.
+- **vercel-react-best-practices:** consultar en componentes/páginas Next.js/React, data fetching, bundle y rendimiento.
+- **unslop:** usar al pulir o revisar interfaces para evitar apariencia genérica de UI generada por IA.
+- **modern-web-guidance:** consultar antes de HTML/CSS/JS de cliente y APIs web modernas.
+- **security-audit:** usar en revisiones de seguridad, autorización, privacidad y vulnerabilidades.
+
 ## Booking Core
 
 - Usa Porto para inspeccionar y restaurar dependencias (`porto doctor`, `porto install --js --locked`); usa pnpm para ejecutar scripts.
