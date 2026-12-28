@@ -3,7 +3,7 @@
 > Generado automáticamente por `scripts/licenses-inventory.ts`. No editar a mano.
 > Herramienta de apoyo técnico; no constituye dictamen legal. Estado `UNKNOWN/REVISAR` o materiales en `review`/`blocked` requieren revisión de Daljomar y asesoría legal.
 
-- **Generado:** 2026-12-28T13:18:06+01:00
+- **Generado:** 2026-12-28T19:19:54+01:00
 - **Comando:** `pnpm exec tsx scripts/licenses-inventory.ts`
 - **Lockfile:** `pnpm-lock.yaml`
 - **Paquetes inventariados:** 850 (467 runtime / 383 desarrollo)
@@ -67,8 +67,8 @@
 | Paquete | Versión | Licencia | Estado | Autor / Repositorio |
 |---|---|---|---|---|
 | @better-auth/passkey | 1.7.32 | MIT | permissive | https://github.com/better-auth/better-auth |
-| @dashild/admin | 0.1.0-alpha.29 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
-| @dashild/core | 0.1.0-alpha.29 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/admin | 0.1.0-beta.1 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/core | 0.1.0-beta.1 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
 | @js-temporal/polyfill | 0.5.1 | ISC | permissive | Philipp Dunkel <pip@pipobscure.com> — https://github.com/js-temporal/temporal-polyfill |
 | @pdf-lib/fontkit | 1.1.1 | MIT | permissive | Andrew Dillon <andrew.dillon.j@gmail.com> — git://github.com/Hopding/fontkit |
 | @prisma/adapter-pg | 7.10.1 | Apache-2.0 | permissive | Tom Houlé <houle@prisma.io> — https://github.com/prisma/orm |
@@ -94,8 +94,8 @@
 | Paquete | Versión | Licencia | Estado | Autor / Repositorio |
 |---|---|---|---|---|
 | @axe-core/playwright | 4.14.1 | MPL-2.0 | review | https://github.com/dequelabs/axe-core-npm |
-| @dashild/cli | 0.1.0-alpha.29 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
-| @dashild/prisma | 0.1.0-alpha.29 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/cli | 0.1.0-beta.1 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/prisma | 0.1.0-beta.1 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
 | @playwright/test | 1.66.0 | Apache-2.0 | permissive | Microsoft Corporation — https://github.com/microsoft/playwright |
 | @tailwindcss/postcss | 4.3.3 | MIT | permissive | https://github.com/tailwindlabs/tailwindcss |
 | @types/nodemailer | 8.0.2 | MIT | permissive | https://github.com/DefinitelyTyped/DefinitelyTyped |
@@ -114,8 +114,8 @@
 | Paquete | Versión | Licencia | Estado | Directo | Autor / Repositorio |
 |---|---|---|---|---|---|
 | @better-auth/passkey | 1.7.32 | MIT | permissive | sí | https://github.com/better-auth/better-auth |
-| @dashild/admin | 0.1.0-alpha.29 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
-| @dashild/core | 0.1.0-alpha.29 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/admin | 0.1.0-beta.1 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/core | 0.1.0-beta.1 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
 | @js-temporal/polyfill | 0.5.1 | ISC | permissive | sí | Philipp Dunkel <pip@pipobscure.com> — https://github.com/js-temporal/temporal-polyfill |
 | @pdf-lib/fontkit | 1.1.1 | MIT | permissive | sí | Andrew Dillon <andrew.dillon.j@gmail.com> — git://github.com/Hopding/fontkit |
 | @prisma/adapter-pg | 7.10.1 | Apache-2.0 | permissive | sí | Tom Houlé <houle@prisma.io> — https://github.com/prisma/orm |
@@ -586,8 +586,8 @@
 | Paquete | Versión | Licencia | Estado | Directo | Autor / Repositorio |
 |---|---|---|---|---|---|
 | @axe-core/playwright | 4.14.1 | MPL-2.0 | review | sí | https://github.com/dequelabs/axe-core-npm |
-| @dashild/cli | 0.1.0-alpha.29 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
-| @dashild/prisma | 0.1.0-alpha.29 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/cli | 0.1.0-beta.1 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/prisma | 0.1.0-beta.1 | MIT | permissive | sí | Daljomar Morillo — https://github.com/dashild/dashild |
 | @playwright/test | 1.66.0 | Apache-2.0 | permissive | sí | Microsoft Corporation — https://github.com/microsoft/playwright |
 | @tailwindcss/postcss | 4.3.3 | MIT | permissive | sí | https://github.com/tailwindlabs/tailwindcss |
 | @types/nodemailer | 8.0.2 | MIT | permissive | sí | https://github.com/DefinitelyTyped/DefinitelyTyped |
@@ -750,7 +750,7 @@
 | destr | 2.0.5 | MIT | permissive | no | unjs/destr |
 | doctrine | 2.1.0 | Apache-2.0 | permissive | no | eslint/doctrine |
 | dunder-proto | 1.0.1 | MIT | permissive | no | Jordan Harband <ljharb@gmail.com> — https://github.com/es-shims/dunder-proto |
-| effect | 3.20.0 | MIT | permissive | no | https://github.com/Effect-TS/effect |
+| effect | 3.22.6 | MIT | permissive | no | https://github.com/Effect-TS/effect |
 | elkjs | 0.11.1 | EPL-2.0 | review | no | Ulf Rüegg <uruurumail@gmail.com> — https://github.com/kieler/elkjs |
 | emoji-regex | 9.2.2 | MIT | permissive | no | Mathias Bynens — https://github.com/mathiasbynens/emoji-regex |
 | empathic | 2.0.0 | MIT | permissive | no | Luke Edwards <luke.edwards05@gmail.com> — lukeed/empathic |

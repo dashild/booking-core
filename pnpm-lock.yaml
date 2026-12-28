@@ -182,6 +182,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  effect: ^3.22.6
   mysql2: '>=3.27.0'
 
 importers:
@@ -192,11 +193,11 @@ importers:
         specifier: 1.7.32
         version: 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-auth@1.7.32(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@22.20.8)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(typescript@5.9.3))(@types/react@19.3.4)(mysql2@3.27.0(@types/node@22.20.8))(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(prisma@7.10.1(@types/node@22.20.8)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(better-call@1.4.6(zod@4.6.7))(nanostores@1.5.5)
       '@dashild/admin':
-        specifier: 0.1.0-alpha.29
-        version: 0.1.0-alpha.29(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)(valibot@1.4.2(typescript@5.9.3))
+        specifier: 0.1.0-beta.1
+        version: 0.1.0-beta.1(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(effect@3.22.6)(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)(valibot@1.4.2(typescript@5.9.3))
       '@dashild/core':
-        specifier: 0.1.0-alpha.29
-        version: 0.1.0-alpha.29
+        specifier: 0.1.0-beta.1
+        version: 0.1.0-beta.1
       '@js-temporal/polyfill':
         specifier: 0.5.1
         version: 0.5.1
@@ -243,7 +244,7 @@ importers:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
       shadcn:
-        specifier: ^4.23.0
+        specifier: ^4.24.1
         version: 4.24.1(supports-color@7.2.0)
       sonner:
         specifier: 2.0.8
@@ -259,11 +260,11 @@ importers:
         specifier: ^4.14.1
         version: 4.14.1(playwright-core@1.66.0)
       '@dashild/cli':
-        specifier: 0.1.0-alpha.29
-        version: 0.1.0-alpha.29
+        specifier: 0.1.0-beta.1
+        version: 0.1.0-beta.1
       '@dashild/prisma':
-        specifier: 0.1.0-alpha.29
-        version: 0.1.0-alpha.29
+        specifier: 0.1.0-beta.1
+        version: 0.1.0-beta.1
       '@playwright/test':
         specifier: 1.66.0
         version: 1.66.0
@@ -548,25 +549,25 @@ packages:
   '@better-fetch/fetch@1.3.3':
     resolution: {integrity: sha512-U6SlDt/GUWtK2JAxS/NhdoYTEim+EL1G5byz2TUj83KjLZBUpYzb5SmX0aXaCnbGkAjFKnV/o/0+cyXMbEcqqg==}
 
-  '@dashild/admin@0.1.0-alpha.29':
-    resolution: {integrity: sha512-6eaSpXkoxFsAH/jOLv5lVGJQN0Mh3OELI1FqBBLEwF8Rg4B8q2R1gA71FjkdBozq23fScxMP2E3fhpmMCtVi0w==}
+  '@dashild/admin@0.1.0-beta.1':
+    resolution: {integrity: sha512-qSsXi0nhvWms+SF/BS0BDubAMhbUD1P2cEs4nBklRsSf7V1nLJqJbs8z5rPfN6em2u+wCjl9mu3eeng3A2NDKQ==}
     engines: {node: '>=22'}
     peerDependencies:
       next: '>=15'
       react: '>=19'
       react-dom: '>=19'
 
-  '@dashild/cli@0.1.0-alpha.29':
-    resolution: {integrity: sha512-r/98NNF6tfB5tqPE1AhKfBuBFooFsKkYMEzoju1ulY7IMdT1h2XGKhRrZTH57BHh7yUIKHKlnH1CoMgn2U5WBg==}
+  '@dashild/cli@0.1.0-beta.1':
+    resolution: {integrity: sha512-LY3yxfJtfcs7FIgtnGBHlYmXu2Sf8lPijtrecYfCAWOzLC2ZDurHJrJj4Ji9O2pLYIUTm3iJ+MJTZy6oi7y7xw==}
     engines: {node: '>=22'}
     hasBin: true
 
-  '@dashild/core@0.1.0-alpha.29':
-    resolution: {integrity: sha512-5ZX60QcFin9Mmu4wldwBKDOQLwO6HPc9oOnXyBaOvMm9YJYgLLMgvS9serVxjhSJ+wKrqqC29HW10XLCIdDXkQ==}
+  '@dashild/core@0.1.0-beta.1':
+    resolution: {integrity: sha512-xyvRx0W+Db+j8fL74pp4PUdYOvojiuhk7Ec/EuMcjncS5+4cXb1vRmgB+wPFMmHvahJqeoGQcroo5+2tbtALOw==}
     engines: {node: '>=22'}
 
-  '@dashild/prisma@0.1.0-alpha.29':
-    resolution: {integrity: sha512-gGmo+uhYcv6QIiIW1bnWtXmEkx1ROv5QU+YjQO92desCPiz+jdWzHPUSbBSH6qixk5SeC3nUG9yZ7Z7XXrRA0A==}
+  '@dashild/prisma@0.1.0-beta.1':
+    resolution: {integrity: sha512-SqUfXUtqUm7RmZSJypDXSAxJ2+6NKXfNVIboOgRHCWOlNfWGSEZVWSv2XoR4zTM5HDqalIUCyjArvy2yVSS4bA==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -877,7 +878,7 @@ packages:
       class-transformer: '>=0.4.0'
       class-validator: '>=0.12.0'
       computed-types: ^1.0.0
-      effect: ^4.0.0
+      effect: ^3.22.6
       fluentvalidation-ts: ^3.0.0 || ^4.0.0 || ^5.0.0
       fp-ts: ^2.7.0
       io-ts: ^2.0.0
@@ -3409,8 +3410,8 @@ packages:
     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
     engines: {node: '>= 0.4'}
 
-  effect@3.20.0:
-    resolution: {integrity: sha512-qMLfDJscrNG8p/aw+IkT9W7fgj50Z4wG5bLBy0Txsxz8iUHjDIkOgO3SV0WZfnQbNG2VJYb0b+rDLMrhM4+Krw==}
+  effect@3.22.6:
+    resolution: {integrity: sha512-9BPRUonaI5QXfm7Ce64XuNtLGuCnOnc/1WtNohCArIPm2MWI9B4X7H4rbcF1hGxRb7pC0l9+7qoftkOfW0zfeg==}
 
   electron-to-chromium@1.5.508:
     resolution: {integrity: sha512-DfBuqAC5g5yYB89ZFtyngJbzHHFyM2+P5llLo8NqgMxPAAtbCrZ5JMOu/Jb9Xc8iiXfymzyrz8j7xfM4Zj4JVA==}
@@ -5607,10 +5608,10 @@ snapshots:
 
   '@better-fetch/fetch@1.3.3': {}
 
-  '@dashild/admin@0.1.0-alpha.29(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)(valibot@1.4.2(typescript@5.9.3))':
+  '@dashild/admin@0.1.0-beta.1(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(effect@3.22.6)(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)(valibot@1.4.2(typescript@5.9.3))':
     dependencies:
-      '@dashild/core': 0.1.0-alpha.29
-      '@hookform/resolvers': 7.0.21(@standard-schema/spec@1.1.0)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.93.0(@types/react@19.3.4)(react@19.3.1))(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7)
+      '@dashild/core': 0.1.0-beta.1
+      '@hookform/resolvers': 7.0.21(@standard-schema/spec@1.1.0)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(effect@3.22.6)(react-hook-form@7.93.0(@types/react@19.3.4)(react@19.3.1))(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7)
       '@tanstack/react-table': 8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority: 0.7.1
       cn: 0.5.2
@@ -5651,21 +5652,21 @@ snapshots:
       - vest
       - yup
 
-  '@dashild/cli@0.1.0-alpha.29':
+  '@dashild/cli@0.1.0-beta.1':
     dependencies:
       '@babel/parser': 8.1.8
       '@babel/types': 8.1.8
-      '@dashild/core': 0.1.0-alpha.29
+      '@dashild/core': 0.1.0-beta.1
       commander: 15.1.0
 
-  '@dashild/core@0.1.0-alpha.29':
+  '@dashild/core@0.1.0-beta.1':
     dependencies:
       libphonenumber-js: 1.13.19
       zod: 4.6.7
 
-  '@dashild/prisma@0.1.0-alpha.29':
+  '@dashild/prisma@0.1.0-beta.1':
     dependencies:
-      '@dashild/core': 0.1.0-alpha.29
+      '@dashild/core': 0.1.0-beta.1
       '@prisma/generator-helper': 7.10.1
 
   '@dnd-kit/accessibility@3.1.1(react@19.3.1)':
@@ -5915,7 +5916,7 @@ snapshots:
 
   '@hexagon/base64@1.1.28': {}
 
-  '@hookform/resolvers@7.0.21(@standard-schema/spec@1.1.0)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.93.0(@types/react@19.3.4)(react@19.3.1))(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7)':
+  '@hookform/resolvers@7.0.21(@standard-schema/spec@1.1.0)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(effect@3.22.6)(react-hook-form@7.93.0(@types/react@19.3.4)(react@19.3.1))(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7)':
     dependencies:
       '@standard-schema/utils': 0.3.0
       react-hook-form: 7.93.0(@types/react@19.3.4)(react@19.3.1)
@@ -5923,6 +5924,7 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       ajv: 8.20.0
       ajv-formats: 2.1.1(ajv@8.20.0)
+      effect: 3.22.6
       valibot: 1.4.2(typescript@5.9.3)
       zod: 4.6.7
 
@@ -6380,7 +6382,7 @@ snapshots:
     dependencies:
       c12: 3.3.4
       deepmerge-ts: 8.0.2
-      effect: 3.20.0
+      effect: 3.22.6
       empathic: 2.0.0
     transitivePeerDependencies:
       - magicast
@@ -8327,7 +8329,7 @@ snapshots:
       es-errors: 1.3.0
       gopd: 1.2.0
 
-  effect@3.20.0:
+  effect@3.22.6:
     dependencies:
       '@standard-schema/spec': 1.1.0
       fast-check: 3.23.2
