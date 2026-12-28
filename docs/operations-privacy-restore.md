@@ -4,6 +4,8 @@ Complementa [Operaciones: backups, restauración y monitorización](operations.m
 Aplica cuando se restaura una copia lógica (`pg_dump`/`pg_restore`) o un punto
 PITR/branch de Neon en una base temporal o de producción.
 
+> **Actualización 2026-12-28 (bloque A / modelo único, rama `feature/block-a-model-unique`, integrada en `develop`):** la línea base única `20261228120000_bookingcore_1_0_baseline` sustituye las 28 migraciones históricas (sin columnas/triggers legacy; sin upgrade desde `v0.1.0`). `privacy-export` es **v2** (al igual que `business-export` v2, que rechaza v1 y `StaffServiceLegacyLink`/`_ServiceToStaff`); `Hold` queda excluido del paquete de negocio y documentado. `privacy-restore` y `ops:restore` se adaptaron al modelo único, con restore **fail-closed** y alineación de versión mayor PostgreSQL (`pg_client_server_mismatch`/`pg_version_check_failed`). Evidencia ejecutada del bloque A: integración **142/142** en una pasada con PG16 alineado, typecheck/lint OK (1 warning preexistente `.opencode/plugins/graphify.js`), `dashild doctor` 0/0 en 6 recursos, `release:verify` OK y `db:verify` `ok:true`/`issues:[]`/`warnings:[]` sobre `booking_core_testing`; revisión final de Sergio **apto sin bloqueantes P0 ni regresiones**, con P1-1 preexistente (residuos de passkeys/recuperación en anonimización) corregido con borrado/detección en `privacy.ts`/`scripts/privacy-restore.ts` y `userId` persistido en `AnonymizationRecord.scope`. unit **256/256** y builds Norte/Centro **exit 0**. **Pendientes:** E2E no ejecutados y validación de restore real sobre la nueva línea base en staging; las cifras de restore drill de abajo son evidencia histórica del esquema previo y referencia local, no staging ni RPO/RTO definitivo.
+
 > **Regla de oro:** no se abre tráfico, ni scheduler/workers, hasta completar la
 > verificación de esta guía. Una copia creada no es un restore probado; una
 > restauración ejecutada no es una restauración validada.
@@ -182,7 +184,7 @@ DATABASE_URL="$SCRATCH_DATABASE_URL" DIRECT_URL="$SCRATCH_DATABASE_URL" \
      pnpm exec tsx scripts/privacy-restore.ts --dry-run
    ```
 
-2. Ejecuta la verificación de integridad H2:
+2. Ejecuta la verificación del modelo único (bloque A: guardas antilegacy, constraints/índices/triggers/semillas e invariantes por modalidad):
 
    ```sh
    DATABASE_URL="$SCRATCH_DATABASE_URL" DIRECT_URL="$SCRATCH_DATABASE_URL" \
@@ -217,7 +219,7 @@ DATABASE_URL="$SCRATCH_DATABASE_URL" DIRECT_URL="$SCRATCH_DATABASE_URL" \
 
 ## 5. Límites conocidos y pendientes
 
-- **Evidencia local de restore drill (commits `b98ba35`/`d8d7fa4`, 2026-12-27):** medición local de referencia con backup interno 1,986 s / pared 2,852 s, restore pared 11,272 s, `db:verify` 845 ms y bases temporales eliminadas. **Docker real validado localmente (Docker+PostgreSQL 16, no staging)** ejecutó restore real desde `/backups` con `--single-transaction`, migraciones, privacy-restore y `verifyMigrationData` `ok:true`/`issues:[]` (owner 1 y 28 migraciones; BusinessSettings 0 porque la BD origen de prueba no la tenía), contenedores y volúmenes eliminados (`docker compose down -v`). Es una medida local, **no staging ni RPO/RTO definitivos**; el restore operativo usa `pg_restore --single-transaction` (B3 resuelto; alinear cliente/servidor PG16/PG18).
+- **Evidencia local de restore drill (commits `b98ba35`/`d8d7fa4`, 2026-12-27; esquema previo):** medición local de referencia con backup interno 1,986 s / pared 2,852 s, restore pared 11,272 s, `db:verify` 845 ms y bases temporales eliminadas. **Docker real validado localmente (Docker+PostgreSQL 16, no staging)** ejecutó restore real desde `/backups` con `--single-transaction`, migraciones, privacy-restore y `verifyMigrationData` `ok:true`/`issues:[]` (owner 1 y 28 migraciones; BusinessSettings 0 porque la BD origen de prueba no la tenía), contenedores y volúmenes eliminados (`docker compose down -v`). Es una medida local del esquema previo (28 migraciones), **no staging ni RPO/RTO definitivos**. **Bloque A (2026-12-28):** la línea base única tiene una sola migración; `db:verify` reescrito se ejecutó `ok:true`/`issues:[]`/`warnings:[]` sobre `booking_core_testing`, pero el restore drill sobre la nueva línea base queda pendiente de validación en staging/local. El restore operativo usa `pg_restore --single-transaction` (B3 resuelto), falla cerrado si la versión mayor cliente/servidor difiere (`pg_client_server_mismatch`) o no se puede parsear (`pg_version_check_failed`), y se alinea con la versión del servidor (p. ej. PG16).
 - **RPO/RTO:** pendientes de medir en staging; este runbook no promete cifras.
 - **Dry-run local:** el script replica las comprobaciones de
   `customerHasResidualPii` porque `reapplyPrivacyAnonymizations` no acepta
@@ -237,4 +239,9 @@ DATABASE_URL="$SCRATCH_DATABASE_URL" DIRECT_URL="$SCRATCH_DATABASE_URL" \
 - **Restore drill de privacidad:** pendiente de automatizar en staging con
   datos ficticios; los tests de integración de privacidad ya cubren la
   reaplicación de anonimizaciones y CSV, pero no un `pg_restore` real con
-  ledger externo.
+  ledger externo. El bloque A adaptó `privacy-export` a v2 y `privacy/restore` al
+  modelo único; revisión de Sergio favorable (hallazgos corregidos con pruebas de regresión) y E2E real pendiente.
+- **Paquetes v1 / bases pre-1.0:** no son compatibles con la línea base única;
+  `business-export`/`privacy-export` v2 rechazan paquetes v1 y referencias
+  `StaffServiceLegacyLink`/`_ServiceToStaff`. `Hold` no viaja en el paquete de
+  negocio por diseño.

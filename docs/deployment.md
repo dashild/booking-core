@@ -18,14 +18,14 @@ pnpm dev
 1. Crea el sitio en Netlify conectado al repositorio. El archivo `netlify.toml` define `pnpm build` y `publish = ".next"`; Netlify detecta Next.js y aprovisiona su runtime automáticamente.
 2. Configura las variables de entorno del sitio:
    - `DATABASE_URL`: URL **pooled** de Neon con `sslmode=require` para ejecución (o la URL directa si el proyecto no tiene pooler activado).
-   - `DIRECT_URL`: URL directa de Neon solo para migraciones.
+   - `DIRECT_URL`: URL directa de Neon para migraciones, backups y restore.
    - `BETTER_AUTH_SECRET`: secreto aleatorio de 32 bytes en base64.
    - `BETTER_AUTH_URL`: dominio público, p. ej. `https://booking.lidaka.xyz`.
    - `RESEND_API_KEY` y `EMAIL_FROM` para correo transaccional y notificaciones de reservas (confirmación, cambios, cancelación y recordatorio). El dominio del remitente debe estar verificado en Resend.
    - `OPS_HEALTH_TOKEN` (>= 24 caracteres, sin placeholders conocidos) si se va a monitorizar `GET /api/health`; sin token el endpoint responde 404 fail-closed.
    - La función programada `booking-notifications` se despliega con el repositorio; en Netlify Free cuenta como consumo de funciones y tiene límite de 30 s por ejecución. Se ejecuta cada 5 minutos solo en el deploy de producción.
-3. Aplica las migraciones con `pnpm db:deploy` usando `DATABASE_URL` igual a `DIRECT_URL` en una máquina de operaciones; no hace falta ejecutarlas en el build de Netlify.
-4. Crea el propietario con `pnpm owner:create` apuntando al entorno de producción.
+3. Aplica las migraciones desde una máquina de operaciones con `pnpm ops:bootstrap` (recomendado; valida entorno, aplica la **única migración de la línea base** `20261228120000_bookingcore_1_0_baseline`, ejecuta `db:verify` y crea el owner si se aportan credenciales) o `pnpm db:deploy` usando `DIRECT_URL`; no hace falta ejecutarlas en el build de Netlify. La 1.0 se instala sobre base nueva: **no hay upgrade ni compatibilidad desde `v0.1.0`**.
+4. Crea el propietario con `pnpm owner:create` apuntando al entorno de producción (si no lo creó el bootstrap).
 5. Despliega con `pnpm dlx netlify-cli@27 deploy --prod --build` o mediante un push si el repositorio está conectado a Netlify.
 6. Configura el dominio personalizado en **Domain management** de Netlify y apunta el DNS del dominio al sitio (o usa el subdominio `*.netlify.app` para pruebas).
 
@@ -33,7 +33,13 @@ En Netlify Free el cómputo de funciones se mide en créditos (10 créditos por 
 
 ## Variables y secretos
 
-Guarda los valores de desarrollo en `.env.development.local` y los de producción en las variables de entorno de Netlify; nunca en el repositorio. `DIRECT_URL` se usa únicamente para migraciones; `DATABASE_URL` es la conexión de la aplicación.
+Guarda los valores de desarrollo en `.env.development.local` y los de producción en las variables de entorno de Netlify; nunca en el repositorio. `DIRECT_URL` se usa para migraciones, backups y restore; `DATABASE_URL` es la conexión de la aplicación.
+
+## Instalación limpia, actualizaciones y restore (bloque A 1.0)
+
+- **Línea base única (2026-12-28):** la 1.0 parte de una base nueva con una sola migración, `prisma/migrations/20261228120000_bookingcore_1_0_baseline` (sustituye las 28 históricas; sin columnas/triggers legacy). `pnpm ops:bootstrap` o `pnpm db:deploy` la aplican; `pnpm db:verify` debe devolver `ok:true`/`issues:[]`/`warnings:[]` y `ops:version`/`/api/health` muestran una migración aplicada. **No existe migración/upgrade soportado desde `v0.1.0`** (tag histórico intacto; reinstalación limpia autorizada). Las actualizaciones futuras desde 1.0 usan migraciones controladas con preflight, backup obligatorio verificado y `ops:upgrade` (`--skip-build` en Netlify porque el build lo hace la plataforma); el esquema definitivo se aplica completo en la línea base, sin fases de migración desde la demo histórica.
+- **Restore fail-closed:** `pnpm ops:restore` exige destino explícito (`RESTORE_DATABASE_URL`/`--target-url`, nunca `DATABASE_URL` implícito), `--yes --confirm <base>`, compara el destino con `DATABASE_URL` **y** `DIRECT_URL` (`--replace-active` si coincide), valida `.sha256` si existe y falla cerrado si la versión mayor de `pg_restore` no coincide con el servidor o no se puede determinar (`pg_client_server_mismatch`/`pg_version_check_failed`): alinea PG16/PG16. Ejecuta `pg_restore --clean --if-exists --single-transaction --no-owner --no-privileges`, reaplica privacidad (`privacy-restore --apply`) y termina con `db:verify`; `--dry-run` no crea la base ni descifra a disco. Detalle en [upgrade.md](upgrade.md), [ops-cli.md](ops-cli.md) e [installation.md](installation.md).
+- **Estado de verificación:** línea base, bootstrap y restore adaptados al modelo único están cubiertos por la integración local (`142/142` con PG16 alineado) y `db:verify` verde; la validación real de instalación limpia/restore/rollback en staging Netlify/Neon/VPS productivo y el RPO/RTO de staging siguen pendientes.
 
 ## Compatibilidad
 
@@ -106,7 +112,7 @@ indicas.
 - **Netlify:** build Next, variables por contexto, Scheduled Function o scheduler externo, PostgreSQL gestionado/local con `btree_gist` (Neon no es requisito de código), límites de función/tiempo para PDF/exportaciones (jobs/stream si excede), sin filesystem local persistente.
 - **VPS/Docker:** `Dockerfile` multi-stage Node 22/pnpm, `docker-compose` opcional (PostgreSQL local o gestionado), reverse proxy TLS con IP real/proxy confiable configurada (`TRUST_PROXY`), healthchecks/reinicio, cron del host/contenedor con secreto que invoca scheduler idempotente; sin APIs específicas de Netlify.
 - **Configuración portable:** PostgreSQL `DATABASE_URL`/`DIRECT_URL`, `BETTER_AUTH_*`, proveedor email `RESEND` o `SMTP`, `SCHEDULER_MODE=netlify|external|none`, almacenamiento serverless (`MediaAsset` BD/interfaz futura object storage), plantilla activa (`TEMPLATE_SLUG`/manifest), locale/timezone/moneda del negocio.
-- **Instalación y actualización:** `bootstrap/install` (validar entorno/DB/extensiones/migraciones/owner/plantilla/email/scheduler), `doctor`, `owner:create`, `upgrade` con backup/preflight/migraciones expand-contract/build/smoke/rollback y preservación de `.env`/storage/extensiones/BD; documentación ES/EN; semver/changelog; instalación limpia y upgrade probados en **ambas plataformas** antes de 1.0.
+- **Instalación y actualización:** `bootstrap/install` (validar entorno/DB/extensiones/migraciones/owner/plantilla/email/scheduler), `doctor`, `owner:create`, `upgrade` con backup/preflight/migraciones/build/smoke/rollback y preservación de `.env`/storage/extensiones/BD; documentación ES/EN; semver/changelog. La 1.0 se instala desde la **línea base única limpia** `20261228120000_bookingcore_1_0_baseline` (sin compatibilidad ni upgrade desde `v0.1.0`); las actualizaciones futuras se harán desde 1.0 con migraciones controladas y backup obligatorio; instalación limpia y upgrade/restore probados en **ambas plataformas** antes de 1.0.
 - **Operación:** inventario de instalaciones gestionadas (versión app/plantilla/Dashild/esquema, dominio, hosting/BD, contrato/mantenimiento, healthchecks/alertas, backups/restore drills, scheduler/outbox/DLQ), monitorización/logs estructurados, backups PITR/lógico cifrado offsite y restauración con reaplicación de redacciones/privacidad; costes/dependencias lineales con instalaciones sin cifras inventadas.
 
 ### Fuera de 1.0

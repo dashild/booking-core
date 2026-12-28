@@ -1,33 +1,68 @@
 # PostgreSQL
 
-> **Actualización 2026-12-28 (auditoría 1.1):** la sección de migración legacy/backfill/contract queda superseded por la decisión de dirección. **No se exige compatibilidad con `v0.1.0`**; el modelo definitivo (`BookingItem`/allocations/envelopes) será la única fuente de verdad, sin columnas/triggers/lecturas duplicadas innecesarias, y se estudiará la consolidación de migraciones antes de fijar 1.0. `v0.1.0` se conserva como tag histórico. Ver bloques BC-CIERRE-A en [TODO.md](../TODO.md).
+> **Actualización 2026-12-28 (ejecución del bloque A / modelo único, rama `feature/block-a-model-unique`):** la base deja de ser un esquema `expand/backfill/contract` con compatibilidad legacy y pasa a una **línea base única limpia**. Se conserva el tag histórico `v0.1.0` intacto, pero **no se exige ni se documenta upgrade/migración desde `v0.1.0`**; la reinstalación limpia está autorizada. Estado del bloque A: implementación verificada en integración (integración **142/142** en una pasada con PG16 alineado, `db:verify` ok, `release:verify` OK, typecheck/lint y `dashild doctor` verdes), revisada por Sergio (**apto sin bloqueantes P0 ni regresiones**; P1-1 y P2-1…P2-4 corregidos con pruebas de regresión); unit **256/256** y builds Norte/Centro **exit 0**; pendientes: E2E real no ejecutado y validación en staging. No se declara release 1.0 ni tag. Ver [TODO.md](../TODO.md) (`BC-CIERRE-A`) y [ADR-001](adr/ADR-001-ocupaciones-recursos-capacidad-horarios-estados.md).
 
-Una sola fuente de verdad: `prisma/schema.prisma` y `prisma/migrations/`. La primera migración crea las cuentas, sesiones y verificaciones de Better Auth, el enum de roles y `Service`. `Service.priceCents` es un entero; PostgreSQL comprueba los rangos de precio, duración, margen y orden. El slug tiene un índice único.
+Una sola fuente de verdad: `prisma/schema.prisma` y `prisma/migrations/`. Existe **una única migración**, `prisma/migrations/20261228120000_bookingcore_1_0_baseline`; las 28 migraciones históricas fueron eliminadas y su contenido consolidado en esa línea base.
 
-En local, `lerd db:create booking_core --service postgres` crea `booking_core` y `booking_core_testing` en el servicio existente. Comprueba el puerto publicado desde el host (`podman port lerd-postgres`, si el contenedor usa este nombre). Las credenciales y el puerto pueden variar entre instalaciones. No uses `prisma db push` en una instancia existente.
+## Línea base y modelo definitivo
+
+La línea base crea el esquema completo de BookingCore 1.0, incluidas cuentas/sesiones de Better Auth, catálogo, recursos, horarios, reservas, sesiones, series, lista de espera, clientes/contactos, privacidad/auditoría, notificaciones/outbox, RBAC y configuración. También siembra `Role` y `RolePermission` (4 roles integrados, 103 permisos). No existen ya en el esquema:
+
+- enums legacy `BookingStatus` ni `SnapshotCompleteness`;
+- columnas legacy de `Booking` (`staffId`, `serviceId`, `startsAt`, `endsAt`, `occupiedUntil`, `durationMinutes`, `bufferMinutes`, `status`, `snapshotStatus`, `occupancyExempt`, `actual*`, `interrupted*`);
+- la tabla puente `_ServiceToStaff` (sustituida por `StaffService` como única autoridad; sin `Staff.services` ni `Service.staff`);
+- triggers de sincronía legacy entre columnas duplicadas.
+
+El modelo definitivo queda así:
+
+- **`Booking`:** contrato comercial (cliente, `commercialStatus`+`fulfillmentStatus`, totales/moneda, versión, idempotencia, notas, auditoría/outbox). Los estados se derivan/proyectan con el dominio `src/domain/booking-status-view.ts`. `Booking.priceCents` es el total = suma de `BookingItem` no cancelados (0 si toda la reserva quedó cancelada/expulsada).
+- **`BookingItem`:** línea de servicio/pack/recurso/sesión con snapshots completos (servicio, precio, duración, márgenes, `currency`, `serviceNameSnapshot`, `policySnapshot`, `interrupted*`, fulfillment, variante, orden). La ejecución e interrupción viven en el item, no en `Booking`.
+- **`BookingEnvelope` / `BookingGap`:** ambos con `staffId`. La envolvente **no bloquea** ocupación; la ocupación efectiva se calcula por `StaffAllocation` activas más huecos internos (`BookingGap`) no liberados. Un hueco liberado deja de bloquear solo cuando la operación de dominio lo valida.
+- **Catálogo:** `Service.bufferAfterMinutes` es el margen posterior canónico; `StaffService` es la única autoridad de la relación profesional-servicio.
+- **Clientes/contactos:** `CustomerContact` es la única autoridad de teléfono/email; `Customer` no guarda `phone`/`email`. El teléfono primario se toma entre contactos activos; los enums de identidad incluyen `unverified` y `migration`.
+
+## Constraints, índices, triggers y semillas legítimos
+
+La línea base conserva únicamente las garantías estructurales del modelo definitivo:
+
+- GiST/Exclusion para profesional (`StaffAllocation`) y recurso exclusivo, con rangos semiabiertos;
+- `CHECK` de rangos, importes, duraciones, capacidades y estados válidos;
+- índices parciales y únicos de integridad (ocupación activa, claves de idempotencia, ocurrencias, etc.);
+- triggers de auditoría append-only y de redacción controlada;
+- semillas `Role`+`RolePermission` (4 roles, 103 permisos);
+- `btree_gist` requerido por las exclusiones.
+
+No hay triggers de sincronía legacy ni columnas espejo que mantener. Las operaciones críticas siguen siendo transaccionales y pasan por casos de uso del dominio con locks ordenados e idempotencia.
+
+## `pnpm db:verify`
+
+`scripts/verify-migration.ts` (`pnpm db:verify`, también en CI) fue reescrito para el modelo único. Comprueba:
+
+- **guardas antilegacy:** ausencia de enums/columnas/tablas/triggers históricos (`BookingStatus`, `SnapshotCompleteness`, columnas legacy de `Booking`, `_ServiceToStaff`, triggers de sincronía);
+- **estructura:** constraints, índices, triggers de auditoría y semillas `Role`/`RolePermission`;
+- **invariantes por modalidad:** coherencia `Booking`↔`BookingItem`↔`BookingEnvelope`↔`StaffAllocation`↔`BookingGap`, snapshots completos, totales (`priceCents` = suma de items no cancelados), contactos primarios y relaciones `StaffService`, entre otras;
+- **sin PII en la salida.**
+
+Evidencia ejecutada en esta rama: `pnpm db:verify` sobre `booking_core_testing` con la línea base aplicada devuelve `ok: true`, `issues: []`, `warnings: []`.
+
+## Base nueva y operación local
+
+En local, `lerd db:create booking_core --service postgres` crea `booking_core` y `booking_core_testing` en el servicio existente. Comprueba el puerto publicado desde el host (`podman port lerd-postgres` si el contenedor usa este nombre); credenciales y puerto pueden variar. **No uses `prisma db push`**: aplica la línea base con `pnpm db:deploy` (`prisma migrate deploy`) o `pnpm ops:bootstrap`. Después crea el propietario (`pnpm owner:create`) si corresponde y ejecuta `pnpm db:verify`.
+
+Una instalación nueva (o la sustitución de la demo histórica) parte de una base vacía y aplica la migración única. No se ejecuta backfill, contract ni migración de datos desde `v0.1.0`; la reinstalación limpia está autorizada. Antes de cualquier cambio en una instancia con datos reales, registra una copia verificada (`pg_dump`/PITR o rama Neon) y conserva el control de acceso y la retención también para exportaciones con datos personales.
 
 En producción, usa una URL directa para migrar y la URL pooled de Neon para ejecución, con TLS. Reserva una rama de pruebas para validar migraciones, autenticación e integridad antes de aplicarlas a producción.
 
-Migraciones de H1/H2: `20261225120000_guest_access_security` (tokens de acceso y verificación de invitado), `20261225130000_customer_contacts_online_block` (contactos normalizados sin unicidad global, bloqueo online auditado), `20261225190000_customer_identity_claim_merge` (`Customer.identityStatus`, `mergedIntoId`, `CustomerAccountLink`, `CustomerIdentityVerification` y `CustomerMerge`, con backfill de vínculos existentes y estado verificado solo para cuentas con correo verificado), `20261225200000_notification_outbox` (`NotificationMessage` con versión, lease, backoff, DLQ y estados `superseded`/`dead_letter`; renombra la antigua `BookingNotification` conservando sus filas), `20261225210000_rbac` añade `Role`, `RolePermission`, `UserPermission`, convierte `User.role`/`Staff.panelRole` a texto con FK `User.role → Role.key`, siembra roles integrados/permisos y añade `BusinessSettings.allowStaffOtherAgendas`, y `20261225220000_foundation_schema` añade `BookingItem`, `StaffAllocation` (GiST parcial), `BookingEnvelope`, `BookingGap`, `Hold`, `IdempotencyRecord`, `AuditEvent`, estados comercial/fulfillment, snapshots/versión/currency/idempotencia, triggers de compatibilidad y backfill legacy honesto; `20261225230000_catalog_resources` añade `ServiceCategory`, `ServiceVariant`, `StaffService`/`StaffServiceVariant` (backfill y sincronía con `_ServiceToStaff`), `Pack`/`PackItem`, `Resource`/`ResourceGroup`/Member y `ServiceResourceRequirement`, además de flags/overrides/traducciones de `Service` y `Staff.archivedAt`; `20261226090000_audit_append_only_redaction` amplía `AuditEvent` y añade `AuditRedaction`, con triggers append-only/redaction y permisos `audit.view`/`audit.redact`; `20261226093000_booking_lifecycle_fields`, `20261226093100_booking_lifecycle_guards` y `20261226093200_booking_occupancy_constraint` añaden estados `interrupted/expired`, campos de ejecución/caducidad/snapshot de política, tolerancia no-show y caducidad configurable, triggers de sincronía/GiST ampliado y permiso `booking.correct_status`. Las fichas legacy quedan `legacy_unverified` y no se vinculan automáticamente por correo.
+## Verificación, backup y rollback
 
-### Verificación, backup y rollback de migraciones
+- Registra una línea base con `pg_dump`/PITR antes de aplicar migraciones y ejecuta `pnpm db:verify` después (también corre en CI tras `prisma migrate deploy`).
+- El rollback operativo se apoya en la copia previa verificada o PITR y en desplegar la versión anterior de la aplicación; no se usa `db push`. El restore operativo (`ops:restore`) es fail-closed, exige alinear la versión mayor cliente/servidor PostgreSQL y falla cerrado si la versión no se puede verificar; la validación de restore/rollback sobre la nueva línea base queda pendiente de ejecución real en staging.
+- Las copias locales de Lerd y las copias de producción (Neon/`pg_dump`) siguen siendo la referencia de recuperación; los runbooks están en [operations.md](operations.md), [operations-privacy-restore.md](operations-privacy-restore.md) y [ops-cli.md](ops-cli.md).
 
-- Registra una línea base con `pg_dump`/PITR antes de aplicar migraciones y ejecuta `pnpm db:verify` después (también corre en CI tras `prisma migrate deploy`). El verificador comprueba conteos, importes legacy, coherencia `Booking`↔`BookingItem`/`BookingEnvelope`/`StaffAllocation`/`StaffService`, constraints/índices/triggers y ausencia de deriva; no imprime PII.
-- La suite `foundation-regression` aplica migraciones pre-H2 en una base temporal, carga un fixture legacy completo, migra foundation+catálogo, compara huellas/conteos/importes, valida la equivalencia de disponibilidad contra el oráculo legacy, prueba constraints y detecta una deriva inducida; después ensaya restore de la copia post-migración y rollback desde la copia previa (esquema legacy íntegro).
-- Rollback: si falla una migración o el despliegue, se restaura la copia previa verificada o PITR y se despliega la versión anterior de la app; no se usa `db push`. El contract de columnas legacy de `Booking` queda planificado como migración dedicada posterior, con la misma verificación y copia previa.
+## BookingCore 1.0 — Integridad, persistencia y privacidad
 
-**Copias:** en local usa los snapshots de Lerd para la base del proyecto; en producción configura la ventana de restauración apropiada de Neon y verifica periódicamente una restauración en una rama aislada. Conserva control de acceso y una política de retención también para exportaciones que contengan información personal.
-
----
-
-## BookingCore 1.0 — Integridad, migraciones y persistencia objetivo
-
-> Requisitos aprobados en [ADR-001](adr/ADR-001-ocupaciones-recursos-capacidad-horarios-estados.md), [ADR-002](adr/ADR-002-autorizacion-identidad-rbac-auditoria-privacidad.md), [ADR-004](adr/ADR-004-infraestructura-outbox-instalacion-recuperacion.md). La base actual se mantiene hasta migraciones de H2.
-
-- **Motor:** PostgreSQL 16+ local/gestionado con `btree_gist`; FKs reales; checks de rangos/fechas/precios/capacidades; estados/ocupaciones separados; `BookingItem`/`Allocation`/`Hold`/envelope/gaps; schedules/recursos/sesiones/series; auditoría append-only; outbox/notificaciones; idempotencia/versionado.
-- **Constraints:** GiST/Exclusion por `staffId` y `resourceId` exclusivo con rangos `[startsAt, endsAt)`/`occupiedFrom-occupiedUntil`; **recurso compartido y cupo de sesión NO usan GiST binario**: lock de recurso/sesión + cálculo de máximo simultáneo por barrido / contador atómico con `CHECK`; tablas de allocations separadas con FKs reales; evitar polimórficos sin FK (columnas nullable + `CHECK` exactamente un propietario o tablas separadas); eventos/notificaciones sin cascada destructiva; `expiresAt` no dependiente de `now()` en constraints.
-- **Migraciones:** Prisma Migrate `expand → backfill → contract` en una fase diseñada conjuntamente; nunca `db push` en instalaciones existentes; backup/PITR/copia lógica previa; scripts de verificación de conteos/importes/constraints; rollback por versión anterior + restore o migración compensatoria; pruebas en staging/canary y **Netlify y Docker/VPS**.
-- **Legacy honesto:** backfill de `Booking` a `BookingItem`/allocations solo con hechos existentes (`priceCents`, `durationMinutes`, `bufferMinutes` legado, `startsAt/endsAt/occupiedUntil`, estado); `bufferBefore=0` justificado; nombres históricos/política/instantes reales desconocidos = `null`/`legacy_incomplete`, nunca copiar nombres actuales como históricos ni inventar transiciones; `Customer.phone` → `CustomerContact` sin unicidad global; `_ServiceToStaff` → `StaffService`; `BusinessHour/StaffHour` → horarios/reglas; `BookingEvent` backfill existente preservado.
-- **Privacidad en backups:** backups cifrados/offsite, retención documentada, restore drill; reaplicar redacciones/anonimizaciones/PrivacyRequests tras restaurar copias anteriores; ledger/tombstones conservados sin PII; auditoría/eventos append-only redactables; datos de negocio exportables sin bloqueo por licencia.
-- **Almacenamiento:** `MediaAsset` en PostgreSQL (portable serverless) o interfaz `ObjectStorage` futura; sin filesystem persistente local; exportaciones/outbox temporales con TTL; almacén compartido de rate limit (PostgreSQL/Redis) a validar.
-- **Pruebas:** integración PostgreSQL real (no mocks de constraints), migración/backfill/restore/rollback, concurrencia/locks, capacidad shared/sesiones, auditoría/redacción, pruebas de equivalencia legacy y CI.
+- **Motor:** PostgreSQL 16+ con `btree_gist`; FKs reales; checks de rangos/fechas/precios/capacidades; estados comercial/fulfillment separados de la ocupación; `BookingItem`/`StaffAllocation`/`BookingEnvelope`/`BookingGap`/`Hold`; horarios/recursos/sesiones/series; auditoría append-only/redactable; outbox/notificaciones; idempotencia/versionado.
+- **Concurrencia:** GiST para profesional y recurso exclusivo; recurso compartido y cupo de sesión **no** usan GiST binario: lock de recurso/sesión + máximo simultáneo por barrido / contador atómico con `CHECK`; tablas de allocations separadas con FKs reales; eventos/notificaciones sin cascada destructiva; `expiresAt` no dependiente de `now()` en constraints.
+- **Privacidad en backups:** backups cifrados/offsite, retención documentada y restore drill; reaplicar redacciones/anonimizaciones/`PrivacyRequest` tras restaurar copias anteriores; ledger/tombstones sin PII; auditoría/eventos append-only redactables; exportación de negocio (`business-export` v2) y `privacy-export` v2 sin bloqueo por licencia. `Hold` queda excluido del paquete de negocio por diseño, documentado en [upgrade.md](upgrade.md).
+- **Almacenamiento:** `MediaAsset` en PostgreSQL (portable serverless); sin filesystem persistente local; exportaciones/outbox temporales con TTL; rate limit compartido en PostgreSQL.
+- **Pruebas:** integración PostgreSQL real (no mocks de constraints), concurrencia/locks, capacidad shared/sesiones, auditoría/redacción, portabilidad v2, `db:verify` e invariantes por modalidad. La suite E2E fue actualizada al modelo único pero no se ha ejecutado en esta pasada (faltan credenciales `E2E_OWNER_*`, servidor y base disponibles).
