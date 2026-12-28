@@ -8,7 +8,7 @@ import {
 } from "./audit";
 import { BookingError } from "./booking-error";
 import { bookingStatusesFor } from "./booking-foundation";
-import { lockBookingState } from "./booking-lifecycle";
+import { assertPanelBookingAccess, lockBookingState } from "./booking-lifecycle";
 import { validatePackPartialCancellation } from "./pricing";
 import { releaseResourcesForBooking } from "./resources";
 import { requireUserPermission } from "./rbac";
@@ -82,8 +82,17 @@ export async function cancelBookingItem(input: {
       actorRole: input.actorRole ?? null,
       channel: "panel",
     });
-    await requireUserPermission(tx, input.actorUserId, "booking.change_status");
+    const authorization = await requireUserPermission(
+      tx,
+      input.actorUserId,
+      "booking.change_status",
+    );
     const state = await lockBookingState(tx, input.bookingId, now);
+    await assertPanelBookingAccess(
+      tx,
+      { userId: input.actorUserId, authorization },
+      state.booking.staffId,
+    );
     if (!state.booking.staffId) {
       throw new BookingError("La reserva no tiene profesional para cancelar items.", "unavailable");
     }
@@ -287,8 +296,17 @@ export async function releaseInternalHole(input: {
       actorRole: input.actorRole ?? null,
       channel: "panel",
     });
-    await requireUserPermission(tx, input.actorUserId, "booking.change_status");
+    const authorization = await requireUserPermission(
+      tx,
+      input.actorUserId,
+      "booking.change_status",
+    );
     const state = await lockBookingState(tx, input.bookingId, now);
+    await assertPanelBookingAccess(
+      tx,
+      { userId: input.actorUserId, authorization },
+      state.booking.staffId,
+    );
     if (!state.booking.staffId) {
       throw new BookingError("Reserva sin profesional no admite huecos internos.", "unavailable");
     }

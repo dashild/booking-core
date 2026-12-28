@@ -75,11 +75,46 @@ const transitionActions: Record<string, TransitionAction> = {
     }),
 };
 
+async function bookingVisibleToActor(
+  db: PrismaClient,
+  id: string,
+): Promise<boolean> {
+  try {
+    const booking = await db.booking.findFirst({
+      where: { id },
+      select: { id: true },
+    });
+    return Boolean(booking);
+  } catch (error) {
+    console.error("No se pudo resolver el alcance de la reserva", {
+      bookingId: id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
+}
+
+function withVisibleBooking(
+  handler: ActionHandler<CurrentUser>,
+): ActionHandler<CurrentUser> {
+  return async (context) => {
+    if (!context.id) return { ok: false, message: "Reserva no válida." };
+    if (
+      !(await bookingVisibleToActor(context.db as PrismaClient, context.id))
+    ) {
+      return { ok: false, message: "Reserva no encontrada." };
+    }
+    return handler(context);
+  };
+}
+
 function handlerFor(actionName: string): ActionHandler<CurrentUser> {
   return async ({ db, id, values, user }) => {
     const action = transitionActions[actionName];
     if (!action || !id) return { ok: false, message: "Acción no válida." };
-    void (db as PrismaClient);
+    if (!(await bookingVisibleToActor(db as PrismaClient, id))) {
+      return { ok: false, message: "Reserva no encontrada." };
+    }
     try {
       await action({
         bookingId: id,
@@ -103,11 +138,15 @@ function handlerFor(actionName: string): ActionHandler<CurrentUser> {
 }
 
 const releaseEarly: ActionHandler<CurrentUser> = async ({
+  db,
   id,
   values,
   user,
 }) => {
   if (!id) return { ok: false, message: "Reserva no válida." };
+  if (!(await bookingVisibleToActor(db as PrismaClient, id))) {
+    return { ok: false, message: "Reserva no encontrada." };
+  }
   const reason =
     typeof values?.reason === "string" && values.reason.trim()
       ? values.reason.trim()
@@ -134,11 +173,15 @@ const releaseEarly: ActionHandler<CurrentUser> = async ({
 };
 
 const correctStatus: ActionHandler<CurrentUser> = async ({
+  db,
   id,
   values,
   user,
 }) => {
   if (!id) return { ok: false, message: "Reserva no válida." };
+  if (!(await bookingVisibleToActor(db as PrismaClient, id))) {
+    return { ok: false, message: "Reserva no encontrada." };
+  }
   const parsed = z
     .object({
       toStatus: z.enum(bookingStatuses),
@@ -196,11 +239,9 @@ const rescheduleBooking: ActionHandler<CurrentUser> = async ({
     return { ok: false, message: "La hora debe tener formato HH:MM." };
   }
   const client = db as PrismaClient;
-  const booking = await client.booking.findFirst({
-    where: { id },
-    select: { id: true },
-  });
-  if (!booking) return { ok: false, message: "Reserva no encontrada." };
+  if (!(await bookingVisibleToActor(client, id))) {
+    return { ok: false, message: "Reserva no encontrada." };
+  }
 
   const settings = await prisma.businessSettings.findUnique({
     where: { id: 1 },
@@ -211,7 +252,7 @@ const rescheduleBooking: ActionHandler<CurrentUser> = async ({
     Temporal.PlainDate.from(parsed.data.date);
     const startsAt = localTimeToInstant(parsed.data.date, minute, timezone);
     await rescheduleBookingAsAdmin({
-      bookingId: booking.id,
+      bookingId: id,
       startsAt,
       actorUserId: user.id,
       actorRole: auditRoleFromUser(user),
@@ -228,7 +269,7 @@ const rescheduleBooking: ActionHandler<CurrentUser> = async ({
       return { ok: false, message: "La fecha u hora no es válida." };
     }
     console.error("No se pudo reprogramar la reserva desde el panel", {
-      bookingId: booking.id,
+      bookingId: id,
       error: error instanceof Error ? error.message : String(error),
     });
     return { ok: false, message: "No se pudo reprogramar la reserva." };
@@ -257,9 +298,9 @@ export const resourceActions: Record<
     correctBookingStatus: correctStatus,
     rescheduleBooking,
     downloadIcs: h3BookingActions.downloadIcs!,
-    cancelBookingItem: h3BookingActions.cancelBookingItem!,
-    releaseInternalHole: h3BookingActions.releaseInternalHole!,
-    changeBookingTerms: h3BookingActions.changeBookingTerms!,
+    cancelBookingItem: withVisibleBooking(h3BookingActions.cancelBookingItem!),
+    releaseInternalHole: withVisibleBooking(h3BookingActions.releaseInternalHole!),
+    changeBookingTerms: withVisibleBooking(h3BookingActions.changeBookingTerms!),
   },
   Customer: customerCombinedActions,
   Staff: {

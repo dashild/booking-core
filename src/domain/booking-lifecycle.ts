@@ -27,7 +27,7 @@ import {
 import { isExclusionViolation } from "./db-errors";
 import { expireExpiredHolds } from "./holds";
 import { lockOccupancyScopes } from "./locks";
-import { requireUserPermission } from "./rbac";
+import { requireUserPermission, type LoadedAuthorization } from "./rbac";
 import { releaseResourcesForBooking } from "./resources";
 import { resolveScheduleWindows, type WeeklyRange } from "./schedule";
 import { notifyWaitlistBestEffort } from "./waitlist";
@@ -124,16 +124,53 @@ export async function lockBookingState(
   return { booking, item, allocation, allocations, envelope };
 }
 
+export interface PanelBookingAccess {
+  userId: string;
+  authorization: LoadedAuthorization;
+}
+
 async function authorizePanelActor(
   tx: DbClient,
   actor: AuditActorInput,
   permission: "booking.change_status" | "booking.correct_status",
-): Promise<void> {
-  if (actor.type !== "admin" && actor.type !== "staff") return;
+): Promise<PanelBookingAccess | null> {
+  if (actor.type !== "admin" && actor.type !== "staff") return null;
   if (!actor.userId) {
     throw new BookingError("No hay un usuario autenticado para esta operación.", "invalid");
   }
-  await requireUserPermission(tx, actor.userId, permission);
+  const authorization = await requireUserPermission(tx, actor.userId, permission);
+  return { userId: actor.userId, authorization };
+}
+
+/**
+ * Record-level authorization for panel actors: a user with
+ * `booking.view_all`/`booking.view_others` (owner, reception, or staff with
+ * "otras agendas" enabled) may mutate any booking; anyone else needs
+ * `booking.view` and must own the booking's Staff record. Fails closed and
+ * reports the booking as not found to avoid disclosing other professionals'
+ * records. Customer/system flows pass `access = null` and keep their own
+ * validations.
+ */
+export async function assertPanelBookingAccess(
+  tx: DbClient,
+  access: PanelBookingAccess | null,
+  bookingStaffId: string | null,
+): Promise<void> {
+  if (!access) return;
+  const { permissions } = access.authorization;
+  if (permissions.includes("booking.view_all") || permissions.includes("booking.view_others")) {
+    return;
+  }
+  if (!permissions.includes("booking.view") || !bookingStaffId) {
+    throw new BookingError("Reserva no encontrada.", "invalid");
+  }
+  const staff = await tx.staff.findUnique({
+    where: { id: bookingStaffId },
+    select: { userId: true },
+  });
+  if (!staff?.userId || staff.userId !== access.userId) {
+    throw new BookingError("Reserva no encontrada.", "invalid");
+  }
 }
 
 function assertTransitionAllowed(
@@ -946,8 +983,9 @@ export async function transitionBookingAsAdmin(
         actorRole: input.actorRole ?? null,
         channel: "panel",
       });
-      await authorizePanelActor(tx, actor, "booking.change_status");
+      const panelAccess = await authorizePanelActor(tx, actor, "booking.change_status");
       const state = await lockBookingState(tx, input.bookingId, now);
+      await assertPanelBookingAccess(tx, panelAccess, state.booking.staffId);
       return performTransitionLocked(tx, state, {
         target: input.target,
         actor,
@@ -1006,8 +1044,9 @@ export async function cancelBookingInTransaction(
     ) => Promise<void> | void;
   },
 ): Promise<Booking> {
-  await authorizePanelActor(tx, input.actor, "booking.change_status");
+  const panelAccess = await authorizePanelActor(tx, input.actor, "booking.change_status");
   const state = await lockBookingState(tx, input.bookingId, input.now);
+  await assertPanelBookingAccess(tx, panelAccess, state.booking.staffId);
   if (input.validate) await input.validate(tx, state);
   return performTransitionLocked(tx, state, {
     target: "cancelled",
@@ -1077,10 +1116,11 @@ export async function expirePendingBooking(input: {
           channel: "panel",
         })
       : { type: "system", channel: "system" } satisfies AuditActorInput;
-    if (input.actorUserId) {
-      await authorizePanelActor(tx, actor, "booking.change_status");
-    }
+    const panelAccess = input.actorUserId
+      ? await authorizePanelActor(tx, actor, "booking.change_status")
+      : null;
     const state = await lockBookingState(tx, input.bookingId, now);
+    await assertPanelBookingAccess(tx, panelAccess, state.booking.staffId);
     if (state.booking.status !== "pending") {
       throw new BookingError(
         "Solo se pueden caducar reservas pendientes.",
@@ -1163,8 +1203,9 @@ export async function releaseBookingEarly(input: {
       actorRole: input.actorRole ?? null,
       channel: "panel",
     });
-    await authorizePanelActor(tx, actor, "booking.change_status");
+    const panelAccess = await authorizePanelActor(tx, actor, "booking.change_status");
     const state = await lockBookingState(tx, input.bookingId, now);
+    await assertPanelBookingAccess(tx, panelAccess, state.booking.staffId);
     const { booking, item, allocation, envelope } = state;
     if (booking.status !== "completed") {
       throw new BookingError(
@@ -1366,8 +1407,9 @@ export async function correctBookingStatus(
         actorRole: input.actorRole ?? null,
         channel: "panel",
       });
-      await authorizePanelActor(tx, actor, "booking.correct_status");
+      const panelAccess = await authorizePanelActor(tx, actor, "booking.correct_status");
       const state = await lockBookingState(tx, input.bookingId, now);
+      await assertPanelBookingAccess(tx, panelAccess, state.booking.staffId);
       const { booking, item, allocation } = state;
       if (!finalStatusOf(booking.status)) {
         throw new BookingError(
