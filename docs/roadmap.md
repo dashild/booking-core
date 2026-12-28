@@ -22,7 +22,7 @@ La base pre-auditoría (cuentas/auth, área cliente, reserva de un servicio, pan
 
 ## Dependencias externas
 
-- **Dashild (Darío, único autorizado a modificarlo):** `0.1.0-alpha.28` integrado (DSH-A–E y #25–#28 cerrados). **Para comercializar 1.0 se exige Dashild `0.1.0` estable integrado y verificado**; las versiones alpha no son válidas para lanzamiento. No bloquea ADR/dominio ni el inicio de los bloques A–E.
+- **Dashild (Darío, único autorizado a modificarlo):** `0.1.0-alpha.29` integrado (DSH-A–E y #25–#28 cerrados; alpha.29 corrige la regresión de tipos de alpha.28 y el `tar` vulnerable de `create-dashild`; skill oficial instalada). **Para comercializar 1.0 se exige Dashild `0.1.0` estable integrado y verificado**; las versiones alpha no son válidas para lanzamiento. No bloquea ADR/dominio ni el inicio de los bloques A–E.
 - **CalendarKit Pro 2.0.0 (MIT):** capa de presentación; timeline/phone layout integrados y verificados en H5 (drag/resize nativo de escritorio no automatizado por fiabilidad; cubierto por diálogo accesible y casos de uso); nunca muta dominio por sí solo.
 - **PDF 1.0:** implementado y verificado en H5 con `pdf-lib@1.17.1` + `@pdf-lib/fontkit@1.1.1` MIT y Lato OFL embebida.
 - **Legal/licencias:** EULA/licencia, NOTICE/lockfile, assets propios declarados (Norte ya sin stock Unsplash en el repo; confirmación formal de autoría/cesión por Daljomar pendiente), fuentes OFL y textos completos en `licenses/`, GDPR/DPA/retención y revisión legal/DJ.

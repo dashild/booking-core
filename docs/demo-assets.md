@@ -39,7 +39,7 @@ Para la personalización de tipografía del panel se incluyen también en `publi
 ## Dependencias principales
 
 - Next.js, React, Prisma: MIT / Apache 2.0 según el proyecto.
-- Dashild `0.1.0-alpha.28`: MIT (versión fijada en `package.json` y `THIRD_PARTY_NOTICES.md`).
+- Dashild `0.1.0-alpha.29`: MIT (versión fijada en `package.json` y `THIRD_PARTY_NOTICES.md`).
 - CalendarKit Pro `2.0.0`: MIT.
 - Better Auth `1.7.32`: MIT (con `@better-auth/passkey` `1.7.32`, MIT).
 - `pdf-lib@1.17.1` y `@pdf-lib/fontkit@1.1.1`: MIT (informes PDF); Lato OFL-1.1 embebida.

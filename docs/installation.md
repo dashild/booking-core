@@ -176,7 +176,7 @@ La demo pública es para **bases dedicadas de demostración**, nunca para produc
 ### 8. Lista de comprobación tras instalar
 
 - [ ] `pnpm ops:doctor` (o `--ops-env-file`) devuelve `0`.
-- [ ] `pnpm ops:version` muestra versión `1.0.0-dev.1`, Dashild `0.1.0-alpha.28` (o la versión integrada vigente) y migraciones aplicadas.
+- [ ] `pnpm ops:version` muestra versión `1.0.0-dev.1`, Dashild `0.1.0-alpha.29` (o la versión integrada vigente) y migraciones aplicadas.
 - [ ] `GET /` y `GET /reservar` responden correctamente; `/api/health` responde `200` con Bearer y `404` sin token.
 - [ ] `pnpm ops:health --strict` en verde.
 - [ ] Login owner y flujo de reserva de prueba (invitado y, si aplica, registrado) funcionan; el correo de prueba llega (Resend o SMTP real validado en staging).
@@ -367,7 +367,7 @@ The public demo is for **dedicated demo databases**, never production with real 
 ### 8. Post-install checklist
 
 - [ ] `pnpm ops:doctor` (or `--ops-env-file`) returns `0`.
-- [ ] `pnpm ops:version` shows `1.0.0-dev.1`, Dashild `0.1.0-alpha.28` (or the current integrated version) and applied migrations.
+- [ ] `pnpm ops:version` shows `1.0.0-dev.1`, Dashild `0.1.0-alpha.29` (or the current integrated version) and applied migrations.
 - [ ] `GET /` and `GET /reservar` respond; `/api/health` returns `200` with Bearer and `404` without token.
 - [ ] `pnpm ops:health --strict` is green.
 - [ ] Owner login and a test booking (guest and, if applicable, registered) work; test email arrives (Resend or real SMTP validated in staging).
