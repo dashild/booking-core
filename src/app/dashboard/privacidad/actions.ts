@@ -328,7 +328,8 @@ export async function anonymizeCustomerPrivacyAction(
 ): Promise<PanelPrivacyActionState> {
   const user = await requirePanelUser();
   if (!currentUserCan(user, "privacy.execute")) return denied();
-  // TODO(step-up): verificación adicional pendiente de helper común.
+  const stepUp = await requireStepUp();
+  if (stepUp) return stepUp;
   if (field(formData, "confirmText").toUpperCase() !== "ANONIMIZAR") {
     return {
       status: "error",

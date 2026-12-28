@@ -426,6 +426,127 @@ test.describe("H4 — Seguridad, privacidad, clientes, notificaciones y CSV", ()
     }
   });
 
+  test("H4 privacidad: la anonimización exige step-up y queda bloqueada con sesión caducada", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const db: PgClient = new Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    const suffix = suffixOf();
+    const customerId = `e2e-h4-anon-cus-${suffix}`;
+    const reason = `Anonimización E2E ${suffix}`;
+    const phone = uniquePhone("+3470");
+    let owner = "";
+    try {
+      const password = process.env.E2E_OWNER_PASSWORD;
+      if (!password) throw new Error("Falta E2E_OWNER_PASSWORD.");
+      await signInOwner(page);
+      owner = await ownerUserId(db);
+      await insertCustomerFixture(db, {
+        id: customerId,
+        firstName: "Anonimizar",
+        lastName: `E2E ${suffix}`,
+        phone,
+        email: `anon-${suffix}@example.test`,
+      });
+
+      // Sesión no fresca: la acción crítica debe rechazarse antes de tocar datos.
+      await db.query(
+        'UPDATE "Session" SET "lastActiveAt" = NOW() - INTERVAL \'2 hours\' WHERE "userId" = $1',
+        [owner],
+      );
+
+      await page.goto("/dashboard/privacidad");
+      const anonymizeForm = page
+        .locator("form")
+        .filter({ has: page.getByRole("button", { name: "Anonimizar cliente", exact: true }) });
+      await anonymizeForm.getByLabel("Cliente (customerId)", { exact: true }).fill(customerId);
+      await anonymizeForm
+        .getByLabel("Motivo de la anonimización", { exact: true })
+        .fill(reason);
+      await anonymizeForm
+        .getByLabel("Confirmo que la anonimización es irreversible.", { exact: true })
+        .check();
+      await anonymizeForm
+        .getByLabel("Escribe ANONIMIZAR para confirmar", { exact: true })
+        .fill("ANONIMIZAR");
+      await anonymizeForm
+        .getByRole("button", { name: "Anonimizar cliente", exact: true })
+        .click();
+      await expect(
+        anonymizeForm.getByRole("alert").filter({ hasText: /verificar tu identidad/i }),
+      ).toBeVisible();
+      const untouched = await db.query(
+        'SELECT "firstName","lastName","email" FROM "Customer" WHERE "id" = $1',
+        [customerId],
+      );
+      expect(untouched.rows[0]?.firstName).toBe("Anonimizar");
+      expect(untouched.rows[0]?.email).toBe(`anon-${suffix}@example.test`);
+
+      // Reautenticación y reintento de la operación crítica.
+      await page.goto("/dashboard/seguridad");
+      const stepUp = page
+        .locator("section")
+        .filter({ hasText: "Confirmar identidad (reautenticación)" })
+        .first();
+      await stepUp.getByLabel("Contraseña actual", { exact: true }).fill(password);
+      await stepUp
+        .getByRole("button", { name: "Confirmar identidad", exact: true })
+        .click();
+      await expect(
+        stepUp
+          .getByRole("status")
+          .filter({ hasText: /Identidad confirmada/i }),
+      ).toBeVisible();
+
+      await page.goto("/dashboard/privacidad");
+      const retryForm = page
+        .locator("form")
+        .filter({ has: page.getByRole("button", { name: "Anonimizar cliente", exact: true }) });
+      await retryForm.getByLabel("Cliente (customerId)", { exact: true }).fill(customerId);
+      await retryForm
+        .getByLabel("Motivo de la anonimización", { exact: true })
+        .fill(reason);
+      await retryForm
+        .getByLabel("Confirmo que la anonimización es irreversible.", { exact: true })
+        .check();
+      await retryForm
+        .getByLabel("Escribe ANONIMIZAR para confirmar", { exact: true })
+        .fill("ANONIMIZAR");
+      await retryForm
+        .getByRole("button", { name: "Anonimizar cliente", exact: true })
+        .click();
+      await expect(
+        retryForm
+          .getByRole("status")
+          .filter({ hasText: "Cliente anonimizado correctamente." }),
+      ).toBeVisible();
+      const scrubbed = await db.query(
+        'SELECT "firstName","lastName","email" FROM "Customer" WHERE "id" = $1',
+        [customerId],
+      );
+      expect(scrubbed.rows[0]?.firstName).toBe("Cliente");
+      expect(scrubbed.rows[0]?.lastName).toBe("Anonimizado");
+      expect(scrubbed.rows[0]?.email).toBeNull();
+    } finally {
+      if (owner) {
+        await db.query(
+          'UPDATE "Session" SET "lastActiveAt" = NOW() WHERE "userId" = $1',
+          [owner],
+        );
+      }
+      await db.query('DELETE FROM "AnonymizationRecord" WHERE "customerId" = $1', [
+        customerId,
+      ]);
+      await db.query(
+        'DELETE FROM "AuditEvent" WHERE "entityType" = \'Customer\' AND "entityId" = $1',
+        [customerId],
+      );
+      await db.query('DELETE FROM "Customer" WHERE "id" = $1', [customerId]);
+      await db.end();
+    }
+  });
+
   test("H4 clientes: extensiones, campo clínico rechazado, valores, consentimiento, preferencias y contacto", async ({
     page,
   }) => {
