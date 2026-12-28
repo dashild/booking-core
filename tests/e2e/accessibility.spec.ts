@@ -102,6 +102,8 @@ test("login y panel administrativo sin violaciones graves de axe", async ({ page
     "/dashboard/calendar",
     "/dashboard/reports",
     "/dashboard/settings",
+    "/dashboard/settings?tab=notifications",
+    "/dashboard/audit",
   ]) {
     await page.goto(path, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(500);

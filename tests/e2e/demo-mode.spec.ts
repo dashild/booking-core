@@ -52,7 +52,9 @@ test.describe("modo demo pública", () => {
     await page.getByRole("button", { name: "Entrar en la demo" }).click();
     await page.waitForURL(/\/dashboard$/);
     await expect(page.locator('[data-slot="demo-banner"]')).toBeVisible();
-    await page.getByRole("button", { name: "Toggle Sidebar" }).click();
+    await page
+      .getByRole("button", { name: /Toggle Sidebar|Mostrar u ocultar barra lateral/ })
+      .click();
     await expect(page.locator('[data-slot="sidebar-footer"]')).toContainText("Administrador demo");
 
     const activeStaffCard = page.locator('[data-slot="card"]').filter({ hasText: "Personal activo" });

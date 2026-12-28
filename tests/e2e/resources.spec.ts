@@ -81,6 +81,25 @@ test("Personal: alta y servicio asignado mediante la acción del panel", async (
   const firstName = `Profesional ${suffix}`;
 
   await page.goto("/dashboard/services/create");
+  // Validación nativa localizada y asociada al campo (Dashild beta.1 A3/A4).
+  await page.getByRole("button", { name: "Guardar" }).click();
+  await expect(page.locator("#name")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#name")).toHaveAttribute(
+    "aria-describedby",
+    "name-error",
+  );
+  await expect(page.locator("#name-error")).toHaveText("Mínimo 1 caracteres.");
+  await expect(page.locator("#durationMinutes")).toHaveAttribute(
+    "aria-invalid",
+    "true",
+  );
+  await expect(page.locator("#durationMinutes")).toHaveAttribute(
+    "aria-describedby",
+    "durationMinutes-error",
+  );
+  await expect(page.locator("#durationMinutes-error")).toHaveText(
+    "Este campo es obligatorio.",
+  );
   await page.getByLabel("Nombre", { exact: true }).fill(serviceName);
   await page.getByLabel("Slug", { exact: true }).fill(serviceName.toLowerCase().replaceAll(" ", "-"));
   await page.getByLabel("Precio (€)", { exact: true }).fill("20");
@@ -88,10 +107,11 @@ test("Personal: alta y servicio asignado mediante la acción del panel", async (
   await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page).toHaveURL(/\/dashboard\/services(?:\?flash=saved)?$/);
 
+  // Búsqueda de recurso PostgreSQL case-insensitive (sin regresión beta.1).
   const serviceId = await findResourceIdBySearch(
     page,
     "/dashboard/services",
-    serviceName,
+    serviceName.toLowerCase(),
     serviceName,
   );
   await createStaffInPanel(page, {

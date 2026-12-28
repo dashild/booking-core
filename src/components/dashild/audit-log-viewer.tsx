@@ -25,7 +25,10 @@ function ValueBlock({ label, value }: { label: string; value: string | null }) {
   return (
     <div className="min-w-0">
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <pre className="mt-1 max-h-80 overflow-auto rounded-md border bg-muted/50 p-2.5 text-xs leading-relaxed">
+      <pre
+        tabIndex={0}
+        className="mt-1 max-h-80 overflow-auto rounded-md border bg-muted/50 p-2.5 text-xs leading-relaxed"
+      >
         {value ?? "—"}
       </pre>
     </div>
