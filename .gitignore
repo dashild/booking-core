@@ -56,3 +56,7 @@ next-env.d.ts
 # Operación H6: dumps de backup locales y log del inventario de licencias
 /backups/
 /licenses-inventory.log
+
+# graphify: solo se versiona el grafo consultable; el resto se reconstruye localmente
+graphify-out/*
+!graphify-out/graph.json
