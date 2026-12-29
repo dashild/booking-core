@@ -48,31 +48,43 @@ const POLICY_SNAPSHOT = {
   reschedulingMinutes: 1440,
 };
 
-const ISOLATED_DATABASE = "booking_core_testing_extui";
+let isolatedAdminUrl = "";
+let isolatedDatabaseName = "";
 
 before(async () => {
-  const envPath = join(process.cwd(), ".env.development.local");
-  const fileEnv = parseEnv(readFileSync(envPath, "utf8"));
+  let fileEnv: Record<string, string> = {};
+  try {
+    fileEnv = parseEnv(
+      readFileSync(join(process.cwd(), ".env.development.local"), "utf8"),
+    );
+  } catch {
+    // .env.development.local es opcional en CI y clones limpios.
+  }
   process.env.BETTER_AUTH_SECRET ??= fileEnv.BETTER_AUTH_SECRET ?? "test-secret";
   const baseUrl = process.env.DATABASE_URL ?? fileEnv.DATABASE_URL;
   if (!baseUrl) throw new Error("Falta DATABASE_URL para los tests de integración.");
+  const baseDbName = decodeURIComponent(
+    new URL(baseUrl).pathname.replace(/^\/+/, ""),
+  );
+  isolatedDatabaseName = `${baseDbName}_extui`;
   const adminUrl = new URL(baseUrl);
   adminUrl.pathname = "/postgres";
+  isolatedAdminUrl = adminUrl.toString();
   const client = new Client({ connectionString: adminUrl.toString() });
   await client.connect();
   try {
     const exists = await client.query(
       "SELECT 1 FROM pg_database WHERE datname = $1",
-      [ISOLATED_DATABASE],
+      [isolatedDatabaseName],
     );
     if ((exists.rowCount ?? 0) === 0) {
-      await client.query(`CREATE DATABASE "${ISOLATED_DATABASE}"`);
+      await client.query(`CREATE DATABASE "${isolatedDatabaseName}"`);
     }
   } finally {
     await client.end();
   }
   const isolated = new URL(baseUrl);
-  isolated.pathname = `/${ISOLATED_DATABASE}`;
+  isolated.pathname = `/${isolatedDatabaseName}`;
   const isolatedUrl = isolated.toString();
   const deploy = spawnSync("pnpm", ["prisma", "migrate", "deploy"], {
     cwd: process.cwd(),
@@ -85,7 +97,7 @@ before(async () => {
   });
   if (deploy.status !== 0) {
     throw new Error(
-      `No se pudo migrar ${ISOLATED_DATABASE}: ${deploy.stderr || deploy.stdout}`,
+      `No se pudo migrar ${isolatedDatabaseName}: ${deploy.stderr || deploy.stdout}`,
     );
   }
   process.env.DATABASE_URL = isolatedUrl;
@@ -93,6 +105,24 @@ before(async () => {
 
 after(async () => {
   await prisma.$disconnect();
+  if (
+    isolatedAdminUrl &&
+    /^booking_core_testing_[a-z0-9_]+$/.test(isolatedDatabaseName)
+  ) {
+    const admin = new Client({ connectionString: isolatedAdminUrl });
+    await admin.connect();
+    try {
+      await admin.query(
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
+        [isolatedDatabaseName],
+      );
+      await admin.query(
+        `DROP DATABASE IF EXISTS "${isolatedDatabaseName}" WITH (FORCE)`,
+      );
+    } finally {
+      await admin.end();
+    }
+  }
 });
 
 function uniqueSuffix(): string {

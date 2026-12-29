@@ -12,7 +12,7 @@
  *   una base de pruebas local autorizada antes de crear/borrar bases.
  * - Escribe logs en .test-logs/ y limpia procesos/bases temporales.
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   createWriteStream,
@@ -80,13 +80,16 @@ function parsePositiveInt(value: string | undefined, fallback: number): number {
 }
 
 function loadTestEnv(): string | null {
-  const candidates = [
-    process.env.TEST_ENV_FILE,
-    ".env.test.local",
-    ".env.test",
-    ".env.spike",
-  ].filter((value): value is string => Boolean(value));
-  for (const candidate of candidates) {
+  const explicit = process.env.TEST_ENV_FILE?.trim();
+  if (explicit) {
+    const absolute = resolve(ROOT, explicit);
+    if (!existsSync(absolute)) {
+      throw new Error(`TEST_ENV_FILE no existe: ${explicit}`);
+    }
+    loadDotenv({ path: absolute, quiet: true });
+    return explicit;
+  }
+  for (const candidate of [".env.test.local", ".env.test", ".env.spike"]) {
     const absolute = resolve(ROOT, candidate);
     if (!existsSync(absolute)) continue;
     loadDotenv({ path: absolute, quiet: true });
@@ -143,6 +146,14 @@ function assertAuthorizedTestDatabase(
   if (!url.username) {
     throw new Error(`${label} rechazado: falta usuario de conexión.`);
   }
+  const allowedParams = new Set(["sslmode"]);
+  for (const key of url.searchParams.keys()) {
+    if (!allowedParams.has(key)) {
+      throw new Error(
+        `${label} rechazado: parámetro de conexión no permitido "${key}".`,
+      );
+    }
+  }
   return { url, name };
 }
 
@@ -184,9 +195,9 @@ async function withPg<T>(connectionString: string, fn: (client: PgClientLike) =>
 function killChildren(): void {
   for (const child of activeChildren) {
     if (!child.killed) {
-      child.kill("SIGTERM");
+      signalChildTree(child, "SIGTERM");
       setTimeout(() => {
-        if (activeChildren.has(child)) child.kill("SIGKILL");
+        if (activeChildren.has(child)) signalChildTree(child, "SIGKILL");
       }, 2000).unref();
     }
   }
@@ -215,6 +226,55 @@ function installSignalHandlers(): void {
   }
 }
 
+function redactSensitive(text: string): string {
+  return text
+    .replace(
+      /(postgres(?:ql)?:\/\/)[^:@\s/]+:[^@\s/]+@/gi,
+      "$1***:***@",
+    )
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+\/-]+/gi, "$1***");
+}
+
+function signalChildTree(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (process.platform !== "win32" && child.pid) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch {
+      // grupo ya terminado; intentar por PID directo
+    }
+  }
+  try {
+    child.kill(signal);
+  } catch {
+    // proceso ya terminado
+  }
+}
+
+function workspaceFingerprint(): string {
+  const head = spawnSync("git", ["rev-parse", "HEAD"], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+  const status = spawnSync(
+    "git",
+    [
+      "status",
+      "--porcelain",
+      "--",
+      "src",
+      "prisma",
+      "public",
+      "package.json",
+      "pnpm-lock.yaml",
+      "next.config.ts",
+      "tsconfig.json",
+    ],
+    { cwd: ROOT, encoding: "utf8" },
+  );
+  return `${head.stdout?.trim() || "no-git"}|${status.stdout?.trim() || ""}`;
+}
+
 function runCommand(
   name: string,
   command: string,
@@ -238,6 +298,7 @@ function runCommand(
       cwd: ROOT,
       env: options.env ?? process.env,
       stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32",
     });
     activeChildren.add(child);
     let settled = false;
@@ -246,18 +307,20 @@ function runCommand(
       logError(
         `[${name}] timeout de ${Math.round(timeoutMs / 1000)}s alcanzado; terminando proceso.`,
       );
-      child.kill("SIGTERM");
+      signalChildTree(child, "SIGTERM");
       setTimeout(() => {
-        if (activeChildren.has(child)) child.kill("SIGKILL");
+        if (activeChildren.has(child)) signalChildTree(child, "SIGKILL");
       }, 5000).unref();
     }, timeoutMs);
     child.stdout?.on("data", (chunk: Buffer) => {
-      stream.write(chunk);
-      if (options.echo !== false) process.stdout.write(chunk);
+      const text = redactSensitive(chunk.toString());
+      stream.write(text);
+      if (options.echo !== false) process.stdout.write(text);
     });
     child.stderr?.on("data", (chunk: Buffer) => {
-      stream.write(chunk);
-      if (options.echo !== false) process.stderr.write(chunk);
+      const text = redactSensitive(chunk.toString());
+      stream.write(text);
+      if (options.echo !== false) process.stderr.write(text);
     });
     const finish = (code: number | null, signal: NodeJS.Signals | null) => {
       if (settled) return;
@@ -284,7 +347,8 @@ function runCommand(
 
 function printResult(result: RunResult): void {
   const seconds = (result.durationMs / 1000).toFixed(2);
-  const status = result.code === 0 ? "OK" : `FALLO (exit ${result.code})`;
+  const code = result.timedOut ? 124 : result.code;
+  const status = code === 0 ? "OK" : result.timedOut ? "FALLO (timeout)" : `FALLO (exit ${code})`;
   logInfo(`${result.name}: ${status} en ${seconds}s — log: ${result.logPath}`);
 }
 
@@ -292,8 +356,11 @@ async function runUnit(): Promise<number> {
   const result = await runCommand(
     "unit",
     "bun",
-    ["--no-env-file", "test", "--isolate", "tests/unit"],
-    { timeoutMs: parsePositiveInt(process.env.TEST_UNIT_TIMEOUT_MS, 120_000) },
+    ["--no-env-file", "test", "--isolate", "--timeout=0", ...unitFiles()],
+    {
+      env: { ...process.env, NODE_ENV: "test" },
+      timeoutMs: parsePositiveInt(process.env.TEST_UNIT_TIMEOUT_MS, 120_000),
+    },
   );
   printResult(result);
   return result.code;
@@ -318,7 +385,10 @@ async function runUnitNode(): Promise<number> {
     "unit-node",
     TSX,
     ["--test", ...unitFiles()],
-    { timeoutMs: parsePositiveInt(process.env.TEST_UNIT_TIMEOUT_MS, 180_000) },
+    {
+      env: { ...process.env, NODE_ENV: "test" },
+      timeoutMs: parsePositiveInt(process.env.TEST_UNIT_TIMEOUT_MS, 180_000),
+    },
   );
   printResult(result);
   return result.code;
@@ -328,8 +398,11 @@ async function runCoverage(): Promise<number> {
   const result = await runCommand(
     "coverage",
     "bun",
-    ["--no-env-file", "test", "--coverage", "--isolate", "tests/unit"],
-    { timeoutMs: parsePositiveInt(process.env.TEST_UNIT_TIMEOUT_MS, 180_000) },
+    ["--no-env-file", "test", "--coverage", "--isolate", "--timeout=0", ...unitFiles()],
+    {
+      env: { ...process.env, NODE_ENV: "test" },
+      timeoutMs: parsePositiveInt(process.env.TEST_UNIT_TIMEOUT_MS, 180_000),
+    },
   );
   printResult(result);
   return result.code;
@@ -408,9 +481,10 @@ async function runIntegration(options: {
     DEFAULT_TIMEOUT_MS,
   );
 
+  let lockClient: PgClientLike | null = null;
   const requestedWorkers = options.node
     ? 1
-    : parsePositiveInt(process.env.TEST_INTEGRATION_WORKERS, 2);
+    : Math.min(parsePositiveInt(process.env.TEST_INTEGRATION_WORKERS, 2), 4);
   const allFiles = integrationFiles();
   const filters = (options.filter ?? []).filter((value) => value.length > 0);
   const files =
@@ -456,10 +530,28 @@ async function runIntegration(options: {
     for (const name of [...workerNames, templateName]) {
       await dropDatabase(name);
     }
+    if (lockClient) {
+      try {
+        await lockClient.query(
+          "SELECT pg_advisory_unlock(918273645)::boolean AS unlocked",
+        );
+      } catch {
+        // el cierre de sesión libera el advisory lock igualmente
+      }
+      try {
+        await lockClient.end();
+      } catch {
+        // conexión ya cerrada
+      }
+      lockClient = null;
+    }
   };
   cleanupTask = cleanup;
 
   try {
+    lockClient = new Client({ connectionString: adminUrl }) as unknown as PgClientLike;
+    await lockClient.connect();
+    await lockClient.query("SELECT pg_advisory_lock(918273645)::text AS locked");
     // Preferir clonar la base de pruebas ya migrada (rápido); si tiene
     // conexiones activas o no existe, crear una plantilla migrada desde cero.
     let clonedFromBase = false;
@@ -543,19 +635,28 @@ async function runIntegration(options: {
         const workerLog = join(LOG_DIR, `integration-w${index + 1}.log`);
         const outbox = join(tmpdir(), `booking-core-it-${suffix}-w${index + 1}-mail`);
         rmSync(outbox, { recursive: true, force: true });
-        const workerEnv = {
+        const workerEnv: NodeJS.ProcessEnv = {
           ...process.env,
+          NODE_ENV: "test",
           DATABASE_URL: workerUrl,
           DIRECT_URL: workerUrl,
           EMAIL_OUTBOX: outbox,
         };
+        const configuredPerTestTimeout = Number.parseInt(
+          process.env.TEST_INTEGRATION_TEST_TIMEOUT_MS ?? "",
+          10,
+        );
+        const timeoutFlag =
+          Number.isFinite(configuredPerTestTimeout) && configuredPerTestTimeout > 0
+            ? `--timeout=${configuredPerTestTimeout}`
+            : "--timeout=0";
         const args = options.node
           ? ["--test", "--test-concurrency=1", ...bucket]
           : [
               "--no-env-file",
               "test",
               "--isolate",
-              "--timeout=0",
+              timeoutFlag,
               "--reporter=junit",
               `--reporter-outfile=${junitPaths[index]}`,
               ...bucket,
@@ -632,9 +733,10 @@ function assertAuthorizedE2eDatabase(
 ): { url: URL; name: string } {
   const url = new URL(withDatabaseName(base.url, name));
   assertAuthorizedTestDatabase(url.toString(), "E2E database");
-  if (name === base.name || !name.includes("_e2e")) {
+  const expectedPrefix = `${base.name}_e2e`;
+  if (name === base.name || !name.startsWith(expectedPrefix)) {
     throw new Error(
-      `Base E2E rechazada: "${name}" debe ser distinta de la base de integración y contener "_e2e".`,
+      `Base E2E rechazada: "${name}" debe empezar por "${expectedPrefix}".`,
     );
   }
   return { url, name };
@@ -683,8 +785,8 @@ async function runE2e(cliArgs: string[]): Promise<number> {
     process.env.E2E_TIMEOUT_MS,
     1_800_000,
   );
-  const keepDb = process.env.E2E_KEEP_DB === "1";
   const reuseDb = process.env.E2E_REUSE_DB === "1";
+  const keepDb = process.env.E2E_KEEP_DB === "1" || reuseDb;
   const skipBuild = process.env.E2E_SKIP_BUILD === "1";
   const requestedShards = parsePositiveInt(process.env.E2E_SHARDS, 1);
   const shards = reuseDb ? 1 : Math.min(requestedShards, 6);
@@ -698,7 +800,7 @@ async function runE2e(cliArgs: string[]): Promise<number> {
   const templateName = `${e2eName}_tpl_${runSuffix}`;
   const shardDbNames =
     shards === 1
-      ? [e2eName]
+      ? [reuseDb ? e2eName : `${e2eName}_${runSuffix}`]
       : Array.from({ length: shards }, (_value, index) => `${e2eName}_s${index + 1}_${runSuffix}`);
   for (const name of shardDbNames) {
     assertAuthorizedE2eDatabase(baseDb, name);
@@ -713,10 +815,10 @@ async function runE2e(cliArgs: string[]): Promise<number> {
     cleaned = true;
     for (const proc of servers) {
       if (!activeChildren.has(proc)) continue;
-      proc.kill("SIGTERM");
+      signalChildTree(proc, "SIGTERM");
       await new Promise<void>((resolvePromise) => {
         const timer = setTimeout(() => {
-          if (activeChildren.has(proc)) proc.kill("SIGKILL");
+          if (activeChildren.has(proc)) signalChildTree(proc, "SIGKILL");
           resolvePromise();
         }, 5000);
         proc.once("close", () => {
@@ -728,7 +830,7 @@ async function runE2e(cliArgs: string[]): Promise<number> {
     }
     for (const dir of outboxes) rmSync(dir, { recursive: true, force: true });
     if (!keepDb) {
-      const names = shards > 1 ? [...shardDbNames, templateName] : [e2eName];
+      const names = shards > 1 ? [...shardDbNames, templateName] : [shardDbNames[0]!];
       try {
         await withPg(adminUrl, async (admin) => {
           for (const name of names) {
@@ -753,7 +855,7 @@ async function runE2e(cliArgs: string[]): Promise<number> {
   try {
     const setupLog = join(LOG_DIR, "e2e-setup.log");
     if (!reuseDb) {
-      const setupDbName = shards === 1 ? e2eName : templateName;
+      const setupDbName = shards === 1 ? shardDbNames[0]! : templateName;
       const setupUrl = withDatabaseName(baseDb.url, setupDbName);
       await withPg(adminUrl, async (admin) => {
         for (const name of [setupDbName, ...shardDbNames.filter((n) => n !== setupDbName)]) {
@@ -829,21 +931,49 @@ async function runE2e(cliArgs: string[]): Promise<number> {
       }
     }
 
+    logInfo(
+      `E2E: base(s) ${shardDbNames.join(", ")}${keepDb ? " (se conservan al terminar)" : ""}.`,
+    );
+
     const markerPath = join(ROOT, ".next", "e2e-build.json");
+    const fingerprint = workspaceFingerprint();
     let buildFresh = false;
     if (existsSync(markerPath)) {
       try {
         const marker = JSON.parse(readFileSync(markerPath, "utf8")) as {
           templateSlug?: string;
+          fingerprint?: string;
         };
-        buildFresh = marker.templateSlug === slug;
+        buildFresh =
+          marker.templateSlug === slug && marker.fingerprint === fingerprint;
       } catch {
         buildFresh = false;
       }
     }
+    const hasBuildId = existsSync(join(ROOT, ".next", "BUILD_ID"));
     if (skipBuild) {
+      if (!hasBuildId) {
+        throw new Error(
+          "E2E_SKIP_BUILD=1 exige un build existente (.next/BUILD_ID ausente).",
+        );
+      }
+      if (existsSync(markerPath)) {
+        try {
+          const marker = JSON.parse(readFileSync(markerPath, "utf8")) as {
+            templateSlug?: string;
+          };
+          if (marker.templateSlug && marker.templateSlug !== slug) {
+            throw new Error(
+              `Build existente de plantilla ${marker.templateSlug}; se esperaba ${slug}.`,
+            );
+          }
+        } catch (error) {
+          if (error instanceof Error && error.message.includes("Build existente")) throw error;
+        }
+      }
       logInfo("E2E: E2E_SKIP_BUILD=1; se reutiliza el build existente.");
-    } else if (!buildFresh || !existsSync(join(ROOT, ".next", "BUILD_ID"))) {
+    } else if (!buildFresh || !hasBuildId) {
+      const buildDbName = shardDbNames[0]!;
       const build = await runCommand(
         "e2e-build",
         "pnpm",
@@ -852,8 +982,8 @@ async function runE2e(cliArgs: string[]): Promise<number> {
           env: {
             ...process.env,
             TEMPLATE_SLUG: slug,
-            DATABASE_URL: e2eDb.url.toString(),
-            DIRECT_URL: e2eDb.url.toString(),
+            DATABASE_URL: withDatabaseName(baseDb.url, buildDbName),
+            DIRECT_URL: withDatabaseName(baseDb.url, buildDbName),
           },
           timeoutMs: 900_000,
           extraLogPath: join(LOG_DIR, "e2e-build.log"),
@@ -867,7 +997,7 @@ async function runE2e(cliArgs: string[]): Promise<number> {
       if (existsSync(join(ROOT, ".next"))) {
         writeFileSync(
           markerPath,
-          `${JSON.stringify({ templateSlug: slug, builtAt: new Date().toISOString() }, null, 2)}\n`,
+          `${JSON.stringify({ templateSlug: slug, fingerprint, builtAt: new Date().toISOString() }, null, 2)}\n`,
         );
       }
       logInfo(`E2E: build completado en ${(build.durationMs / 1000).toFixed(1)}s.`);
@@ -881,11 +1011,12 @@ async function runE2e(cliArgs: string[]): Promise<number> {
       const dbName = shardDbNames[index]!;
       const dbUrl = withDatabaseName(baseDb.url, dbName);
       const port = await findFreePort(preferredPort + index);
-      const baseUrl = `http://localhost:${port}`;
+      const baseUrl = `http://127.0.0.1:${port}`;
       const serverLog = join(LOG_DIR, `e2e-server${shards > 1 ? `-w${index + 1}` : ""}.log`);
       const serverStream = createWriteStream(serverLog, { flags: "w" });
+      const nextBin = join(ROOT, "node_modules", ".bin", "next");
       const proc = spawn(
-        "pnpm",
+        nextBin,
         ["start", "--hostname", "127.0.0.1", "--port", String(port)],
         {
           cwd: ROOT,
@@ -898,13 +1029,29 @@ async function runE2e(cliArgs: string[]): Promise<number> {
             EMAIL_OUTBOX: join(tmpdir(), `booking-core-e2e-${runSuffix}-w${index + 1}-mail`),
           },
           stdio: ["ignore", "pipe", "pipe"],
+          detached: process.platform !== "win32",
         },
       );
       activeChildren.add(proc);
       servers.push(proc);
-      proc.stdout?.on("data", (chunk: Buffer) => serverStream.write(chunk));
-      proc.stderr?.on("data", (chunk: Buffer) => serverStream.write(chunk));
-      proc.on("close", () => serverStream.end());
+      proc.stdout?.on("data", (chunk: Buffer) => {
+        const text = redactSensitive(chunk.toString());
+        serverStream.write(text);
+      });
+      proc.stderr?.on("data", (chunk: Buffer) => {
+        const text = redactSensitive(chunk.toString());
+        serverStream.write(text);
+      });
+      proc.on("close", () => {
+        activeChildren.delete(proc);
+        serverStream.end();
+      });
+      proc.on("error", (error) => {
+        serverStream.write(
+          `[e2e-server] error al iniciar next: ${error.message}\n`,
+        );
+        activeChildren.delete(proc);
+      });
       const outbox = join(tmpdir(), `booking-core-e2e-${runSuffix}-w${index + 1}-mail`);
       rmSync(outbox, { recursive: true, force: true });
       outboxes.push(outbox);
@@ -955,6 +1102,8 @@ async function runE2e(cliArgs: string[]): Promise<number> {
         {
           templateSlug: slug,
           shards,
+          databases: shardDbNames,
+          keepDb,
           durationMs: Math.round(maxDuration),
           workers: results.map((result) => ({
             name: result.name,
@@ -1006,8 +1155,12 @@ async function runBenchmark(flags: string[]): Promise<number> {
     const bun = await runCommand(
       `bench-unit-bun-${index + 1}`,
       "bun",
-      ["--no-env-file", "test", "--isolate", "tests/unit"],
-      { echo: false, timeoutMs: 120_000 },
+      ["--no-env-file", "test", "--isolate", "--timeout=0", ...unitFiles()],
+      {
+        env: { ...process.env, NODE_ENV: "test" },
+        echo: false,
+        timeoutMs: 120_000,
+      },
     );
     if (bun.code !== 0) {
       logError(`Fallo benchmark Bun en ejecución ${index + 1}; log: ${bun.logPath}`);
@@ -1018,7 +1171,11 @@ async function runBenchmark(flags: string[]): Promise<number> {
       `bench-unit-node-${index + 1}`,
       TSX,
       ["--test", ...unitFiles()],
-      { echo: false, timeoutMs: 180_000 },
+      {
+        env: { ...process.env, NODE_ENV: "test" },
+        echo: false,
+        timeoutMs: 180_000,
+      },
     );
     if (node.code !== 0) {
       logError(`Fallo benchmark Node en ejecución ${index + 1}; log: ${node.logPath}`);
