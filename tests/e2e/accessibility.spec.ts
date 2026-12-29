@@ -67,9 +67,13 @@ test("páginas públicas, legales y de acceso sin violaciones axe", async ({ pag
     "/cookies",
     "/aviso-legal",
     "/creditos",
+    "/login",
+    "/forgot-password",
+    "/reset-password",
     "/cuenta/login",
     "/cuenta/registro",
     "/cuenta/recuperar",
+    "/cuenta/restablecer",
   ]) {
     await page.goto(path, { waitUntil: "domcontentloaded" });
     await page.waitForLoadState("networkidle").catch(() => {});

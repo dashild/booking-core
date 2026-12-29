@@ -2454,6 +2454,11 @@
     }
   },
   "auth": {
+    "form": {
+      "label": "Formulario",
+      "loading": "Preparando el formulario…",
+      "ready": "Formulario listo"
+    },
     "password": {
       "show": "Mostrar",
       "hide": "Ocultar"

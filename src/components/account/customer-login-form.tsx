@@ -9,6 +9,7 @@ import { safeRedirectPath } from "../../lib/safe-redirect";
 import { authClient } from "../../lib/auth-client";
 import { accountButtonClass, accountInputClass, accountLabelClass } from "./account-ui";
 import { PasswordField } from "./password-field";
+import { HydrationFieldset, useHydrated } from "../auth/form-hydration";
 import { PasskeyLoginButton } from "../auth/passkey-login-button";
 import { TwoFactorChallengeForm } from "../auth/two-factor-challenge-form";
 
@@ -18,6 +19,7 @@ export function CustomerLoginForm({ next }: { next?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
+  const hydrated = useHydrated();
 
   function finishLogin() {
     const requested = safeRedirectPath(next, "/cuenta");
@@ -30,6 +32,7 @@ export function CustomerLoginForm({ next }: { next?: string }) {
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!hydrated) return;
     setError(null);
     setPending(true);
     const data = new FormData(event.currentTarget);
@@ -85,6 +88,7 @@ export function CustomerLoginForm({ next }: { next?: string }) {
         aria-labelledby="login-heading"
         className="flex flex-col gap-5"
       >
+        <HydrationFieldset hydrated={hydrated} className="flex flex-col gap-5">
         <label className={accountLabelClass}>
           <span>{t("emailLabel")}</span>
           <input
@@ -107,7 +111,7 @@ export function CustomerLoginForm({ next }: { next?: string }) {
             {error}
           </p>
         ) : null}
-        <button type="submit" disabled={pending} aria-busy={pending} className={accountButtonClass}>
+        <button type="submit" disabled={!hydrated || pending} aria-busy={pending} className={accountButtonClass}>
           {pending ? t("loginPending") : t("loginSubmit")}
         </button>
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -124,6 +128,7 @@ export function CustomerLoginForm({ next }: { next?: string }) {
             {t("createAccount")}
           </Link>
         </div>
+        </HydrationFieldset>
       </form>
       <PasskeyLoginButton variant="customer" onVerified={finishLogin} />
     </>

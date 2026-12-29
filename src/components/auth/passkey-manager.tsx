@@ -64,6 +64,7 @@ export function PasskeyManager({
     getPasskeyCreateSupport,
     getServerSupport,
   );
+  const hydrated = supported !== null;
   const [adding, setAdding] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -199,7 +200,7 @@ export function PasskeyManager({
         </p>
       ) : null}
 
-      <form onSubmit={onAdd} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+      <form onSubmit={onAdd} method="post" className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
         <label className="flex flex-1 flex-col gap-1.5 text-sm font-medium">
           <span>{t("nameLabel")}</span>
           <input
@@ -207,12 +208,13 @@ export function PasskeyManager({
             type="text"
             maxLength={100}
             placeholder={t("namePlaceholder")}
+            disabled={adding || !hydrated}
             className={inputClass}
           />
         </label>
         <button
           type="submit"
-          disabled={adding || supported === false}
+          disabled={adding || supported !== true}
           className={buttonClass}
         >
           {adding ? t("adding") : t("add")}
@@ -249,7 +251,7 @@ export function PasskeyManager({
                 </div>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || !hydrated}
                   onClick={() => onDelete(passkey)}
                   className={dangerButtonClass}
                 >
@@ -258,6 +260,7 @@ export function PasskeyManager({
               </div>
               <form
                 onSubmit={(event) => onRename(event, passkey.id)}
+                method="post"
                 className="flex flex-wrap items-end gap-2"
               >
                 <label className="flex min-w-[12rem] flex-1 flex-col gap-1.5 text-xs font-medium">
@@ -267,12 +270,13 @@ export function PasskeyManager({
                     type="text"
                     maxLength={100}
                     defaultValue={passkey.name ?? ""}
+                    disabled={busy || !hydrated}
                     className={inputClass}
                   />
                 </label>
                 <button
                   type="submit"
-                  disabled={busy}
+                  disabled={busy || !hydrated}
                   className={secondaryButtonClass}
                 >
                   {busy ? t("saving") : t("saveName")}

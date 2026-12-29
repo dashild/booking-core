@@ -2454,6 +2454,11 @@
     }
   },
   "auth": {
+    "form": {
+      "label": "Form",
+      "loading": "Preparing form…",
+      "ready": "Form ready"
+    },
     "password": {
       "show": "Show",
       "hide": "Hide"

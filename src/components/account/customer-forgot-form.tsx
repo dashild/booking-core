@@ -11,15 +11,18 @@ import {
   accountInputClass,
   accountLabelClass,
 } from "./account-ui";
+import { HydrationFieldset, useHydrated } from "../auth/form-hydration";
 
 export function CustomerForgotForm() {
   const t = useTranslations("auth.customer");
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [pending, setPending] = useState(false);
+  const hydrated = useHydrated();
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!hydrated) return;
     setError(null);
     setPending(true);
     const data = new FormData(event.currentTarget);
@@ -64,6 +67,7 @@ export function CustomerForgotForm() {
       aria-labelledby="forgot-heading"
       className="flex flex-col gap-5"
     >
+      <HydrationFieldset hydrated={hydrated} className="flex flex-col gap-5">
       <label className={accountLabelClass}>
         <span>{t("emailLabel")}</span>
         <input
@@ -77,7 +81,7 @@ export function CustomerForgotForm() {
         />
       </label>
       {error ? <AccountNotice tone="error">{error}</AccountNotice> : null}
-      <button type="submit" disabled={pending} aria-busy={pending} className={accountButtonClass}>
+      <button type="submit" disabled={!hydrated || pending} aria-busy={pending} className={accountButtonClass}>
         {pending ? t("forgotSending") : t("forgotSubmit")}
       </button>
       <p className="text-center text-sm text-[color:var(--tpl-muted)]">
@@ -85,6 +89,7 @@ export function CustomerForgotForm() {
           {t("forgotBackToLogin")}
         </Link>
       </p>
+      </HydrationFieldset>
     </form>
   );
 }

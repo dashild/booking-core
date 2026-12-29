@@ -15,15 +15,18 @@ import { Input } from "@dashild/admin/ui/input";
 import { Spinner } from "@dashild/admin/ui/spinner";
 
 import { authClient } from "../../lib/auth-client";
+import { HydrationFieldset, useHydrated } from "../auth/form-hydration";
 
 export function ForgotPasswordForm() {
   const t = useTranslations("auth.forgot");
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [pending, setPending] = useState(false);
+  const hydrated = useHydrated();
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!hydrated) return;
     setError(null);
     setPending(true);
 
@@ -56,6 +59,7 @@ export function ForgotPasswordForm() {
 
   return (
     <form onSubmit={onSubmit} method="post" action="/forgot-password" className="flex flex-col gap-6">
+      <HydrationFieldset hydrated={hydrated} className="flex flex-col gap-6">
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="email">{t("emailLabel")}</FieldLabel>
@@ -76,7 +80,7 @@ export function ForgotPasswordForm() {
           </p>
         ) : null}
         <Field>
-          <Button type="submit" disabled={pending} className="w-full">
+          <Button type="submit" disabled={!hydrated || pending} className="w-full">
             {pending ? <Spinner data-icon="inline-start" /> : null}
             {pending ? t("submitting") : t("submit")}
           </Button>
@@ -85,6 +89,7 @@ export function ForgotPasswordForm() {
           </FieldDescription>
         </Field>
       </FieldGroup>
+      </HydrationFieldset>
     </form>
   );
 }

@@ -16,15 +16,18 @@ import { Input } from "@dashild/admin/ui/input";
 import { Spinner } from "@dashild/admin/ui/spinner";
 
 import { authClient } from "../../lib/auth-client";
+import { HydrationFieldset, useHydrated } from "../auth/form-hydration";
 
 export function ResetPasswordForm({ token }: { token: string }) {
   const t = useTranslations("auth.reset");
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const hydrated = useHydrated();
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!hydrated) return;
     setError(null);
 
     const data = new FormData(event.currentTarget);
@@ -74,6 +77,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
 
   return (
     <form onSubmit={onSubmit} method="post" action="/reset-password" className="flex flex-col gap-6">
+      <HydrationFieldset hydrated={hydrated} className="flex flex-col gap-6">
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="password">{t("newPassword")}</FieldLabel>
@@ -104,12 +108,13 @@ export function ResetPasswordForm({ token }: { token: string }) {
           </p>
         ) : null}
         <Field>
-          <Button type="submit" disabled={pending} className="w-full">
+          <Button type="submit" disabled={!hydrated || pending} className="w-full">
             {pending ? <Spinner data-icon="inline-start" /> : null}
             {pending ? t("submitting") : t("submit")}
           </Button>
         </Field>
       </FieldGroup>
+      </HydrationFieldset>
     </form>
   );
 }

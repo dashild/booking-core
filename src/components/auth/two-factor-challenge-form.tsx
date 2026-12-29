@@ -9,6 +9,7 @@ import {
   accountInputClass,
   accountLabelClass,
 } from "../account/account-ui";
+import { HydrationFieldset, useHydrated } from "./form-hydration";
 
 type ChallengeResult = { error?: { message?: string } | null };
 
@@ -41,6 +42,7 @@ export function TwoFactorChallengeForm({
   const [mode, setMode] = useState<"totp" | "backup">("totp");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const hydrated = useHydrated();
   const customer = variant === "customer";
   const inputClass = customer ? accountInputClass : panelInputClass;
   const primaryClass = customer ? accountButtonClass : panelButtonClass;
@@ -50,6 +52,7 @@ export function TwoFactorChallengeForm({
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!hydrated) return;
     setError(null);
     const data = new FormData(event.currentTarget);
     const code = String(data.get("code") ?? "").trim();
@@ -85,7 +88,8 @@ export function TwoFactorChallengeForm({
           {mode === "totp" ? t("totpPrompt") : t("backupPrompt")}
         </p>
       </div>
-      <form onSubmit={onSubmit} className="flex flex-col gap-4">
+      <form onSubmit={onSubmit} method="post" className="flex flex-col gap-4">
+        <HydrationFieldset hydrated={hydrated} className="flex flex-col gap-4">
         <label className={customer ? accountLabelClass : "flex flex-col gap-1.5 text-sm font-medium"}>
           <span>
             {mode === "totp" ? t("codeLabelTotp") : t("codeLabelBackup")}
@@ -116,7 +120,7 @@ export function TwoFactorChallengeForm({
             {error}
           </p>
         ) : null}
-        <button type="submit" disabled={pending} className={primaryClass}>
+        <button type="submit" disabled={!hydrated || pending} className={primaryClass}>
           {pending ? t("verifying") : t("verifyCode")}
         </button>
         <button
@@ -130,6 +134,7 @@ export function TwoFactorChallengeForm({
         >
           {mode === "totp" ? t("useRecovery") : t("useApp")}
         </button>
+        </HydrationFieldset>
         {onCancel ? (
           <button
             type="button"

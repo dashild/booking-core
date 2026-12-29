@@ -17,6 +17,7 @@ import { Spinner } from "@dashild/admin/ui/spinner";
 
 import { authClient } from "../../lib/auth-client";
 import { safeRedirectPath } from "../../lib/safe-redirect";
+import { HydrationFieldset, useHydrated } from "../auth/form-hydration";
 import { PasskeyLoginButton } from "../auth/passkey-login-button";
 import { TwoFactorChallengeForm } from "../auth/two-factor-challenge-form";
 
@@ -35,6 +36,7 @@ export function LoginForm({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
+  const hydrated = useHydrated();
 
   function finishLogin() {
     router.push(safeRedirectPath(next, "/dashboard"));
@@ -71,6 +73,7 @@ export function LoginForm({
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!hydrated) return;
     const data = new FormData(event.currentTarget);
     await signIn(String(data.get("email") ?? ""), String(data.get("password") ?? ""));
   }
@@ -116,6 +119,7 @@ export function LoginForm({
         </div>
       ) : null}
       <form onSubmit={onSubmit} method="post" action="/login" className="flex flex-col gap-6">
+        <HydrationFieldset hydrated={hydrated} className="flex flex-col gap-6">
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="email">{t("emailLabel")}</FieldLabel>
@@ -147,7 +151,7 @@ export function LoginForm({
           </p>
         ) : null}
         <Field>
-          <Button type="submit" disabled={pending} className="min-h-12 w-full">
+          <Button type="submit" disabled={!hydrated || pending} className="min-h-12 w-full">
             {pending ? <Spinner data-icon="inline-start" /> : null}
             {pending ? t("submitting") : t("submit")}
           </Button>
@@ -158,6 +162,7 @@ export function LoginForm({
           </FieldDescription>
         </Field>
       </FieldGroup>
+        </HydrationFieldset>
     </form>
       <PasskeyLoginButton variant="panel" onVerified={finishLogin} />
     </>

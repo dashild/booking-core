@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { authClient } from "../../lib/auth-client";
 import { AccountNotice, accountButtonClass } from "./account-ui";
+import { HydrationFieldset, useHydrated } from "../auth/form-hydration";
 import { PasswordField } from "./password-field";
 
 export function CustomerResetForm({ token }: { token: string }) {
@@ -14,6 +15,7 @@ export function CustomerResetForm({ token }: { token: string }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const hydrated = useHydrated();
 
   if (!token) {
     return (
@@ -33,6 +35,7 @@ export function CustomerResetForm({ token }: { token: string }) {
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!hydrated) return;
     setError(null);
     const data = new FormData(event.currentTarget);
     const password = String(data.get("password") ?? "");
@@ -72,6 +75,7 @@ export function CustomerResetForm({ token }: { token: string }) {
       aria-labelledby="reset-heading"
       className="flex flex-col gap-5"
     >
+      <HydrationFieldset hydrated={hydrated} className="flex flex-col gap-5">
       <PasswordField
         name="password"
         label={t("resetNewPassword")}
@@ -87,9 +91,10 @@ export function CustomerResetForm({ token }: { token: string }) {
         error={error}
       />
       {error ? <AccountNotice tone="error">{error}</AccountNotice> : null}
-      <button type="submit" disabled={pending} aria-busy={pending} className={accountButtonClass}>
+      <button type="submit" disabled={!hydrated || pending} aria-busy={pending} className={accountButtonClass}>
         {pending ? t("resetSaving") : t("resetSubmit")}
       </button>
+      </HydrationFieldset>
     </form>
   );
 }
