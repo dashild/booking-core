@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { expect, type Page, test } from "@playwright/test";
+import { waitForReactHydration } from "./helpers/hydration";
 import { hashPassword } from "better-auth/crypto";
 // @ts-expect-error pg no incluye declaraciones de tipos en este proyecto.
 import { Client } from "pg";
@@ -46,6 +47,7 @@ async function signIn(page: Page, email?: string, password?: string) {
     throw new Error("Faltan las credenciales E2E.");
   }
   await page.goto("/login");
+  await waitForReactHydration(page, "#email");
   await page.getByLabel("Email", { exact: true }).fill(resolvedEmail);
   await page.getByLabel("Contraseña", { exact: true }).fill(resolvedPassword);
   await page.getByRole("button", { name: "Iniciar sesión" }).click();

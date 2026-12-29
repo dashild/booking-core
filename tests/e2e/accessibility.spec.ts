@@ -6,6 +6,7 @@ import es from "../../src/messages/es.json";
 import { centroEsteticaTemplate } from "../../src/templates/centro-estetica/manifest";
 import { norteBarberiaTemplate } from "../../src/templates/norte-barberia/manifest";
 import type { TemplateDefinition } from "../../src/templates/types";
+import { waitForReactHydration } from "./helpers/hydration";
 
 // wcag22aa está soportado por axe-core 4.14.1 (incluido en @axe-core/playwright 4.14.1).
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -49,6 +50,7 @@ async function signInOwner(page: Page) {
   const password = process.env.E2E_OWNER_PASSWORD;
   if (!email || !password) throw new Error("Faltan las credenciales E2E.");
   await page.goto("/login", { waitUntil: "domcontentloaded" });
+  await waitForReactHydration(page, "#email");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Iniciar sesión" }).click();

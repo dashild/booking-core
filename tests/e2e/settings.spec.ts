@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
+import { waitForReactHydration } from "./helpers/hydration";
 
 async function signIn(page: Page) {
   const email = process.env.E2E_OWNER_EMAIL;
   const password = process.env.E2E_OWNER_PASSWORD;
   if (!email || !password) throw new Error("Faltan las credenciales E2E.");
   await page.goto("/login");
+  await waitForReactHydration(page, "#email");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Iniciar sesión" }).click();

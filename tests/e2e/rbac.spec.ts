@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
+import { waitForReactHydration } from "./helpers/hydration";
 import { hashPassword } from "better-auth/crypto";
 // @ts-expect-error pg no incluye declaraciones de tipos en este proyecto.
 import { Client } from "pg";
@@ -51,6 +52,7 @@ test("Panel: rol personalizado y excepción deny aplican el mismo RBAC que el do
     const page = await context.newPage();
     const login = async () => {
       await page.goto("/login");
+      await waitForReactHydration(page, "#email");
       await page.getByLabel("Email", { exact: true }).fill(email);
       await page.getByLabel("Contraseña", { exact: true }).fill(password);
       await page.getByRole("button", { name: "Iniciar sesión" }).click();

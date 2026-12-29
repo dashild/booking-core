@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
+import { waitForReactHydration } from "./helpers/hydration";
+
 test("Dashild protege la ruta y persiste un servicio con una Server Action", async ({ page }) => {
   const email = process.env.E2E_OWNER_EMAIL;
   const password = process.env.E2E_OWNER_PASSWORD;
@@ -9,6 +11,7 @@ test("Dashild protege la ruta y persiste un servicio con una Server Action", asy
   const slug = `servicio-${randomUUID()}`;
   await page.goto("/dashboard/services");
   await expect(page).toHaveURL(/\/login\?/);
+  await waitForReactHydration(page, "#email");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Iniciar sesión" }).click();

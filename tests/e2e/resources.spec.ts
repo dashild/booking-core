@@ -7,12 +7,14 @@ import {
   createStaffInPanel,
   findResourceIdBySearch,
 } from "./helpers/panel-actions";
+import { waitForReactHydration } from "./helpers/hydration";
 
 async function signIn(page: Page) {
   const email = process.env.E2E_OWNER_EMAIL;
   const password = process.env.E2E_OWNER_PASSWORD;
   if (!email || !password) throw new Error("Faltan las credenciales E2E.");
   await page.goto("/login");
+  await waitForReactHydration(page, "#email");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Iniciar sesión" }).click();
@@ -60,10 +62,12 @@ test("Cliente: alta, búsqueda y borrado real de campos opcionales", async ({ pa
     .getAttribute("href");
   expect(editHref).toBeTruthy();
   await page.goto(`${editHref}/edit`);
+  await waitForReactHydration(page, "#internalNotes");
   await page.getByLabel("Notas internas", { exact: true }).fill("Nota que se eliminará");
   await page.getByRole("button", { name: "Guardar" }).click();
   await expect(page).toHaveURL(/\/dashboard\/customers(?:\?flash=saved)?$/);
   await page.goto(`${editHref}/edit`);
+  await waitForReactHydration(page, "#internalNotes");
   await expect(page.getByLabel("Notas internas", { exact: true })).toHaveValue(
     "Nota que se eliminará",
   );

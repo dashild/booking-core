@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 
 import { expect, type Page, test } from "@playwright/test";
+import { waitForReactHydration } from "./helpers/hydration";
 // @ts-expect-error pg no incluye declaraciones de tipos en este proyecto.
 import { Client } from "pg";
 
 async function signInOwner(page: Page, email: string, password: string) {
   await page.goto("/login");
+  await waitForReactHydration(page, "#email");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Iniciar sesión", exact: true }).click();

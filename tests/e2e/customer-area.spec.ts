@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { expect, type Page, test } from "@playwright/test";
+import { waitForReactHydration } from "./helpers/hydration";
 
 import {
   createStaffInPanel,
@@ -16,6 +17,7 @@ async function signInOwner(page: Page) {
   const password = process.env.E2E_OWNER_PASSWORD;
   if (!email || !password) throw new Error("Faltan las credenciales E2E.");
   await page.goto("/login");
+  await waitForReactHydration(page, "#email");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Iniciar sesión" }).click();
