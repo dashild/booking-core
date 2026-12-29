@@ -15,8 +15,8 @@
         "dashildVersion": "0.1.0",
         "templateSlug": "norte-barberia",
         "schemaVersion": 1,
-        "latestMigration": "20261228120000_bookingcore_1_0_baseline",
-        "migrationsApplied": 28
+        "latestMigration": "20261229120000_block_b_resource_visibility",
+        "migrationsApplied": 2
       },
       "database": {
         "provider": "postgresql-16",

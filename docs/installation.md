@@ -177,7 +177,7 @@ La demo pública es para **bases dedicadas de demostración**, nunca para produc
 ### 8. Lista de comprobación tras instalar
 
 - [ ] `pnpm ops:doctor` (o `--ops-env-file`) devuelve `0`.
-- [ ] `pnpm ops:version` muestra versión `1.0.0-dev.1`, Dashild `0.1.0` (o la versión integrada vigente) y **una sola migración aplicada**: `20261228120000_bookingcore_1_0_baseline`.
+- [ ] `pnpm ops:version` muestra versión `1.0.0-dev.1`, Dashild `0.1.0` (o la versión integrada vigente) y **las migraciones aplicadas**: `20261228120000_bookingcore_1_0_baseline` y `20261229120000_block_b_resource_visibility`.
 - [ ] `pnpm db:verify` devuelve `ok:true`, `issues:[]` y `warnings:[]`.
 - [ ] `GET /` y `GET /reservar` responden correctamente; `/api/health` responde `200` con Bearer y `404` sin token.
 - [ ] `pnpm ops:health --strict` en verde.
@@ -370,7 +370,7 @@ The public demo is for **dedicated demo databases**, never production with real 
 ### 8. Post-install checklist
 
 - [ ] `pnpm ops:doctor` (or `--ops-env-file`) returns `0`.
-- [ ] `pnpm ops:version` shows `1.0.0-dev.1`, Dashild `0.1.0` (or the current integrated version) and **one applied migration**: `20261228120000_bookingcore_1_0_baseline`.
+- [ ] `pnpm ops:version` shows `1.0.0-dev.1`, Dashild `0.1.0` (or the current integrated version) and **the applied migrations**: `20261228120000_bookingcore_1_0_baseline` and `20261229120000_block_b_resource_visibility`.
 - [ ] `pnpm db:verify` returns `ok:true`, `issues:[]` and `warnings:[]`.
 - [ ] `GET /` and `GET /reservar` respond; `/api/health` returns `200` with Bearer and `404` without token.
 - [ ] `pnpm ops:health --strict` is green.
