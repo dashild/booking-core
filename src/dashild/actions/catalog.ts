@@ -10,10 +10,13 @@ import {
   archiveServiceCategoryAdmin,
   archiveServiceVariantAdmin,
   savePackAdmin,
+  saveServiceCatalogAdmin,
   saveServiceCategoryAdmin,
   saveServiceVariantAdmin,
   type PackAdminItemInput,
 } from "../../domain/catalog-management";
+import { translationsFromFields } from "../../domain/catalog-translations";
+import { readPolicyOverrides } from "../../domain/booking-policy";
 import { StepUpRequiredError } from "../../domain/auth-security";
 import { currentUserCan } from "../../domain/rbac";
 import { assertPanelActionSecurity } from "../../lib/auth-security";
@@ -86,6 +89,44 @@ function intField(formData: FormData, key: string, fallback: number, label: stri
   return parsed;
 }
 
+function translationsFromForm(formData: FormData) {
+  return translationsFromFields({
+    esName: optionalField(formData, "translationEsName"),
+    esDescription: optionalField(formData, "translationEsDescription"),
+    enName: optionalField(formData, "translationEnName"),
+    enDescription: optionalField(formData, "translationEnDescription"),
+  });
+}
+
+function policyOverridesFromForm(formData: FormData) {
+  const raw: Record<string, unknown> = {};
+  const allowCancellation = field(formData, "policyAllowCancellation");
+  if (allowCancellation === "true") raw.allowCancellation = true;
+  if (allowCancellation === "false") raw.allowCancellation = false;
+  const allowRescheduling = field(formData, "policyAllowRescheduling");
+  if (allowRescheduling === "true") raw.allowRescheduling = true;
+  if (allowRescheduling === "false") raw.allowRescheduling = false;
+  const cancellation = field(formData, "policyCancellationMinutes");
+  if (cancellation !== "") {
+    if (!/^\d+$/.test(cancellation)) back("Antelación de cancelación: debe ser un entero o quedar vacío para heredar.");
+    raw.cancellationMinutes = Number(cancellation);
+  }
+  const rescheduling = field(formData, "policyReschedulingMinutes");
+  if (rescheduling !== "") {
+    if (!/^\d+$/.test(rescheduling)) back("Antelación de reprogramación: debe ser un entero o quedar vacío para heredar.");
+    raw.reschedulingMinutes = Number(rescheduling);
+  }
+  return readPolicyOverrides(raw);
+}
+
+function requiredInt(formData: FormData, key: string, label: string): number {
+  const raw = field(formData, key);
+  if (raw === "" || !/^\d+$/.test(raw)) back(`${label}: debes indicar un número entero.`);
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed)) back(`${label}: valor no válido.`);
+  return parsed;
+}
+
 function failure(error: unknown, fallback: string): string {
   if (error instanceof BookingError) return error.message;
   console.error(fallback, { error: error instanceof Error ? error.message : String(error) });
@@ -110,6 +151,7 @@ export async function saveCategoryAction(formData: FormData): Promise<void> {
       description: optionalField(formData, "description"),
       active: checkbox(formData, "active"),
       displayOrder: intField(formData, "displayOrder", 0, "Orden"),
+      translations: translationsFromForm(formData),
     });
   } catch (error) {
     back(failure(error, "No se pudo guardar la categoría."));
@@ -148,6 +190,7 @@ export async function saveVariantAction(formData: FormData): Promise<void> {
       bufferAfterMinutes: nullableInt(formData, "bufferAfterMinutes", "Margen posterior"),
       active: checkbox(formData, "active"),
       displayOrder: intField(formData, "displayOrder", 0, "Orden"),
+      translations: translationsFromForm(formData),
     });
   } catch (error) {
     back(failure(error, "No se pudo guardar la variante."));
@@ -185,6 +228,7 @@ export async function saveStaffServiceAction(formData: FormData): Promise<void> 
       bufferBeforeMinutes: nullableInt(formData, "bufferBeforeMinutes", "Margen previo"),
       bufferAfterMinutes: nullableInt(formData, "bufferAfterMinutes", "Margen posterior"),
       bookableOnline,
+      policyOverrides: policyOverridesFromForm(formData),
     });
   } catch (error) {
     back(failure(error, "No se pudo guardar el servicio del profesional."));
@@ -243,6 +287,7 @@ export async function savePackAction(formData: FormData): Promise<void> {
       divisible: checkbox(formData, "divisible"),
       active: checkbox(formData, "active"),
       displayOrder: intField(formData, "displayOrder", 0, "Orden"),
+      translations: translationsFromForm(formData),
       items,
     });
   } catch (error) {
@@ -260,6 +305,35 @@ export async function archivePackAction(formData: FormData): Promise<void> {
     await archivePackAdmin({ actorUserId: user.id, id });
   } catch (error) {
     back(failure(error, "No se pudo archivar el pack."));
+  }
+  revalidateCatalog();
+  back();
+}
+
+export async function saveServiceAction(formData: FormData): Promise<void> {
+  const user = await requireManage();
+  const id = field(formData, "id");
+  if (!id) back("Servicio no válido.");
+  try {
+    await saveServiceCatalogAdmin({
+      actorUserId: user.id,
+      id,
+      name: field(formData, "name"),
+      slug: field(formData, "slug"),
+      description: optionalField(formData, "description"),
+      categoryId: optionalField(formData, "categoryId"),
+      priceCents: requiredInt(formData, "priceCents", "Precio"),
+      durationMinutes: requiredInt(formData, "durationMinutes", "Duración"),
+      bufferBeforeMinutes: intField(formData, "bufferBeforeMinutes", 0, "Margen previo"),
+      bufferAfterMinutes: intField(formData, "bufferAfterMinutes", 0, "Margen posterior"),
+      bookableOnline: checkbox(formData, "bookableOnline"),
+      active: checkbox(formData, "active"),
+      displayOrder: intField(formData, "displayOrder", 0, "Orden"),
+      translations: translationsFromForm(formData),
+      policyOverrides: policyOverridesFromForm(formData),
+    });
+  } catch (error) {
+    back(failure(error, "No se pudo guardar el servicio."));
   }
   revalidateCatalog();
   back();

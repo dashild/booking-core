@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import {
   AUDIT_EVENT_TYPES,
@@ -5,6 +6,8 @@ import {
   writeAuditEvent,
 } from "./audit";
 import { BookingError } from "./booking-error";
+import { readPolicyOverrides } from "./booking-policy";
+import { normalizeCatalogTranslations } from "./catalog-translations";
 import { requireUserPermission } from "./rbac";
 
 
@@ -60,9 +63,11 @@ export async function saveServiceCategoryAdmin(input: {
   description?: string | null;
   active?: boolean;
   displayOrder?: number;
+  translations?: unknown;
 }) {
   const name = cleanName(input.name, "El nombre de la categoría");
   const slug = cleanSlug(input.slug);
+  const translations = normalizeCatalogTranslations(input.translations);
   const displayOrder = nonNegativeInt(input.displayOrder ?? 0, "El orden");
   const active = input.active ?? true;
   return prisma.$transaction(async (tx) => {
@@ -80,6 +85,7 @@ export async function saveServiceCategoryAdmin(input: {
       active,
       archivedAt: active ? null : existing?.archivedAt ?? new Date(),
       displayOrder,
+      translations: translations as object,
     };
     const row = existing
       ? await tx.serviceCategory.update({ where: { id: existing.id }, data })
@@ -154,9 +160,11 @@ export async function saveServiceVariantAdmin(input: {
   bufferAfterMinutes?: number | null;
   active?: boolean;
   displayOrder?: number;
+  translations?: unknown;
 }) {
   const name = cleanName(input.name, "El nombre de la variante");
   const slug = cleanSlug(input.slug);
+  const translations = normalizeCatalogTranslations(input.translations);
   const groupKey = input.groupKey?.trim().slice(0, 64) || "default";
   const priceCents = nullableCents(input.priceCents, "El precio");
   const durationMinutes = nullableMinutes(input.durationMinutes, "La duración", 1, 1440);
@@ -190,6 +198,7 @@ export async function saveServiceVariantAdmin(input: {
       active,
       archivedAt: active ? null : existing?.archivedAt ?? new Date(),
       displayOrder,
+      translations: translations as object,
     };
     const row = existing
       ? await tx.serviceVariant.update({ where: { id: existing.id }, data })
@@ -272,10 +281,12 @@ export async function savePackAdmin(input: {
   divisible?: boolean;
   active?: boolean;
   displayOrder?: number;
+  translations?: unknown;
   items: readonly PackAdminItemInput[];
 }) {
   const name = cleanName(input.name, "El nombre del pack");
   const slug = cleanSlug(input.slug);
+  const translations = normalizeCatalogTranslations(input.translations);
   const displayOrder = nonNegativeInt(input.displayOrder ?? 0, "El orden");
   const active = input.active ?? true;
   const divisible = input.divisible ?? false;
@@ -345,6 +356,7 @@ export async function savePackAdmin(input: {
       active,
       archivedAt: active ? null : existing?.archivedAt ?? new Date(),
       displayOrder,
+      translations: translations as object,
     };
     const row = existing
       ? await tx.pack.update({ where: { id: existing.id }, data })
@@ -416,6 +428,105 @@ export async function archivePackAdmin(input: {
       reason: "Pack archivado",
       oldValues: { active: existing.active },
       newValues: { active: false },
+    });
+    return row;
+  });
+}
+
+export async function saveServiceCatalogAdmin(input: {
+  actorUserId: string;
+  id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  categoryId?: string | null;
+  priceCents: number;
+  durationMinutes: number;
+  bufferBeforeMinutes?: number;
+  bufferAfterMinutes?: number;
+  bookableOnline?: boolean;
+  active?: boolean;
+  displayOrder?: number;
+  translations?: unknown;
+  policyOverrides?: unknown;
+}) {
+  const name = cleanName(input.name, "El nombre del servicio", 120);
+  const slug = cleanSlug(input.slug);
+  const policyOverrides = readPolicyOverrides(input.policyOverrides);
+  const priceCents = nullableCents(input.priceCents, "El precio");
+  if (priceCents === null) throw new BookingError("El precio es obligatorio.", "invalid");
+  const durationMinutes = nullableMinutes(input.durationMinutes, "La duración", 1, 1440);
+  if (durationMinutes === null) throw new BookingError("La duración es obligatoria.", "invalid");
+  const bufferBeforeMinutes = nullableMinutes(input.bufferBeforeMinutes ?? 0, "El margen previo", 0, 1440) ?? 0;
+  const bufferAfterMinutes = nullableMinutes(input.bufferAfterMinutes ?? 0, "El margen posterior", 0, 1440) ?? 0;
+  const displayOrder = nonNegativeInt(input.displayOrder ?? 0, "El orden");
+  const translations = normalizeCatalogTranslations(input.translations);
+  const active = input.active ?? true;
+  const bookableOnline = input.bookableOnline ?? true;
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "service.manage");
+    const existing = await tx.service.findUnique({ where: { id: input.id } });
+    if (!existing) throw new BookingError("Servicio no encontrado.", "invalid");
+    if (input.categoryId) {
+      const category = await tx.serviceCategory.findUnique({
+        where: { id: input.categoryId },
+        select: { id: true },
+      });
+      if (!category) throw new BookingError("Categoría no encontrada.", "invalid");
+    }
+    const row = await tx.service.update({
+      where: { id: existing.id },
+      data: {
+        name,
+        slug,
+        description: input.description?.trim().slice(0, 2000) || null,
+        categoryId: input.categoryId || null,
+        priceCents,
+        durationMinutes,
+        bufferBeforeMinutes,
+        bufferAfterMinutes,
+        bookableOnline,
+        active,
+        archivedAt: active ? null : existing.archivedAt ?? new Date(),
+        displayOrder,
+        translations: translations as object,
+        policyOverrides:
+          Object.keys(policyOverrides).length > 0
+            ? (policyOverrides as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+      },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.serviceUpdated,
+      entityType: "Service",
+      entityId: row.id,
+      actor: await resolveAuditActor(tx, {
+        actorUserId: input.actorUserId,
+        channel: "panel",
+      }),
+      reason: "Servicio actualizado desde catálogo",
+      oldValues: {
+        name: existing.name,
+        slug: existing.slug,
+        categoryId: existing.categoryId,
+        priceCents: existing.priceCents,
+        durationMinutes: existing.durationMinutes,
+        bookableOnline: existing.bookableOnline,
+        active: existing.active,
+        displayOrder: existing.displayOrder,
+      },
+      newValues: {
+        name: row.name,
+        slug: row.slug,
+        categoryId: row.categoryId,
+        priceCents: row.priceCents,
+        durationMinutes: row.durationMinutes,
+        bufferBeforeMinutes: row.bufferBeforeMinutes,
+        bufferAfterMinutes: row.bufferAfterMinutes,
+        bookableOnline: row.bookableOnline,
+        active: row.active,
+        displayOrder: row.displayOrder,
+      },
     });
     return row;
   });

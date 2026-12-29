@@ -3,7 +3,15 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 
 import { prisma } from "../../src/lib/prisma";
-import { archiveServiceCategoryAdmin, archivePackAdmin, archiveServiceVariantAdmin, savePackAdmin, saveServiceCategoryAdmin, saveServiceVariantAdmin } from "../../src/domain/catalog-management";
+import {
+  archiveServiceCategoryAdmin,
+  archivePackAdmin,
+  archiveServiceVariantAdmin,
+  savePackAdmin,
+  saveServiceCatalogAdmin,
+  saveServiceCategoryAdmin,
+  saveServiceVariantAdmin,
+} from "../../src/domain/catalog-management";
 import {
   archiveResourceAdmin,
   createResourceBlock,
@@ -46,9 +54,13 @@ test("BC-FND-02/BC-CAT-01/BC-RES-01: casos de uso de catálogo, packs y recursos
       slug: `cat-gestion-${suffix}`,
       description: "Categoría de prueba",
       displayOrder: 3,
+      translations: { en: { name: "Test category", description: "English description" } },
     });
     created.categories.push(category.id);
     assert.equal(category.active, true);
+    assert.deepEqual(category.translations, {
+      en: { name: "Test category", description: "English description" },
+    });
     const updatedCategory = await saveServiceCategoryAdmin({
       actorUserId: owner.id,
       id: category.id,
@@ -86,6 +98,33 @@ test("BC-FND-02/BC-CAT-01/BC-RES-01: casos de uso de catálogo, packs y recursos
       }),
     ]);
     created.services.push(serviceA.id, serviceB.id);
+    const updatedService = await saveServiceCatalogAdmin({
+      actorUserId: owner.id,
+      id: serviceA.id,
+      name: `Servicio gestión A ${suffix}`,
+      slug: `servicio-gestion-a-${suffix}`,
+      description: "Descripción de servicio",
+      categoryId: category.id,
+      priceCents: 2100,
+      durationMinutes: 35,
+      bufferBeforeMinutes: 5,
+      bufferAfterMinutes: 10,
+      bookableOnline: false,
+      active: true,
+      displayOrder: 2,
+      translations: { en: { name: "Management service", description: "English service" } },
+      policyOverrides: { allowCancellation: false, cancellationMinutes: 120 },
+    });
+    assert.equal(updatedService.categoryId, category.id);
+    assert.deepEqual(updatedService.policyOverrides, {
+      allowCancellation: false,
+      cancellationMinutes: 120,
+    });
+    assert.equal(updatedService.bookableOnline, false);
+    assert.equal(updatedService.bufferBeforeMinutes, 5);
+    assert.deepEqual(updatedService.translations, {
+      en: { name: "Management service", description: "English service" },
+    });
 
     const variant = await saveServiceVariantAdmin({
       actorUserId: owner.id,
@@ -96,9 +135,11 @@ test("BC-FND-02/BC-CAT-01/BC-RES-01: casos de uso de catálogo, packs y recursos
       durationMinutes: null,
       bufferBeforeMinutes: 0,
       bufferAfterMinutes: null,
+      translations: { en: { name: "Management variant" } },
     });
     created.variants.push(variant.id);
     assert.equal(variant.priceCents, 0);
+    assert.deepEqual(variant.translations, { en: { name: "Management variant" } });
     assert.equal(variant.durationMinutes, null);
     assert.equal(variant.bufferBeforeMinutes, 0);
     assert.equal(variant.bufferAfterMinutes, null);
@@ -129,6 +170,7 @@ test("BC-FND-02/BC-CAT-01/BC-RES-01: casos de uso de catálogo, packs y recursos
       slug: `pack-gestion-${suffix}`,
       pricingMode: "sum",
       divisible: false,
+      translations: { en: { name: "Management pack" } },
       items: [
         { serviceId: serviceA.id, variantId: variant.id, quantity: 2, order: 1 },
         { serviceId: serviceB.id, quantity: 1, order: 2 },
@@ -137,6 +179,7 @@ test("BC-FND-02/BC-CAT-01/BC-RES-01: casos de uso de catálogo, packs y recursos
     created.packs.push(pack.id);
     assert.equal(pack.pricingMode, "sum");
     assert.equal(pack.fixedPriceCents, null);
+    assert.deepEqual(pack.translations, { en: { name: "Management pack" } });
     const packRow = await prisma.pack.findUniqueOrThrow({
       where: { id: pack.id },
       include: { items: { orderBy: { order: "asc" } } },
@@ -190,10 +233,12 @@ test("BC-FND-02/BC-CAT-01/BC-RES-01: casos de uso de catálogo, packs y recursos
       slug: `recurso-gestion-${suffix}`,
       kind: "shared",
       capacity: 3,
+      visibleToCustomer: true,
     });
     created.resources.push(resource.id);
     assert.equal(resource.kind, "shared");
     assert.equal(resource.capacity, 3);
+    assert.equal(resource.visibleToCustomer, true);
     await assert.rejects(
       saveResourceAdmin({
         actorUserId: owner.id,
@@ -272,6 +317,7 @@ test("BC-FND-02/BC-CAT-01/BC-RES-01: casos de uso de catálogo, packs y recursos
       where: {
         entityId: {
           in: [
+            serviceA.id,
             category.id,
             variant.id,
             pack.id,
@@ -286,6 +332,7 @@ test("BC-FND-02/BC-CAT-01/BC-RES-01: casos de uso de catálogo, packs y recursos
     });
     const types = new Set(auditTypes.map((event) => event.entityType));
     for (const expected of [
+      "Service",
       "ServiceCategory",
       "ServiceVariant",
       "Pack",
