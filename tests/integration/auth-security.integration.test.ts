@@ -174,11 +174,15 @@ async function cleanupUsers() {
     "/two-factor/verify-backup-code",
     "/get-session",
   ];
+  // Bun test define NODE_ENV=test y Better Auth cae a 127.0.0.1; Node no.
+  const authIps = ["no-trusted-ip", "127.0.0.1"];
   await prisma.rateLimitEvent.deleteMany({
     where: {
       key: {
-        in: authPaths.map((path) =>
-          rateLimitKey(`auth:no-trusted-ip|${path}`, "better-auth"),
+        in: authIps.flatMap((ip) =>
+          authPaths.map((path) =>
+            rateLimitKey(`auth:${ip}|${path}`, "better-auth"),
+          ),
         ),
       },
     },
