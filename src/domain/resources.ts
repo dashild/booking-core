@@ -1026,3 +1026,266 @@ export async function saveServiceResourceRequirement(input: {
     return row;
   });
 }
+
+export async function saveResourceAdmin(input: {
+  actorUserId: string;
+  id?: string | null;
+  name: string;
+  slug: string;
+  description?: string | null;
+  kind?: "exclusive" | "shared";
+  capacity?: number;
+  active?: boolean;
+  displayOrder?: number;
+}) {
+  const name = input.name.trim().slice(0, 160);
+  const slug = input.slug.trim().toLowerCase();
+  if (!name || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+    throw new BookingError("Nombre o slug de recurso no válidos.", "invalid");
+  }
+  const kind = input.kind ?? "exclusive";
+  const capacity = input.capacity ?? 1;
+  const displayOrder = input.displayOrder ?? 0;
+  if (!Number.isInteger(capacity) || capacity < 1 || capacity > 100000) {
+    throw new BookingError("Capacidad de recurso no válida.", "invalid");
+  }
+  if (kind === "exclusive" && capacity !== 1) {
+    throw new BookingError(
+      "Un recurso exclusivo debe tener capacidad 1.",
+      "invalid",
+    );
+  }
+  if (!Number.isInteger(displayOrder) || displayOrder < 0 || displayOrder > 10000) {
+    throw new BookingError("Orden de recurso no válido.", "invalid");
+  }
+  const active = input.active ?? true;
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "availability.manage");
+    const existing = input.id
+      ? await tx.resource.findUnique({ where: { id: input.id } })
+      : null;
+    if (input.id && !existing) {
+      throw new BookingError("Recurso no encontrado.", "invalid");
+    }
+    const data = {
+      name,
+      slug,
+      description: input.description?.trim().slice(0, 1000) || null,
+      kind,
+      capacity,
+      active,
+      archivedAt: active ? null : existing?.archivedAt ?? new Date(),
+      displayOrder,
+    };
+    const row = existing
+      ? await tx.resource.update({ where: { id: existing.id }, data })
+      : await tx.resource.create({ data });
+    await writeAuditEvent(tx, {
+      eventType: existing
+        ? AUDIT_EVENT_TYPES.resourceUpdated
+        : AUDIT_EVENT_TYPES.resourceCreated,
+      entityType: "Resource",
+      entityId: row.id,
+      actor: await resolveAuditActor(tx, {
+        actorUserId: input.actorUserId,
+        channel: "panel",
+      }),
+      reason: existing ? "Recurso actualizado" : "Recurso creado",
+      oldValues: existing
+        ? {
+            name: existing.name,
+            slug: existing.slug,
+            kind: existing.kind,
+            capacity: existing.capacity,
+            active: existing.active,
+            displayOrder: existing.displayOrder,
+          }
+        : undefined,
+      newValues: {
+        name: row.name,
+        slug: row.slug,
+        kind: row.kind,
+        capacity: row.capacity,
+        active: row.active,
+        displayOrder: row.displayOrder,
+      },
+    });
+    return row;
+  });
+}
+
+export async function archiveResourceAdmin(input: {
+  actorUserId: string;
+  id: string;
+}) {
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "availability.manage");
+    const existing = await tx.resource.findUnique({ where: { id: input.id } });
+    if (!existing) throw new BookingError("Recurso no encontrado.", "invalid");
+    const row = await tx.resource.update({
+      where: { id: existing.id },
+      data: { active: false, archivedAt: existing.archivedAt ?? new Date() },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.resourceUpdated,
+      entityType: "Resource",
+      entityId: row.id,
+      actor: await resolveAuditActor(tx, {
+        actorUserId: input.actorUserId,
+        channel: "panel",
+      }),
+      reason: "Recurso archivado",
+      oldValues: { active: existing.active },
+      newValues: { active: false },
+    });
+    return row;
+  });
+}
+
+export async function saveResourceGroupAdmin(input: {
+  actorUserId: string;
+  id?: string | null;
+  name: string;
+  slug: string;
+  description?: string | null;
+  active?: boolean;
+  displayOrder?: number;
+  memberIds: readonly string[];
+}) {
+  const name = input.name.trim().slice(0, 160);
+  const slug = input.slug.trim().toLowerCase();
+  if (!name || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+    throw new BookingError("Nombre o slug de grupo no válidos.", "invalid");
+  }
+  const displayOrder = input.displayOrder ?? 0;
+  if (!Number.isInteger(displayOrder) || displayOrder < 0 || displayOrder > 10000) {
+    throw new BookingError("Orden de grupo no válido.", "invalid");
+  }
+  const memberIds = [...new Set(input.memberIds.map((id) => id.trim()).filter(Boolean))];
+  const active = input.active ?? true;
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "availability.manage");
+    const existing = input.id
+      ? await tx.resourceGroup.findUnique({
+          where: { id: input.id },
+          include: { members: true },
+        })
+      : null;
+    if (input.id && !existing) {
+      throw new BookingError("Grupo de recursos no encontrado.", "invalid");
+    }
+    if (memberIds.length > 0) {
+      const found = await tx.resource.findMany({
+        where: { id: { in: memberIds } },
+        select: { id: true },
+      });
+      if (found.length !== memberIds.length) {
+        throw new BookingError("Algún recurso del grupo no existe.", "invalid");
+      }
+    }
+    const data = {
+      name,
+      slug,
+      description: input.description?.trim().slice(0, 1000) || null,
+      active,
+      archivedAt: active ? null : existing?.archivedAt ?? new Date(),
+      displayOrder,
+    };
+    const row = existing
+      ? await tx.resourceGroup.update({ where: { id: existing.id }, data })
+      : await tx.resourceGroup.create({ data });
+    await tx.resourceGroupMember.deleteMany({ where: { groupId: row.id } });
+    if (memberIds.length > 0) {
+      await tx.resourceGroupMember.createMany({
+        data: memberIds.map((resourceId) => ({ groupId: row.id, resourceId })),
+      });
+    }
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.resourceUpdated,
+      entityType: "ResourceGroup",
+      entityId: row.id,
+      actor: await resolveAuditActor(tx, {
+        actorUserId: input.actorUserId,
+        channel: "panel",
+      }),
+      reason: existing ? "Grupo de recursos actualizado" : "Grupo de recursos creado",
+      oldValues: existing
+        ? {
+            name: existing.name,
+            slug: existing.slug,
+            active: existing.active,
+            memberCount: existing.members.length,
+          }
+        : undefined,
+      newValues: {
+        name: row.name,
+        slug: row.slug,
+        active: row.active,
+        displayOrder: row.displayOrder,
+        memberCount: memberIds.length,
+      },
+    });
+    return row;
+  });
+}
+
+export async function deleteServiceResourceRequirementAdmin(input: {
+  actorUserId: string;
+  id: string;
+}) {
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "availability.manage");
+    const existing = await tx.serviceResourceRequirement.findUnique({
+      where: { id: input.id },
+    });
+    if (!existing) throw new BookingError("Requisito de recurso no encontrado.", "invalid");
+    await tx.serviceResourceRequirement.delete({ where: { id: existing.id } });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.resourceUpdated,
+      entityType: "ServiceResourceRequirement",
+      entityId: existing.id,
+      actor: await resolveAuditActor(tx, {
+        actorUserId: input.actorUserId,
+        channel: "panel",
+      }),
+      reason: "Requisito de recurso eliminado",
+      oldValues: {
+        serviceId: existing.serviceId,
+        variantId: existing.variantId,
+        resourceId: existing.resourceId,
+        groupId: existing.groupId,
+        quantity: existing.quantity,
+      },
+    });
+    return existing;
+  });
+}
+
+export async function deleteResourceBlockAdmin(input: {
+  actorUserId: string;
+  id: string;
+}) {
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "availability.manage");
+    const existing = await tx.resourceBlock.findUnique({ where: { id: input.id } });
+    if (!existing) throw new BookingError("Bloqueo de recurso no encontrado.", "invalid");
+    await tx.resourceBlock.delete({ where: { id: existing.id } });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.resourceUpdated,
+      entityType: "ResourceBlock",
+      entityId: existing.id,
+      actor: await resolveAuditActor(tx, {
+        actorUserId: input.actorUserId,
+        channel: "panel",
+      }),
+      reason: "Bloqueo de recurso eliminado",
+      oldValues: {
+        resourceId: existing.resourceId,
+        kind: existing.kind,
+        startsAt: existing.startsAt,
+        endsAt: existing.endsAt,
+      },
+    });
+    return existing;
+  });
+}
