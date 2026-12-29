@@ -248,15 +248,15 @@ test("Recursos: recurso compartido, grupo, requisito, bloqueo y persistencia", a
   await page.goto("/dashboard/calendar");
   await page.locator("#resource-booking-create summary").click();
   const resourceBookingForm = page.locator("#resource-booking-create form");
-  const customerSelect = resourceBookingForm.locator('select[name="customerId"]');
+  const customerSelect = resourceBookingForm.locator('select[name="resourceCustomerId"]');
   const customerId = await customerSelect.locator("option").nth(1).getAttribute("value");
   expect(customerId).toBeTruthy();
   await customerSelect.selectOption(customerId!);
-  await resourceBookingForm.locator('select[name="serviceId"]').selectOption({
+  await resourceBookingForm.locator('select[name="resourceServiceId"]').selectOption({
     label: serviceLabel,
   });
-  await resourceBookingForm.locator('input[name="date"]').fill(date);
-  await resourceBookingForm.locator('input[name="time"]').fill("10:00");
+  await resourceBookingForm.locator('input[name="resourceDate"]').fill(date);
+  await resourceBookingForm.locator('input[name="resourceTime"]').fill("10:00");
   await resourceBookingForm
     .getByRole("button", { name: "Crear reserva de recurso" })
     .click();

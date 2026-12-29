@@ -540,8 +540,8 @@ export const calendarPage = definePage({
             </summary>
             <form action={calendarActions.createResourceOnlyAdminBooking} className="grid gap-3 border-t p-4 sm:grid-cols-2">
               <label className="flex flex-col gap-1.5 text-sm font-medium">
-                <span>{labels.customer}</span>
-                <select name="customerId" required className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm">
+                <span>Cliente (solo recurso)</span>
+                <select name="resourceCustomerId" required className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm">
                   <option value="">Selecciona</option>
                   {customers.map((customer) => (
                     <option key={customer.id} value={customer.id}>
@@ -551,8 +551,8 @@ export const calendarPage = definePage({
                 </select>
               </label>
               <label className="flex flex-col gap-1.5 text-sm font-medium">
-                <span>{labels.service}</span>
-                <select name="serviceId" required className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm">
+                <span>Servicio (solo recurso)</span>
+                <select name="resourceServiceId" required className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm">
                   <option value="">Selecciona</option>
                   {resourceOnlyServices.map((service) => (
                     <option key={service.id} value={service.id}>{service.name}</option>
@@ -560,8 +560,8 @@ export const calendarPage = definePage({
                 </select>
               </label>
               <label className="flex flex-col gap-1.5 text-sm font-medium">
-                <span>Variante (opcional)</span>
-                <select name="variantId" className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm">
+                <span>Variante (solo recurso, opcional)</span>
+                <select name="resourceVariantId" className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm">
                   <option value="">Sin variante</option>
                   {allResourceOnlyVariants.map((variant) => (
                     <option key={variant.id} value={variant.id}>{variant.label}</option>
@@ -569,8 +569,8 @@ export const calendarPage = definePage({
                 </select>
               </label>
               <label className="flex flex-col gap-1.5 text-sm font-medium">
-                <span>Origen</span>
-                <select name="source" defaultValue="manual" className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm">
+                <span>Origen (solo recurso)</span>
+                <select name="resourceSource" defaultValue="manual" className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm">
                   <option value="manual">Panel</option>
                   <option value="phone">Teléfono</option>
                   <option value="whatsapp">WhatsApp</option>
@@ -578,20 +578,20 @@ export const calendarPage = definePage({
                 </select>
               </label>
               <label className="flex flex-col gap-1.5 text-sm font-medium">
-                <span>Fecha</span>
-                <input type="date" name="date" defaultValue={date} required className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" />
+                <span>Fecha (solo recurso)</span>
+                <input type="date" name="resourceDate" defaultValue={date} required className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" />
               </label>
               <label className="flex flex-col gap-1.5 text-sm font-medium">
-                <span>Hora</span>
-                <input type="time" name="time" defaultValue={defaultTime || "10:00"} required className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" />
+                <span>Hora (solo recurso)</span>
+                <input type="time" name="resourceTime" defaultValue={defaultTime || "10:00"} required className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" />
               </label>
               <label className="flex flex-col gap-1.5 text-sm font-medium sm:col-span-2">
-                <span>Notas del cliente</span>
-                <textarea name="customerNotes" rows={2} maxLength={2000} className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" />
+                <span>Notas del cliente (solo recurso)</span>
+                <textarea name="resourceCustomerNotes" rows={2} maxLength={2000} className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" />
               </label>
               <label className="flex flex-col gap-1.5 text-sm font-medium sm:col-span-2">
-                <span>Notas internas</span>
-                <textarea name="internalNotes" rows={2} maxLength={2000} className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" />
+                <span>Notas internas (solo recurso)</span>
+                <textarea name="resourceInternalNotes" rows={2} maxLength={2000} className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" />
               </label>
               <div className="sm:col-span-2">
                 <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">
