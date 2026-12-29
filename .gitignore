@@ -49,6 +49,7 @@ next-env.d.ts
 /playwright-report/
 /test-results/
 /.local-mail/
+/.test-logs/
 
 # Planificación, auditoría y decisiones internas (nunca se publica)
 /internal/

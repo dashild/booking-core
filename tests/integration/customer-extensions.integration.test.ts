@@ -51,7 +51,7 @@ before(async () => {
   const envPath = join(process.cwd(), ".env.development.local");
   const fileEnv = parseEnv(readFileSync(envPath, "utf8"));
   process.env.BETTER_AUTH_SECRET ??= fileEnv.BETTER_AUTH_SECRET ?? "test-secret";
-  const baseUrl = fileEnv.DATABASE_URL ?? process.env.DATABASE_URL;
+  const baseUrl = process.env.DATABASE_URL ?? fileEnv.DATABASE_URL;
   if (!baseUrl) throw new Error("Falta DATABASE_URL para los tests de integración.");
   const adminUrl = new URL(baseUrl);
   adminUrl.pathname = "/postgres";
