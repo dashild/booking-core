@@ -143,26 +143,21 @@ jobs:
         run: |
           set -o pipefail
           pnpm test:e2e 2>&1 | tee ci-logs/e2e.log
-      - name: Arrancar servidor de producción para cross-browser
+      - name: Pruebas E2E cross-browser (wrapper Bun)
         env:
-          TEMPLATE_SLUG: norte-barberia
-        run: |
-          pnpm start --hostname 127.0.0.1 --port 3118 > /tmp/booking-ci-server.log 2>&1 &
-          echo $! > /tmp/booking-ci-server.pid
-          for i in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:3118/ >/dev/null; then exit 0; fi
-            sleep 1
-          done
-          cat /tmp/booking-ci-server.log
-          exit 1
-      - name: Pruebas E2E cross-browser
+          E2E_SKIP_BUILD: "1"
         run: |
           set -o pipefail
           pnpm test:e2e:cross-browser 2>&1 | tee ci-logs/e2e-cross-browser.log
       - name: Logs del servidor si falla
         if: failure()
         run: |
-          test -f /tmp/booking-ci-server.log && tail -200 /tmp/booking-ci-server.log || true
+          for file in .test-logs/e2e-cross-browser-server.log .test-logs/e2e-server*.log; do
+            if [ -f "$file" ]; then
+              echo "== $file =="
+              tail -200 "$file"
+            fi
+          done
       - name: Publicar evidencias de pruebas
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

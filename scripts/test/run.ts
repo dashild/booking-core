@@ -756,7 +756,11 @@ async function waitForHttp(url: string, timeoutMs: number): Promise<boolean> {
   return false;
 }
 
-async function runE2e(cliArgs: string[]): Promise<number> {
+async function runE2e(
+  cliArgs: string[],
+  options: { configFile?: string; logPrefix?: string } = {},
+): Promise<number> {
+  const logPrefix = options.logPrefix ?? "e2e";
   loadTestEnv();
   const base = assertSafeTestEnv();
   const baseDb = { url: base.baseUrl, name: base.baseName };
@@ -789,7 +793,11 @@ async function runE2e(cliArgs: string[]): Promise<number> {
   const keepDb = process.env.E2E_KEEP_DB === "1" || reuseDb;
   const skipBuild = process.env.E2E_SKIP_BUILD === "1";
   const requestedShards = parsePositiveInt(process.env.E2E_SHARDS, 1);
-  const shards = reuseDb ? 1 : Math.min(requestedShards, 6);
+  const shards = options.configFile
+    ? 1
+    : reuseDb
+      ? 1
+      : Math.min(requestedShards, 6);
   const runSuffix = timestampSlug();
 
   ensureLogDir();
@@ -853,7 +861,7 @@ async function runE2e(cliArgs: string[]): Promise<number> {
   cleanupTask = cleanup;
 
   try {
-    const setupLog = join(LOG_DIR, "e2e-setup.log");
+    const setupLog = join(LOG_DIR, `${logPrefix}-setup.log`);
     if (!reuseDb) {
       const setupDbName = shards === 1 ? shardDbNames[0]! : templateName;
       const setupUrl = withDatabaseName(baseDb.url, setupDbName);
@@ -974,6 +982,7 @@ async function runE2e(cliArgs: string[]): Promise<number> {
       logInfo("E2E: E2E_SKIP_BUILD=1; se reutiliza el build existente.");
     } else if (!buildFresh || !hasBuildId) {
       const buildDbName = shardDbNames[0]!;
+      const buildLog = join(LOG_DIR, `${logPrefix}-build.log`);
       const build = await runCommand(
         "e2e-build",
         "pnpm",
@@ -986,12 +995,12 @@ async function runE2e(cliArgs: string[]): Promise<number> {
             DIRECT_URL: withDatabaseName(baseDb.url, buildDbName),
           },
           timeoutMs: 900_000,
-          extraLogPath: join(LOG_DIR, "e2e-build.log"),
+          extraLogPath: buildLog,
           echo: false,
         },
       );
       if (build.code !== 0) {
-        logError("Falló el build de E2E (log: .test-logs/e2e-build.log).");
+        logError(`Falló el build de E2E (log: .test-logs/${logPrefix}-build.log).`);
         return build.code;
       }
       if (existsSync(join(ROOT, ".next"))) {
@@ -1014,7 +1023,7 @@ async function runE2e(cliArgs: string[]): Promise<number> {
       // WebAuthn exige un dominio como RP ID: `localhost` es válido, una IP
       // literal (127.0.0.1) no. El servidor sigue escuchando solo en loopback.
       const baseUrl = `http://localhost:${port}`;
-      const serverLog = join(LOG_DIR, `e2e-server${shards > 1 ? `-w${index + 1}` : ""}.log`);
+      const serverLog = join(LOG_DIR, `${logPrefix}-server${shards > 1 ? `-w${index + 1}` : ""}.log`);
       const serverStream = createWriteStream(serverLog, { flags: "w" });
       const nextBin = join(ROOT, "node_modules", ".bin", "next");
       const proc = spawn(
@@ -1028,7 +1037,7 @@ async function runE2e(cliArgs: string[]): Promise<number> {
             DIRECT_URL: dbUrl,
             TEMPLATE_SLUG: slug,
             BETTER_AUTH_URL: baseUrl,
-            EMAIL_OUTBOX: join(tmpdir(), `booking-core-e2e-${runSuffix}-w${index + 1}-mail`),
+            EMAIL_OUTBOX: join(tmpdir(), `booking-core-${logPrefix}-${runSuffix}-w${index + 1}-mail`),
           },
           stdio: ["ignore", "pipe", "pipe"],
           detached: process.platform !== "win32",
@@ -1054,7 +1063,7 @@ async function runE2e(cliArgs: string[]): Promise<number> {
         );
         activeChildren.delete(proc);
       });
-      const outbox = join(tmpdir(), `booking-core-e2e-${runSuffix}-w${index + 1}-mail`);
+      const outbox = join(tmpdir(), `booking-core-${logPrefix}-${runSuffix}-w${index + 1}-mail`);
       rmSync(outbox, { recursive: true, force: true });
       outboxes.push(outbox);
       bases.push({ dbName, dbUrl, baseUrl, outbox, serverLog });
@@ -1070,13 +1079,21 @@ async function runE2e(cliArgs: string[]): Promise<number> {
       bases.map(async (entry, index) => {
         const hasShardArg = cliArgs.some((arg) => arg.startsWith("--shard"));
         const shardArgs = shards > 1 && !hasShardArg ? [`--shard=${index + 1}/${shards}`] : [];
+        const artifactPrefix = logPrefix === "e2e" ? "playwright" : logPrefix;
         const outputArgs = shards > 1
-          ? [`--output=${join(LOG_DIR, `playwright-shard-${index + 1}`)}`]
+          ? [`--output=${join(LOG_DIR, `${artifactPrefix}-shard-${index + 1}`)}`]
           : [];
+        const playwrightArgs = [
+          "test",
+          ...(options.configFile ? [`--config=${options.configFile}`] : []),
+          ...shardArgs,
+          ...outputArgs,
+          ...cliArgs,
+        ];
         const result = await runCommand(
-          shards > 1 ? `e2e-w${index + 1}` : "e2e",
+          shards > 1 ? `${logPrefix}-w${index + 1}` : logPrefix,
           playwright,
-          ["test", ...shardArgs, ...outputArgs, ...cliArgs],
+          playwrightArgs,
           {
             env: {
               ...process.env,
@@ -1089,7 +1106,7 @@ async function runE2e(cliArgs: string[]): Promise<number> {
               BETTER_AUTH_URL: entry.baseUrl,
             },
             timeoutMs,
-            extraLogPath: join(LOG_DIR, shards > 1 ? `e2e-w${index + 1}.log` : "e2e.log"),
+            extraLogPath: join(LOG_DIR, shards > 1 ? `${logPrefix}-w${index + 1}.log` : `${logPrefix}.log`),
             echo: shards === 1,
           },
         );
@@ -1100,7 +1117,7 @@ async function runE2e(cliArgs: string[]): Promise<number> {
     const failed = results.filter((result) => result.code !== 0 || result.timedOut);
     const maxDuration = results.reduce((max, result) => Math.max(max, result.durationMs), 0);
     writeFileSync(
-      join(LOG_DIR, "e2e-summary.json"),
+      join(LOG_DIR, `${logPrefix}-summary.json`),
       `${JSON.stringify(
         {
           templateSlug: slug,
@@ -1127,6 +1144,17 @@ async function runE2e(cliArgs: string[]): Promise<number> {
     await cleanup();
     cleanupTask = null;
   }
+}
+
+function stripScriptSeparator(args: string[]): string[] {
+  return args[0] === "--" ? args.slice(1) : args;
+}
+
+async function runE2eCrossBrowser(cliArgs: string[]): Promise<number> {
+  return runE2e(stripScriptSeparator(cliArgs), {
+    configFile: "playwright.cross-browser.config.ts",
+    logPrefix: "e2e-cross-browser",
+  });
 }
 
 async function runQuick(): Promise<number> {
@@ -1230,12 +1258,14 @@ async function main(): Promise<number> {
     case "coverage":
       return runCoverage();
     case "e2e":
-      return runE2e(rest);
+      return runE2e(stripScriptSeparator(rest));
+    case "e2e-cross-browser":
+      return runE2eCrossBrowser(rest);
     case "benchmark":
       return runBenchmark(rest);
     default:
       logError(
-        "Uso: bun scripts/test/run.ts <unit|unit-node|integration|integration-node|e2e|quick|all|coverage|benchmark> [filtro-o-args]",
+        "Uso: bun scripts/test/run.ts <unit|unit-node|integration|integration-node|e2e|e2e-cross-browser|quick|all|coverage|benchmark> [filtro-o-args]",
       );
       return 2;
   }

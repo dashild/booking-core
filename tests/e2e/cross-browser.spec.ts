@@ -44,6 +44,8 @@ test("humo público y panel en navegador real", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
 
   await signInOwner(page);
-  await expect(page.getByText("Resumen del negocio")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Resumen del negocio", exact: true }),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });

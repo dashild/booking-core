@@ -40,7 +40,7 @@
     "test:e2e": "bun --no-env-file scripts/test/run.ts e2e",
     "typecheck": "next typegen && tsc --noEmit",
     "postinstall": "prisma generate",
-    "test:e2e:cross-browser": "playwright test --config=playwright.cross-browser.config.ts",
+    "test:e2e:cross-browser": "bun --no-env-file scripts/test/run.ts e2e-cross-browser",
     "test:e2e:demo": "E2E_DEMO_MODE=true playwright test tests/e2e/demo-mode.spec.ts"
   },
   "dependencies": {
