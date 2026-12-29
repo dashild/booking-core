@@ -158,7 +158,7 @@ Una funcionalidad invocable **únicamente mediante código o SQL** no se conside
   - **`1.0.0-rc.1`** primer candidato de lanzamiento tras validaciones técnicas.
   - **`1.0.0`** primera versión comercial.
 - El tag **`v0.1.0`** corresponde a la demo histórica y se conserva intacto; no se reutiliza ni modifica.
-- **Dashild `0.1.0` estable** integrado y verificado es requisito obligatorio para comercializar BookingCore 1.0; las versiones alpha no son válidas para lanzamiento.
+- **Dashild `0.1.0` estable** integrado y verificado es requisito obligatorio para comercializar BookingCore 1.0; las versiones alpha no son válidas para lanzamiento. **Cumplido:** `0.1.0` estable integrado y verificado en `develop` el 2026-12-29 (canal `latest`, tag `v0.1.0` sobre `812e249`, `dashild doctor` 0/0, sin parches locales); restan los demás gates H7, staging/legal y la aprobación comercial.
 - No publicar BookingCore 1.0 sin superar todos los requisitos y gates aprobados, sin documentación/licencias/legal revisados y sin evidencias de staging/recuperación.
 - El lanzamiento comercial, la publicación de releases y la promoción a `main` requieren **autorización expresa de Daljomar**.
 - La sustitución de la demo pública por una instalación nueva y la retirada de infraestructura antigua requieren comprobación previa de ausencia de datos reales y autorización expresa.
