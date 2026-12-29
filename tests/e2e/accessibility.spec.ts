@@ -94,6 +94,10 @@ test("login y panel administrativo sin violaciones graves de axe", async ({ page
   expect(loginResults.violations).toEqual([]);
 
   await signInOwner(page);
+  // Dashild RC.1 A10: the admin shell exposes the resolved locale and syncs
+  // documentElement.lang.
+  await expect(page.locator('[data-slot="admin-shell"]')).toHaveAttribute("lang", /^es\b|^es-/);
+  await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toMatch(/^es\b|^es-/);
   for (const path of [
     "/dashboard",
     "/dashboard/customers",

@@ -52,7 +52,7 @@ test("Clientes: dos fichas comparten teléfono y el bloqueo online se audita en 
   await openRowAction(page, first, "Bloquear reservas online");
   await page.getByLabel("Motivo del bloqueo", { exact: true }).fill("Uso indebido");
   await page.getByRole("button", { name: "Confirmar", exact: true }).click();
-  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByRole("alertdialog")).toBeHidden();
   await page.waitForLoadState("networkidle");
 
   await page.goto(listPath);
@@ -61,7 +61,7 @@ test("Clientes: dos fichas comparten teléfono y el bloqueo online se audita en 
 
   await openRowAction(page, first, "Reactivar reservas online");
   await page.getByRole("button", { name: "Confirmar", exact: true }).click();
-  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByRole("alertdialog")).toBeHidden();
   await page.waitForLoadState("networkidle");
 
   await page.goto(listPath);

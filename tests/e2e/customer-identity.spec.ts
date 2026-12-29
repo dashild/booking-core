@@ -95,7 +95,7 @@ test("Soporte: el panel fusiona dos fichas con motivo y audita la operación", a
     await page.getByLabel("ID de la ficha destino", { exact: true }).fill(target!.id);
     await page.getByLabel("Motivo de la fusión", { exact: true }).fill("Ficha duplicada");
     await page.getByRole("button", { name: "Confirmar", exact: true }).click();
-    await expect(page.getByRole("dialog")).toBeHidden({ timeout: 20_000 });
+    await expect(page.getByRole("alertdialog")).toBeHidden({ timeout: 20_000 });
 
     await expect
       .poll(async () => {

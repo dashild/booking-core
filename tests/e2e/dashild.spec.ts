@@ -38,5 +38,17 @@ test("Dashild protege la ruta y persiste un servicio con una Server Action", asy
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(card).toBeHidden();
-  await expect(page.getByRole("table").getByRole("row").filter({ hasText: slug })).toBeVisible();
+  const table = page.getByRole("table");
+  await expect(table.getByRole("row").filter({ hasText: slug })).toBeVisible();
+  // Dashild RC.1 A6: caption, scope and aria-sort in resource tables.
+  await expect(table.locator("caption")).toHaveText("Servicios");
+  await expect(
+    table.getByRole("columnheader", { name: "Nombre", exact: true }),
+  ).toHaveAttribute("scope", "col");
+  await expect(
+    table.getByRole("columnheader", { name: "Nombre", exact: true }),
+  ).toHaveAttribute("aria-sort", "none");
+  await expect(
+    page.getByRole("search", { name: "Buscar" }),
+  ).toBeVisible();
 });
