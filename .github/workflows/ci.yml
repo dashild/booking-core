@@ -35,8 +35,8 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:ci_only_postgres_2026@127.0.0.1:5432/booking_core_testing
       DIRECT_URL: postgresql://postgres:ci_only_postgres_2026@127.0.0.1:5432/booking_core_testing
-      PG_DUMP_BIN: /usr/lib/postgresql/16/bin/pg_dump
-      PG_RESTORE_BIN: /usr/lib/postgresql/16/bin/pg_restore
+      PG_DUMP_BIN: /tmp/pg_dump16
+      PG_RESTORE_BIN: /tmp/pg_restore16
       BETTER_AUTH_SECRET: ci-secret-for-tests-only-please-change-1234567890
       BETTER_AUTH_URL: http://127.0.0.1:3118
       EMAIL_OUTBOX: .local-mail
@@ -68,14 +68,19 @@ jobs:
         run: |
           pnpm ops:version --human
           pnpm ops:doctor --human
-      - name: Asegurar pg_dump/pg_restore PG16 para tests de ops
+      - name: Preparar wrappers pg_dump/pg_restore PG16 (alineados con el servidor)
         run: |
-          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ] || [ ! -x /usr/lib/postgresql/16/bin/pg_restore ]; then
-            sudo apt-get update
-            sudo apt-get install -y postgresql-client-16
-          fi
-          /usr/lib/postgresql/16/bin/pg_dump --version
-          /usr/lib/postgresql/16/bin/pg_restore --version
+          cat > /tmp/pg_dump16 <<'EOF'
+          #!/bin/sh
+          exec docker run --rm -i --network host --user "$(id -u):$(id -g)" -v /tmp:/tmp -e PGPASSWORD postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084 pg_dump "$@"
+          EOF
+          cat > /tmp/pg_restore16 <<'EOF'
+          #!/bin/sh
+          exec docker run --rm -i --network host --user "$(id -u):$(id -g)" -v /tmp:/tmp -e PGPASSWORD postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084 pg_restore "$@"
+          EOF
+          chmod +x /tmp/pg_dump16 /tmp/pg_restore16
+          /tmp/pg_dump16 --version
+          /tmp/pg_restore16 --version
       - run: pnpm dashild doctor
       - run: pnpm lint
       - run: pnpm typecheck
@@ -193,8 +198,8 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:ci_only_postgres_2026@127.0.0.1:5432/booking_core_testing
       DIRECT_URL: postgresql://postgres:ci_only_postgres_2026@127.0.0.1:5432/booking_core_testing
-      PG_DUMP_BIN: /usr/lib/postgresql/16/bin/pg_dump
-      PG_RESTORE_BIN: /usr/lib/postgresql/16/bin/pg_restore
+      PG_DUMP_BIN: /tmp/pg_dump16
+      PG_RESTORE_BIN: /tmp/pg_restore16
       BETTER_AUTH_SECRET: ci-secret-for-tests-only-please-change-1234567890
       BETTER_AUTH_URL: http://127.0.0.1:3118
       EMAIL_OUTBOX: .local-mail
@@ -214,14 +219,19 @@ jobs:
       - run: pnpm prisma migrate deploy
       - run: pnpm owner:create
       - run: mkdir -p ci-logs
-      - name: Asegurar pg_dump/pg_restore PG16 para tests de ops
+      - name: Preparar wrappers pg_dump/pg_restore PG16 (alineados con el servidor)
         run: |
-          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ] || [ ! -x /usr/lib/postgresql/16/bin/pg_restore ]; then
-            sudo apt-get update
-            sudo apt-get install -y postgresql-client-16
-          fi
-          /usr/lib/postgresql/16/bin/pg_dump --version
-          /usr/lib/postgresql/16/bin/pg_restore --version
+          cat > /tmp/pg_dump16 <<'EOF'
+          #!/bin/sh
+          exec docker run --rm -i --network host --user "$(id -u):$(id -g)" -v /tmp:/tmp -e PGPASSWORD postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084 pg_dump "$@"
+          EOF
+          cat > /tmp/pg_restore16 <<'EOF'
+          #!/bin/sh
+          exec docker run --rm -i --network host --user "$(id -u):$(id -g)" -v /tmp:/tmp -e PGPASSWORD postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084 pg_restore "$@"
+          EOF
+          chmod +x /tmp/pg_dump16 /tmp/pg_restore16
+          /tmp/pg_dump16 --version
+          /tmp/pg_restore16 --version
       - name: Unitarias con Node (referencia)
         run: |
           set -o pipefail
