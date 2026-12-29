@@ -89,7 +89,8 @@
       "currency": "Moneda",
       "createdAt": "Creado",
       "updatedAt": "Actualizado",
-      "actions": "Acciones"
+      "actions": "Acciones",
+      "resource": "Recurso"
     },
     "language": {
       "label": "Idioma",
@@ -289,7 +290,8 @@
         "generic": "No se pudo completar la reserva. Inténtalo de nuevo."
       },
       "registeredRestricted": "Las reservas públicas no están disponibles para cuentas registradas en este momento.",
-      "variantHeading": "Variante"
+      "variantHeading": "Variante",
+      "resourceOnly": "Sin profesional (solo recurso)"
     },
     "confirmation": {
       "title": "Reserva confirmada",
@@ -323,7 +325,8 @@
       "pendingReviewHint": "El negocio revisará la reserva y la confirmará.",
       "saveReferenceHint": "Guarda tu referencia para identificarte al llegar.",
       "bookAnother": "Reservar otra cita",
-      "accessAccount": "Acceder a mi cuenta"
+      "accessAccount": "Acceder a mi cuenta",
+      "resource": "Recurso"
     },
     "legal": {
       "eyebrow": "Información legal",
@@ -563,7 +566,8 @@
         "status": "Estado",
         "date": "Fecha",
         "estimatedPrice": "Precio estimado",
-        "notes": "Notas para el negocio"
+        "notes": "Notas para el negocio",
+        "resource": "Recurso"
       },
       "statuses": {
         "pending": "Pendiente",
@@ -633,7 +637,8 @@
         "unassigned": "Sin profesional asignado",
         "price": "Precio",
         "manage": "Gestionar cita",
-        "detail": "Ver detalle"
+        "detail": "Ver detalle",
+        "resource": "Recurso"
       },
       "cancelDialog": {
         "trigger": "Cancelar cita",

@@ -45,6 +45,20 @@ export async function loadGuestBookingView(
           fulfillment: true,
           service: { select: { name: true } },
           staff: { select: { firstName: true, lastName: true } },
+          resourceExclusiveAllocations: {
+            where: { releasedAt: null },
+            select: {
+              releasedAt: true,
+              resource: { select: { name: true, visibleToCustomer: true } },
+            },
+          },
+          resourceSharedUsages: {
+            where: { releasedAt: null },
+            select: {
+              releasedAt: true,
+              resource: { select: { name: true, visibleToCustomer: true } },
+            },
+          },
         },
       },
     },

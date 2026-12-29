@@ -8,6 +8,7 @@ import {
   type WeeklyRange,
 } from "./availability";
 import { dayBounds } from "./time";
+import { resolveEffectiveService } from "./catalog";
 import { resolveEffectiveForStaffIds } from "./effective-service";
 import { fitsSharedCapacity } from "./capacity";
 import { loadEffectiveScheduleWindows } from "./h3-schedules";
@@ -398,5 +399,169 @@ async function filterSlotsByResourceAvailability(
       if (available < requirement.quantity) return false;
     }
     return true;
+  });
+}
+
+/**
+ * Disponibilidad para reservas resource-only (sin profesional): genera franjas
+ * con el horario del negocio y las filtra por requisitos de recursos, horarios
+ * propios, bloqueos/mantenimiento y capacidad shared.
+ */
+export async function calculateResourceOnlyAvailability(
+  db: DbClient,
+  input: {
+    date: string;
+    serviceId: string;
+    variantId?: string | null;
+    now?: Date;
+  },
+): Promise<Slot[]> {
+  const now = input.now ?? new Date();
+  const settings = await db.businessSettings.findUnique({
+    where: { id: 1 },
+    select: {
+      timezone: true,
+      slotMinutes: true,
+      minLeadMinutes: true,
+      maxLeadDays: true,
+      gapMinutes: true,
+      marginOverflowPolicy: true,
+    },
+  });
+  const timezone = settings?.timezone ?? "Europe/Madrid";
+  const service = await db.service.findUnique({
+    where: { id: input.serviceId },
+    select: {
+      id: true,
+      priceCents: true,
+      durationMinutes: true,
+      bufferBeforeMinutes: true,
+      bufferAfterMinutes: true,
+      bookableOnline: true,
+      active: true,
+      archivedAt: true,
+    },
+  });
+  if (!service || !service.active || service.archivedAt || !service.bookableOnline) {
+    return [];
+  }
+  const variant = input.variantId
+    ? await db.serviceVariant.findFirst({
+        where: {
+          id: input.variantId,
+          serviceId: service.id,
+          active: true,
+          archivedAt: null,
+        },
+        select: {
+          id: true,
+          active: true,
+          archivedAt: true,
+          priceCents: true,
+          durationMinutes: true,
+          bufferBeforeMinutes: true,
+          bufferAfterMinutes: true,
+        },
+      })
+    : null;
+  if (input.variantId && !variant) return [];
+  const effective = resolveEffectiveService({
+    service: {
+      priceCents: service.priceCents,
+      durationMinutes: service.durationMinutes,
+      bufferBeforeMinutes: service.bufferBeforeMinutes,
+      bufferAfterMinutes: service.bufferAfterMinutes,
+      bookableOnline: service.bookableOnline,
+      active: service.active,
+      archivedAt: service.archivedAt,
+    },
+    variant,
+  });
+  if (!effective.enabled || !effective.bookableOnline) return [];
+  const requirements = await loadRequirementsForService(db, {
+    serviceId: service.id,
+    variantId: variant?.id ?? null,
+  });
+  if (requirements.length === 0) return [];
+  const bounds = dayBounds(input.date, timezone);
+  const [businessHours, closures, holds, blocks] = await Promise.all([
+    db.businessHour.findMany(),
+    db.businessClosure.findMany({
+      where: { startsAt: { lt: bounds.end }, endsAt: { gt: bounds.start } },
+      select: { startsAt: true, endsAt: true },
+    }),
+    db.hold.findMany({
+      where: {
+        status: "active",
+        expiresAt: { gt: now },
+        staffId: null,
+        startsAt: { lt: bounds.end },
+        endsAt: { gt: bounds.start },
+      },
+      select: { startsAt: true, endsAt: true },
+    }),
+    db.manualBlock.findMany({
+      where: {
+        staffId: null,
+        startsAt: { lt: bounds.end },
+        endsAt: { gt: bounds.start },
+      },
+      select: { startsAt: true, endsAt: true },
+    }),
+  ]);
+  const availability = {
+    timezone,
+    slotMinutes: settings?.slotMinutes ?? 15,
+    minLeadMinutes: settings?.minLeadMinutes ?? 60,
+    maxLeadDays: settings?.maxLeadDays ?? 30,
+    gapMinutes: settings?.gapMinutes ?? 0,
+    marginOverflowPolicy: settings?.marginOverflowPolicy ?? "strict",
+  };
+  const serviceSnapshot = {
+    id: service.id,
+    durationMinutes: effective.durationMinutes,
+    bufferBeforeMinutes: effective.bufferBeforeMinutes,
+    bufferAfterMinutes: effective.bufferAfterMinutes,
+  };
+  const slots = calculateAvailability({
+    date: input.date,
+    service: serviceSnapshot,
+    staff: [
+      {
+        id: "resource",
+        serviceIds: new Set([service.id]),
+        service: serviceSnapshot,
+      },
+    ],
+    businessHours: businessHours.map((row) => ({
+      dayOfWeek: row.dayOfWeek,
+      opensMinute: row.opensMinute,
+      closesMinute: row.closesMinute,
+    })),
+    settings: availability,
+    now,
+    holds: holds.map((row) => ({
+      staffId: null,
+      startsAt: row.startsAt,
+      endsAt: row.endsAt,
+    })),
+    absences: [],
+    blocks: blocks.map((row) => ({
+      staffId: null,
+      startsAt: row.startsAt,
+      endsAt: row.endsAt,
+    })),
+    closures: closures.map((row) => ({
+      startsAt: row.startsAt,
+      endsAt: row.endsAt,
+    })),
+  });
+  return filterSlotsByResourceAvailability(db, {
+    slots,
+    date: input.date,
+    timezone,
+    serviceId: service.id,
+    variantId: variant?.id ?? null,
+    bounds,
   });
 }

@@ -129,6 +129,7 @@ export type PublicBookingMode = (typeof PUBLIC_BOOKING_MODES)[number];
 
 export const bookingSettingsSchema = z.object({
   onlineBooking: z.boolean(),
+  allowResourceOnlyPublicBooking: z.boolean().default(false),
   allowGuests: z.boolean(),
   publicRegistration: z.boolean(),
   publicBookingMode: z.enum(PUBLIC_BOOKING_MODES).default("both"),
@@ -155,10 +156,13 @@ export const bookingSettingsSchema = z.object({
 export type BookingSettingsInput = z.infer<typeof bookingSettingsSchema>;
 export type LegacyBookingSettingsInput = Omit<
   BookingSettingsInput,
-  "publicBookingMode" | "allowThirdPartyBookings"
+  "publicBookingMode" | "allowThirdPartyBookings" | "allowResourceOnlyPublicBooking"
 > &
   Partial<
-    Pick<BookingSettingsInput, "publicBookingMode" | "allowThirdPartyBookings">
+    Pick<
+      BookingSettingsInput,
+      "publicBookingMode" | "allowThirdPartyBookings" | "allowResourceOnlyPublicBooking"
+    >
   >;
 
 export function bookingSettingsError(
@@ -184,8 +188,13 @@ export function bookingSettingsError(
   ) {
     return "Para aceptar reservas online sin invitados, activa el registro público de clientes.";
   }
-  if (input.onlineBooking && !input.allowStaffSelection && !input.allowStaffAssignment) {
-    return "Activa la selección de profesional o la asignación automática para poder reservar.";
+  if (
+    input.onlineBooking &&
+    !input.allowStaffSelection &&
+    !input.allowStaffAssignment &&
+    input.allowResourceOnlyPublicBooking !== true
+  ) {
+    return "Activa la selección de profesional, la asignación automática o la reserva solo de recurso para poder reservar.";
   }
   if (input.onlineBooking && !hasOpeningHours) {
     return "Configura al menos una franja de apertura antes de activar las reservas online.";

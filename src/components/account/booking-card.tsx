@@ -92,6 +92,12 @@ export function CustomerBookingCard({
                     {item.staffName ?? t("unassigned")}
                   </dd>
                 </div>
+                {item.resourceNames.length > 0 ? (
+                  <div>
+                    <dt className="inline">{t("resource")}: </dt>
+                    <dd className="inline">{item.resourceNames.join(", ")}</dd>
+                  </div>
+                ) : null}
                 <div>
                   <dt className="inline">{t("price")}: </dt>
                   <dd className="inline">
@@ -129,6 +135,16 @@ export function CustomerBookingCard({
               {booking.items[0]?.staffName ?? t("unassigned")}
             </dd>
           </div>
+          {booking.items[0]?.resourceNames.length ? (
+            <div>
+              <dt className="inline text-[color:var(--tpl-muted)]">
+                {t("resource")}:{" "}
+              </dt>
+              <dd className="inline">
+                {booking.items[0].resourceNames.join(", ")}
+              </dd>
+            </div>
+          ) : null}
           <div>
             <dt className="inline text-[color:var(--tpl-muted)]">
               {t("price")}:{" "}

@@ -161,6 +161,9 @@ export default async function ConfirmationPage({
                           t("professional"),
                           item.staffName ?? t("unassignedProfessional"),
                         ],
+                        ...(item.resourceNames.length > 0
+                          ? [[t("resource"), item.resourceNames.join(", ")]] as const
+                          : []),
                         [
                           t("duration"),
                           t("durationMinutes", { minutes: item.durationMinutes }),

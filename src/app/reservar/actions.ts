@@ -7,6 +7,7 @@ import { customerAuditActor } from "../../domain/audit";
 import { localTimeToInstant } from "../../domain/availability";
 import { BookingError, createBooking } from "../../domain/bookings";
 import { createGuestBookingArtifacts } from "../../domain/guest-access";
+import { createResourceOnlyBooking } from "../../domain/resources";
 import {
   createCustomerWithContacts,
   findOnlineBlockedCustomerByEmail,
@@ -82,6 +83,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
     where: { id: 1 },
     select: {
       onlineBooking: true,
+      allowResourceOnlyPublicBooking: true,
       allowGuests: true,
       publicRegistration: true,
       publicBookingMode: true,
@@ -92,6 +94,10 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
   });
   if (!settings?.onlineBooking) {
     back(selection, "Las reservas online no están disponibles en este momento.");
+  }
+  const resourceOnly = input.staffId === "resource";
+  if (resourceOnly && !settings.allowResourceOnlyPublicBooking) {
+    back(selection, "La reserva sin profesional no está disponible.");
   }
   const capabilities = resolvePublicBookingCapabilities(settings);
   const timezone = settings.timezone;
@@ -208,21 +214,37 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
 
   try {
     const guestVerificationRequired = !user && Boolean(settings.requireGuestVerification);
-    const booking = await createBooking({
-      customerId: customerId!,
-      serviceId: input.serviceId,
-      variantId: input.variantId || null,
-      staffId: input.staffId,
-      startsAt: localTimeToInstant(input.date, minute, timezone),
-      source: "online",
-      customerNotes: input.customerNotes || null,
-      guestVerificationRequired,
-      actor: {
-        type: "customer",
-        userId: user?.id,
-        channel: user ? "web" : "public",
-      },
-    });
+    const startsAt = localTimeToInstant(input.date, minute, timezone);
+    const booking = resourceOnly
+      ? await createResourceOnlyBooking({
+          customerId: customerId!,
+          serviceId: input.serviceId,
+          variantId: input.variantId || null,
+          startsAt,
+          source: "online",
+          customerNotes: input.customerNotes || null,
+          guestVerificationRequired,
+          actor: {
+            type: "customer",
+            userId: user?.id,
+            channel: user ? "web" : "public",
+          },
+        })
+      : await createBooking({
+          customerId: customerId!,
+          serviceId: input.serviceId,
+          variantId: input.variantId || null,
+          staffId: input.staffId,
+          startsAt,
+          source: "online",
+          customerNotes: input.customerNotes || null,
+          guestVerificationRequired,
+          actor: {
+            type: "customer",
+            userId: user?.id,
+            channel: user ? "web" : "public",
+          },
+        });
     kickNotificationOutbox();
     if (user) {
       redirect(`/cuenta/citas/${booking.id}?creada=1`);

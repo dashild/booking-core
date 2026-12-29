@@ -262,6 +262,7 @@ model Resource {
   active          Boolean   @default(true)
   archivedAt      DateTime? @db.Timestamptz(3)
   displayOrder    Int       @default(0)
+  visibleToCustomer Boolean @default(false)
   createdAt       DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
   groupMembers    ResourceGroupMember[]
@@ -584,6 +585,7 @@ model BusinessSettings {
   appearance           Json     @default("{}")
   social               Json     @default("{}")
   onlineBooking        Boolean  @default(false)
+  allowResourceOnlyPublicBooking Boolean @default(false)
   allowGuests          Boolean  @default(true)
   publicRegistration   Boolean  @default(false)
   autoConfirm          Boolean  @default(false)

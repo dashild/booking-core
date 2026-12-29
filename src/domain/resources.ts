@@ -619,6 +619,7 @@ export interface CreateResourceOnlyBookingInput {
   source?: BookingSource;
   customerNotes?: string | null;
   internalNotes?: string | null;
+  guestVerificationRequired?: boolean;
   idempotencyKey?: string | null;
   seriesId?: string | null;
   occurrenceKey?: string | null;
@@ -706,6 +707,7 @@ export async function createResourceOnlyBookingInTx(
           where: { id: input.variantId, serviceId: service.id, active: true, archivedAt: null },
           select: {
             id: true,
+            name: true,
             priceCents: true,
             durationMinutes: true,
             bufferBeforeMinutes: true,
@@ -757,7 +759,11 @@ export async function createResourceOnlyBookingInTx(
     });
     const bookingId = randomUUID();
     const status: BookingDisplayStatus =
-      source === "online" && settings?.autoConfirm ? "confirmed" : "pending";
+      source === "online" &&
+      settings?.autoConfirm &&
+      !input.guestVerificationRequired
+        ? "confirmed"
+        : "pending";
     const statuses = bookingStatusesFor(status);
     const policy = resolveBookingPolicy({
       settings: {
@@ -810,7 +816,9 @@ export async function createResourceOnlyBookingInTx(
         gapMinutes,
         priceCents: effective.priceCents,
         currency,
-        serviceNameSnapshot: service.name,
+        serviceNameSnapshot: variant
+          ? `${service.name} · ${variant.name}`
+          : service.name,
         staffNameSnapshot: null,
         policySnapshot: policy as unknown as Prisma.InputJsonValue,
         fulfillment: "scheduled",
@@ -874,6 +882,7 @@ export async function createResourceOnlyBookingInTx(
         priceCents: created.priceCents,
         durationMinutes: effective.durationMinutes,
         serviceId: service.id,
+        variantId: variant?.id ?? null,
         customerId: customer.id,
       },
       customerVisible: true,
@@ -903,6 +912,7 @@ export async function createResourceAdmin(input: {
   kind?: "exclusive" | "shared";
   capacity?: number;
   description?: string | null;
+  visibleToCustomer?: boolean;
 }) {
   const name = input.name.trim().slice(0, 160);
   const slug = input.slug.trim().toLowerCase();
@@ -929,6 +939,7 @@ export async function createResourceAdmin(input: {
         kind,
         capacity,
         description: input.description?.trim().slice(0, 1000) || null,
+        visibleToCustomer: input.visibleToCustomer ?? false,
       },
     });
     await writeAuditEvent(tx, {
@@ -1037,6 +1048,7 @@ export async function saveResourceAdmin(input: {
   capacity?: number;
   active?: boolean;
   displayOrder?: number;
+  visibleToCustomer?: boolean;
 }) {
   const name = input.name.trim().slice(0, 160);
   const slug = input.slug.trim().toLowerCase();
@@ -1076,6 +1088,7 @@ export async function saveResourceAdmin(input: {
       active,
       archivedAt: active ? null : existing?.archivedAt ?? new Date(),
       displayOrder,
+      visibleToCustomer: input.visibleToCustomer ?? existing?.visibleToCustomer ?? false,
     };
     const row = existing
       ? await tx.resource.update({ where: { id: existing.id }, data })
@@ -1099,6 +1112,7 @@ export async function saveResourceAdmin(input: {
             capacity: existing.capacity,
             active: existing.active,
             displayOrder: existing.displayOrder,
+            visibleToCustomer: existing.visibleToCustomer,
           }
         : undefined,
       newValues: {
@@ -1108,6 +1122,7 @@ export async function saveResourceAdmin(input: {
         capacity: row.capacity,
         active: row.active,
         displayOrder: row.displayOrder,
+        visibleToCustomer: row.visibleToCustomer,
       },
     });
     return row;

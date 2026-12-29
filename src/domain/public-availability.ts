@@ -1,7 +1,10 @@
 import { Temporal } from "@js-temporal/polyfill";
 
 import { prisma } from "../lib/prisma";
-import { calculateAvailabilityForStaff } from "./availability-engine";
+import {
+  calculateAvailabilityForStaff,
+  calculateResourceOnlyAvailability,
+} from "./availability-engine";
 import type { Slot } from "./availability";
 
 export interface PublicAvailabilityInput {
@@ -85,5 +88,31 @@ export async function getPublicAvailability(input: PublicAvailabilityInput): Pro
     settings: effective,
     now: input.now ?? new Date(),
     onlyBookableOnline: true,
+  });
+}
+
+export async function getPublicResourceOnlyAvailability(input: {
+  date: string;
+  serviceId: string;
+  variantId?: string | null;
+  now?: Date;
+}): Promise<Slot[]> {
+  try {
+    Temporal.PlainDate.from(input.date);
+  } catch {
+    return [];
+  }
+  const settings = await prisma.businessSettings.findUnique({
+    where: { id: 1 },
+    select: { onlineBooking: true, allowResourceOnlyPublicBooking: true },
+  });
+  if (!settings?.onlineBooking || !settings.allowResourceOnlyPublicBooking) {
+    return [];
+  }
+  return calculateResourceOnlyAvailability(prisma, {
+    date: input.date,
+    serviceId: input.serviceId,
+    variantId: input.variantId ?? null,
+    now: input.now,
   });
 }

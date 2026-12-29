@@ -12,6 +12,7 @@ export interface CustomerBookingCardItem {
   durationMinutes: number;
   priceCents: number;
   currency: string;
+  resourceNames: string[];
 }
 
 export interface CustomerBookingCardData {
@@ -38,6 +39,14 @@ export interface BookingCardSourceItem {
   fulfillment?: string;
   service?: { name: string } | null;
   staff?: { firstName: string; lastName: string } | null;
+  resourceExclusiveAllocations?: Array<{
+    releasedAt?: Date | null;
+    resource?: { name: string; visibleToCustomer?: boolean | null } | null;
+  }>;
+  resourceSharedUsages?: Array<{
+    releasedAt?: Date | null;
+    resource?: { name: string; visibleToCustomer?: boolean | null } | null;
+  }>;
 }
 
 export interface BookingCardSource {
@@ -49,6 +58,21 @@ export interface BookingCardSource {
   currency?: string | null;
   envelope?: { envelopeFrom: Date; envelopeUntil: Date } | null;
   items: BookingCardSourceItem[];
+}
+
+function itemResourceNames(item: BookingCardSourceItem): string[] {
+  const names = new Set<string>();
+  for (const allocation of [
+    ...(item.resourceExclusiveAllocations ?? []),
+    ...(item.resourceSharedUsages ?? []),
+  ]) {
+    if (allocation.releasedAt) continue;
+    const resource = allocation.resource;
+    if (resource?.visibleToCustomer && resource.name?.trim()) {
+      names.add(resource.name.trim());
+    }
+  }
+  return [...names].sort((left, right) => left.localeCompare(right));
 }
 
 function itemStaffName(item: BookingCardSourceItem): string | null {
@@ -91,6 +115,7 @@ export function mapBookingCardData(
     durationMinutes: item.durationMinutes,
     priceCents: item.priceCents,
     currency: item.currency?.trim() || currency,
+    resourceNames: itemResourceNames(item),
   }));
 
   const startsAt =

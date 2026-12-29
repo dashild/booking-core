@@ -166,7 +166,8 @@ export const resourcesPage = definePage({
                   <span>
                     <strong>{resource.name}</strong> · {resource.slug} ·
                     {resource.kind === "shared" ? ` compartido (capacidad ${resource.capacity})` : " exclusivo"} ·
-                    orden {resource.displayOrder} · {resource.active ? "activo" : "archivado"}
+                    orden {resource.displayOrder} · {resource.active ? "activo" : "archivado"} ·
+                    visible al cliente {resource.visibleToCustomer ? "sí" : "no"}
                     {resource.description ? ` · ${resource.description}` : ""}
                   </span>
                   {canManage ? (
@@ -217,6 +218,15 @@ export const resourcesPage = definePage({
               <label className="flex min-h-11 items-center gap-3 text-sm">
                 <input type="checkbox" name="active" defaultChecked={editingResource ? editingResource.active : true} className="size-5 accent-primary" />
                 <span>Activo</span>
+              </label>
+              <label className="flex min-h-11 items-center gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  name="visibleToCustomer"
+                  defaultChecked={editingResource ? editingResource.visibleToCustomer : false}
+                  className="size-5 accent-primary"
+                />
+                <span>Visible para el cliente</span>
               </label>
               <div className="sm:col-span-3">
                 <button type="submit" className={buttonClass}>{editingResource ? "Guardar recurso" : "Crear recurso"}</button>

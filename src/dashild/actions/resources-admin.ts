@@ -126,6 +126,7 @@ export async function saveResourceAction(formData: FormData): Promise<void> {
       capacity: intField(formData, "capacity", 1, "Capacidad"),
       active: checkbox(formData, "active"),
       displayOrder: intField(formData, "displayOrder", 0, "Orden"),
+      visibleToCustomer: checkbox(formData, "visibleToCustomer"),
     });
   } catch (error) {
     back(failure(error, "No se pudo guardar el recurso."));

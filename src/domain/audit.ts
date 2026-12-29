@@ -485,6 +485,7 @@ const SAFE_FIELDS: Record<string, readonly string[]> = {
     "locale",
     "currency",
     "onlineBooking",
+    "allowResourceOnlyPublicBooking",
     "allowGuests",
     "publicRegistration",
     "autoConfirm",
@@ -583,6 +584,7 @@ const SAFE_FIELDS: Record<string, readonly string[]> = {
     "active",
     "displayOrder",
     "archivedAt",
+    "visibleToCustomer",
   ],
   ResourceGroup: ["name", "slug", "active", "displayOrder", "memberCount"],
   ServiceResourceRequirement: [

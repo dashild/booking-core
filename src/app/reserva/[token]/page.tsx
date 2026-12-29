@@ -164,6 +164,16 @@ export default async function GuestBookingAccessPage({
                           {item.staffName ?? t("labels.unassignedProfessional")}
                         </dd>
                       </div>
+                      {item.resourceNames.length > 0 ? (
+                        <div className="flex flex-col gap-0.5">
+                          <dt className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
+                            {t("labels.resource")}
+                          </dt>
+                          <dd className="font-medium text-[color:var(--tpl-text)]">
+                            {item.resourceNames.join(", ")}
+                          </dd>
+                        </div>
+                      ) : null}
                       <div className="flex flex-col gap-0.5">
                         <dt className="text-xs uppercase tracking-wider text-[color:var(--tpl-muted)]">
                           {t("labels.date")}

@@ -74,6 +74,20 @@ export default async function CustomerBookingDetailPage({
             policySnapshot: true,
             service: { select: { name: true, description: true } },
             staff: { select: { firstName: true, lastName: true } },
+          resourceExclusiveAllocations: {
+            where: { releasedAt: null },
+            select: {
+              releasedAt: true,
+              resource: { select: { name: true, visibleToCustomer: true } },
+            },
+          },
+          resourceSharedUsages: {
+            where: { releasedAt: null },
+            select: {
+              releasedAt: true,
+              resource: { select: { name: true, visibleToCustomer: true } },
+            },
+          },
           },
         },
         events: { orderBy: [{ createdAt: "desc" }, { id: "desc" }] },
@@ -239,6 +253,9 @@ export default async function CustomerBookingDetailPage({
                           labelsT("professional"),
                           item.staffName ?? cardT("unassigned"),
                         ],
+                        ...(item.resourceNames.length > 0
+                          ? [[labelsT("resource"), item.resourceNames.join(", ")]] as const
+                          : []),
                         [
                           labelsT("duration"),
                           `${item.durationMinutes} min`,

@@ -361,6 +361,31 @@ export const calendarPage = definePage({
         ] ?? "#64748b",
     }));
 
+    const resourceOnlyServices = canManage
+      ? await prisma.service.findMany({
+          where: {
+            active: true,
+            archivedAt: null,
+            resourceRequirements: { some: {} },
+          },
+          orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
+          select: {
+            id: true,
+            name: true,
+            variants: {
+              where: { active: true, archivedAt: null },
+              orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
+              select: { id: true, name: true },
+            },
+          },
+        })
+      : [];
+    const allResourceOnlyVariants = resourceOnlyServices.flatMap((service) =>
+      service.variants.map((variant) => ({
+        id: variant.id,
+        label: `${service.name} · ${variant.name}`,
+      })),
+    );
     const variantRows = await prisma.serviceVariant.findMany({
       where: {
         active: true,
@@ -501,6 +526,79 @@ export const calendarPage = definePage({
                 labels={labels}
               />
             </div>
+          </details>
+        ) : null}
+
+        {canManage ? (
+          <details
+            id="resource-booking-create"
+            className="rounded-lg border"
+            open={searchParams.resourceNew === "1"}
+          >
+            <summary className="flex min-h-11 cursor-pointer list-none items-center rounded-t-lg px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+              Nueva reserva solo recurso (sin profesional)
+            </summary>
+            <form action={calendarActions.createResourceOnlyAdminBooking} className="grid gap-3 border-t p-4 sm:grid-cols-2">
+              <label className="flex flex-col gap-1.5 text-sm font-medium">
+                <span>{labels.customer}</span>
+                <select name="customerId" required className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm">
+                  <option value="">Selecciona</option>
+                  {customers.map((customer) => (
+                    <option key={customer.id} value={customer.id}>
+                      {customer.firstName} {customer.lastName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium">
+                <span>{labels.service}</span>
+                <select name="serviceId" required className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm">
+                  <option value="">Selecciona</option>
+                  {resourceOnlyServices.map((service) => (
+                    <option key={service.id} value={service.id}>{service.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium">
+                <span>Variante (opcional)</span>
+                <select name="variantId" className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm">
+                  <option value="">Sin variante</option>
+                  {allResourceOnlyVariants.map((variant) => (
+                    <option key={variant.id} value={variant.id}>{variant.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium">
+                <span>Origen</span>
+                <select name="source" defaultValue="manual" className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm">
+                  <option value="manual">Panel</option>
+                  <option value="phone">Teléfono</option>
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="walk_in">Presencial</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium">
+                <span>Fecha</span>
+                <input type="date" name="date" defaultValue={date} required className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" />
+              </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium">
+                <span>Hora</span>
+                <input type="time" name="time" defaultValue={defaultTime || "10:00"} required className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" />
+              </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium sm:col-span-2">
+                <span>Notas del cliente</span>
+                <textarea name="customerNotes" rows={2} maxLength={2000} className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" />
+              </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium sm:col-span-2">
+                <span>Notas internas</span>
+                <textarea name="internalNotes" rows={2} maxLength={2000} className="min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" />
+              </label>
+              <div className="sm:col-span-2">
+                <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+                  Crear reserva de recurso
+                </button>
+              </div>
+            </form>
           </details>
         ) : null}
 

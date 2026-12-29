@@ -454,6 +454,7 @@ export const settingsPage = definePage({
           <form action={updateBookingSettings} className="flex flex-col gap-4">
             <div className="grid gap-2 sm:grid-cols-2">
               <Toggle name="onlineBooking" label="Permitir reservas online" defaultChecked={settings?.onlineBooking ?? false} />
+              <Toggle name="allowResourceOnlyPublicBooking" label="Permitir reservar solo recurso sin profesional" defaultChecked={settings?.allowResourceOnlyPublicBooking ?? false} />
               <Toggle name="allowGuests" label="Permitir reservas como invitado" defaultChecked={settings?.allowGuests ?? true} />
               <Toggle name="publicRegistration" label="Permitir registro público de clientes" defaultChecked={settings?.publicRegistration ?? false} />
               <Toggle name="allowThirdPartyBookings" label="Permitir reservas para terceros" defaultChecked={settings?.allowThirdPartyBookings ?? false} />

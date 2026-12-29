@@ -20,7 +20,11 @@ import {
   isCustomerOnlineBlocked,
 } from "../../domain/customer-contacts";
 import { resolvePublicBookingCapabilities } from "../../domain/public-booking-extensions";
-import { getPublicAvailability } from "../../domain/public-availability";
+import { catalogText } from "../../domain/catalog-translations";
+import {
+  getPublicAvailability,
+  getPublicResourceOnlyAvailability,
+} from "../../domain/public-availability";
 import { safeImageUrl } from "../../lib/media-url";
 import { prisma } from "../../lib/prisma";
 import { getCurrentUser } from "../../lib/session";
@@ -109,6 +113,8 @@ export default async function PublicBookingPage({
         description: true,
         priceCents: true,
         durationMinutes: true,
+        translations: true,
+        resourceRequirements: { select: { id: true }, take: 1 },
         variants: {
           where: { active: true, archivedAt: null },
           orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
@@ -117,6 +123,7 @@ export default async function PublicBookingPage({
             name: true,
             priceCents: true,
             durationMinutes: true,
+            translations: true,
           },
         },
       },
@@ -132,6 +139,7 @@ export default async function PublicBookingPage({
   const allowRegistered = publicCapabilities.allowRegistered;
   const allowSelection = settings?.allowStaffSelection ?? true;
   const allowAssignment = settings?.allowStaffAssignment ?? true;
+  const allowResourceOnly = settings?.allowResourceOnlyPublicBooking ?? false;
   const money = new Intl.NumberFormat(locale, { style: "currency", currency });
 
   const selectedServiceId = first(params.service);
@@ -142,6 +150,11 @@ export default async function PublicBookingPage({
   );
   const requiresVariant = Boolean(selectedService && selectedService.variants.length > 0);
   const variantReady = !requiresVariant || Boolean(selectedVariant);
+  const resourceOnlyAvailable = Boolean(
+    allowResourceOnly &&
+      selectedService &&
+      selectedService.resourceRequirements.length > 0,
+  );
 
   let staffChoice: string | undefined;
   let eligibleStaff: Array<{ id: string; firstName: string; lastName: string }> = [];
@@ -166,7 +179,8 @@ export default async function PublicBookingPage({
       staffChoice = "any";
     } else {
       const raw = first(params.staff);
-      if (raw === "any" && allowAssignment) staffChoice = "any";
+      if (raw === "resource" && resourceOnlyAvailable) staffChoice = "resource";
+      else if (raw === "any" && allowAssignment) staffChoice = "any";
       else if (raw && eligibleStaff.some((member) => member.id === raw)) staffChoice = raw;
     }
   }
@@ -178,12 +192,18 @@ export default async function PublicBookingPage({
   if (chosenDate && !/^\d{4}-\d{2}-\d{2}$/.test(chosenDate)) chosenDate = undefined;
   const date = chosenDate ? parseCalendarDate(chosenDate, timezone) : today;
   const slots = selectedService && variantReady && staffChoice
-    ? await getPublicAvailability({
-        date,
-        serviceId: selectedService.id,
-        variantId: selectedVariant?.id ?? null,
-        staffId: staffChoice === "any" ? null : staffChoice,
-      })
+    ? staffChoice === "resource"
+      ? await getPublicResourceOnlyAvailability({
+          date,
+          serviceId: selectedService.id,
+          variantId: selectedVariant?.id ?? null,
+        })
+      : await getPublicAvailability({
+          date,
+          serviceId: selectedService.id,
+          variantId: selectedVariant?.id ?? null,
+          staffId: staffChoice === "any" ? null : staffChoice,
+        })
     : [];
   const staffNames = new Map(eligibleStaff.map((member) => [member.id, `${member.firstName} ${member.lastName}`]));
 
@@ -299,21 +319,32 @@ export default async function PublicBookingPage({
               <p className="text-sm text-[color:var(--tpl-muted)]">{t("servicesEmpty")}</p>
             ) : (
               <div className="grid gap-2 sm:grid-cols-2">
-                {services.map((service) => (
-                  <Link
-                    key={service.id}
-                    href={`/reservar?service=${service.id}`}
-                    aria-current={service.id === selectedServiceId ? "step" : undefined}
-                    className={`flex min-h-11 flex-col gap-1 rounded-xl border border-[color:var(--tpl-control-border)] p-3 text-sm ${service.id === selectedServiceId ? "border-[color:var(--tpl-primary)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-text)]" : "hover:bg-[color:var(--tpl-card-strong)]"}`}
-                  >
-                    <span className="flex flex-wrap justify-between gap-2 font-medium">
-                      {service.name}
-                      <span>{money.format(service.priceCents / 100)}</span>
-                    </span>
-                    <span className="text-[color:var(--tpl-muted)]">{t("serviceDuration", { minutes: service.durationMinutes })}</span>
-                    {service.description ? <span className="text-[color:var(--tpl-muted)]">{service.description}</span> : null}
-                  </Link>
-                ))}
+                {services.map((service) => {
+                  const serviceName =
+                    catalogText(service.name, service.translations, locale, "name") ??
+                    service.name;
+                  const serviceDescription = catalogText(
+                    service.description,
+                    service.translations,
+                    locale,
+                    "description",
+                  );
+                  return (
+                    <Link
+                      key={service.id}
+                      href={`/reservar?service=${service.id}`}
+                      aria-current={service.id === selectedServiceId ? "step" : undefined}
+                      className={`flex min-h-11 flex-col gap-1 rounded-xl border border-[color:var(--tpl-control-border)] p-3 text-sm ${service.id === selectedServiceId ? "border-[color:var(--tpl-primary)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-text)]" : "hover:bg-[color:var(--tpl-card-strong)]"}`}
+                    >
+                      <span className="flex flex-wrap justify-between gap-2 font-medium">
+                        {serviceName}
+                        <span>{money.format(service.priceCents / 100)}</span>
+                      </span>
+                      <span className="text-[color:var(--tpl-muted)]">{t("serviceDuration", { minutes: service.durationMinutes })}</span>
+                      {serviceDescription ? <span className="text-[color:var(--tpl-muted)]">{serviceDescription}</span> : null}
+                    </Link>
+                  );
+                })}
               </div>
             )}
           </section>
@@ -324,24 +355,29 @@ export default async function PublicBookingPage({
                 {t("variantHeading")}
               </h2>
               <div className="grid gap-2 sm:grid-cols-2">
-                {selectedService.variants.map((variant) => (
-                  <Link
-                    key={variant.id}
-                    href={`/reservar?service=${selectedService.id}&variant=${variant.id}`}
-                    aria-current={variant.id === selectedVariant?.id ? "step" : undefined}
-                    className={`flex min-h-11 flex-col gap-1 rounded-xl border border-[color:var(--tpl-control-border)] p-3 text-sm ${variant.id === selectedVariant?.id ? "border-[color:var(--tpl-primary)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-text)]" : "hover:bg-[color:var(--tpl-card-strong)]"}`}
-                  >
-                    <span className="flex flex-wrap justify-between gap-2 font-medium">
-                      {variant.name}
-                      <span>{money.format((variant.priceCents ?? selectedService.priceCents) / 100)}</span>
-                    </span>
-                    <span className="text-[color:var(--tpl-muted)]">
-                      {t("serviceDuration", {
-                        minutes: variant.durationMinutes ?? selectedService.durationMinutes,
-                      })}
-                    </span>
-                  </Link>
-                ))}
+                {selectedService.variants.map((variant) => {
+                  const variantName =
+                    catalogText(variant.name, variant.translations, locale, "name") ??
+                    variant.name;
+                  return (
+                    <Link
+                      key={variant.id}
+                      href={`/reservar?service=${selectedService.id}&variant=${variant.id}`}
+                      aria-current={variant.id === selectedVariant?.id ? "step" : undefined}
+                      className={`flex min-h-11 flex-col gap-1 rounded-xl border border-[color:var(--tpl-control-border)] p-3 text-sm ${variant.id === selectedVariant?.id ? "border-[color:var(--tpl-primary)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-text)]" : "hover:bg-[color:var(--tpl-card-strong)]"}`}
+                    >
+                      <span className="flex flex-wrap justify-between gap-2 font-medium">
+                        {variantName}
+                        <span>{money.format((variant.priceCents ?? selectedService.priceCents) / 100)}</span>
+                      </span>
+                      <span className="text-[color:var(--tpl-muted)]">
+                        {t("serviceDuration", {
+                          minutes: variant.durationMinutes ?? selectedService.durationMinutes,
+                        })}
+                      </span>
+                    </Link>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -351,10 +387,19 @@ export default async function PublicBookingPage({
               <h2 id="staff-heading" className="tpl-display text-3xl text-[color:var(--tpl-text)]">{t("staffHeading")}</h2>
               {!allowSelection && allowAssignment ? (
                 <p className="text-sm text-[color:var(--tpl-muted)]">{t("autoStaff")}</p>
-              ) : eligibleStaff.length === 0 ? (
+              ) : eligibleStaff.length === 0 && !resourceOnlyAvailable ? (
                 <p className="text-sm text-[color:var(--tpl-muted)]">{t("staffEmpty")}</p>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2">
+                  {resourceOnlyAvailable ? (
+                    <Link
+                      href={`/reservar?service=${selectedService.id}${selectedVariant ? `&variant=${selectedVariant.id}` : ""}&staff=resource`}
+                      aria-current={staffChoice === "resource" ? "step" : undefined}
+                      className={`inline-flex min-h-11 items-center rounded-xl border border-[color:var(--tpl-control-border)] px-3 text-sm ${staffChoice === "resource" ? "border-[color:var(--tpl-primary)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-text)]" : "hover:bg-[color:var(--tpl-card-strong)]"}`}
+                    >
+                      {t("resourceOnly")}
+                    </Link>
+                  ) : null}
                   {allowAssignment ? (
                     <Link
                       href={`/reservar?service=${selectedService.id}${selectedVariant ? `&variant=${selectedVariant.id}` : ""}&staff=any`}
@@ -376,7 +421,7 @@ export default async function PublicBookingPage({
                   ))}
                 </div>
               )}
-              {!allowSelection && !allowAssignment ? (
+              {!allowSelection && !allowAssignment && !resourceOnlyAvailable ? (
                 <p className="text-sm text-[color:var(--tpl-danger)]">{t("staffSelectionError")}</p>
               ) : null}
             </section>
@@ -424,9 +469,11 @@ export default async function PublicBookingPage({
                         className={`inline-flex min-h-11 flex-col items-center justify-center rounded-xl border border-[color:var(--tpl-control-border)] px-2 py-1 text-sm ${selectedSlot?.staffId === slot.staffId && slotTime === label ? "border-[color:var(--tpl-primary)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-text)]" : "hover:bg-[color:var(--tpl-card-strong)]"}`}
                       >
                         <span className="font-medium">{label}</span>
-                        {staffChoice === "any" ? (
+                        {staffChoice === "any" || staffChoice === "resource" ? (
                           <span className="max-w-full truncate text-xs text-[color:var(--tpl-muted)]">
-                            {staffNames.get(slot.staffId) ?? t("professionalFallback")}
+                            {staffChoice === "resource"
+                              ? t("resourceOnly")
+                              : staffNames.get(slot.staffId) ?? t("professionalFallback")}
                           </span>
                         ) : null}
                       </Link>
@@ -447,13 +494,31 @@ export default async function PublicBookingPage({
               <h2 id="confirm-heading" className="tpl-display text-3xl text-[color:var(--tpl-text)]">{t("confirmHeading")}</h2>
               <div className="rounded-md bg-[color:var(--tpl-card)] p-3 text-sm">
                 <p className="font-medium">
-                  {selectedService.name}
-                  {selectedVariant ? ` · ${selectedVariant.name}` : ""}
+                  {catalogText(
+                    selectedService.name,
+                    selectedService.translations,
+                    locale,
+                    "name",
+                  ) ?? selectedService.name}
+                  {selectedVariant
+                    ? ` · ${
+                        catalogText(
+                          selectedVariant.name,
+                          selectedVariant.translations,
+                          locale,
+                          "name",
+                        ) ?? selectedVariant.name
+                      }`
+                    : ""}
                 </p>
                 <p>
                   {dayName(date, locale, "long")} {formatCalendarDate(date, locale)} · {slotTime}
                 </p>
-                <p>{staffNames.get(selectedSlot.staffId)}</p>
+                <p>
+                  {selectedSlot.staffId === "resource"
+                    ? t("resourceOnly")
+                    : staffNames.get(selectedSlot.staffId)}
+                </p>
                 <p>
                   {money.format(
                     (selectedVariant?.priceCents ?? selectedService.priceCents) / 100,

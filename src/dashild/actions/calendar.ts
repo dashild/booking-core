@@ -27,6 +27,7 @@ import type {
   CalendarView,
 } from "../../domain/calendar-events";
 import { BookingError, createBooking } from "../../domain/bookings";
+import { createResourceOnlyBooking } from "../../domain/resources";
 import { localTimeToInstant } from "../../domain/availability";
 import { createCustomerWithContacts } from "../../domain/customer-contacts";
 import { normalizeOptionalEmail, normalizePhone } from "../../domain/phone";
@@ -47,6 +48,17 @@ const adminBookingSchema = z.object({
   serviceId: z.string().min(1),
   variantId: z.string().trim().max(64).optional().default(""),
   staffId: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  source: z.enum(["manual", "phone", "whatsapp", "walk_in"]),
+  customerNotes: z.string().trim().max(2000),
+  internalNotes: z.string().trim().max(2000),
+});
+
+const resourceOnlyBookingSchema = z.object({
+  customerId: z.string().min(1),
+  serviceId: z.string().min(1),
+  variantId: z.string().trim().max(64).optional().default(""),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   source: z.enum(["manual", "phone", "whatsapp", "walk_in"]),
@@ -599,6 +611,71 @@ export async function createAdminBooking(formData: FormData): Promise<void> {
       serviceId: input.serviceId,
       variantId: input.variantId || null,
       staffId: input.staffId,
+      startsAt: localTimeToInstant(input.date, minute, timezone),
+      source: input.source,
+      customerNotes: input.customerNotes || null,
+      internalNotes: input.internalNotes || null,
+      actor: { type: "admin", userId: user.id, channel: "panel" },
+    });
+    kickNotificationOutbox();
+    redirect(`/dashboard/calendar?view=day&date=${input.date}&created=${booking.reference}`);
+  } catch (error) {
+    if (error instanceof BookingError) back(input.date, error.message);
+    throw error;
+  }
+}
+
+export async function createResourceOnlyAdminBooking(formData: FormData): Promise<void> {
+  const user = await getCurrentUser();
+  if (!user) throw new Error("No autenticado.");
+  if (!currentUserCan(user, "booking.create")) {
+    throw new Error("Sin permiso para crear reservas.");
+  }
+  const rawDate = String(formData.get("date") ?? "");
+  const security = await calendarSecurityGuard(user);
+  if (security) {
+    back(
+      /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : "",
+      security.message ?? "Confirma tu identidad para continuar.",
+    );
+  }
+  if (isDemoMode()) {
+    assertDemoDatabaseIsolation();
+    const limited = await isDemoRateLimited(
+      DEMO_PANEL_WRITE_BUDGET.scope,
+      DEMO_PANEL_WRITE_BUDGET.limit,
+      DEMO_PANEL_WRITE_BUDGET.windowMs,
+    );
+    if (limited) {
+      back(
+        /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : "",
+        "La demo pública limita los cambios por IP. Inténtalo de nuevo en unos minutos.",
+      );
+    }
+  }
+  const parsed = resourceOnlyBookingSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    back(/^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : "", "Revisa los datos de la reserva de recurso.");
+  }
+  const input = parsed.data;
+  if (
+    (input.customerNotes || input.internalNotes) &&
+    !currentUserCan(user, "booking.edit_notes")
+  ) {
+    back(input.date, "No tienes permiso para editar las notas de la reserva.");
+  }
+  const settings = await prisma.businessSettings.findUnique({
+    where: { id: 1 },
+    select: { timezone: true },
+  });
+  const timezone = settings?.timezone ?? "Europe/Madrid";
+  const minute = parseTimeInput(input.time);
+  if (minute === null) back(input.date, "La hora no es válida.");
+  try {
+    const booking = await createResourceOnlyBooking({
+      customerId: input.customerId,
+      serviceId: input.serviceId,
+      variantId: input.variantId || null,
       startsAt: localTimeToInstant(input.date, minute, timezone),
       source: input.source,
       customerNotes: input.customerNotes || null,

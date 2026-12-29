@@ -4,6 +4,16 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { waitForReactHydration } from "./helpers/hydration";
 
+function nextOpenDate(): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + 1);
+  // Norte abre de martes a sábado; evita domingo (0) y lunes (1).
+  while (date.getUTCDay() === 0 || date.getUTCDay() === 1) {
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+  return date.toISOString().slice(0, 10);
+}
+
 async function signInOwner(page: Page) {
   const email = process.env.E2E_OWNER_EMAIL;
   const password = process.env.E2E_OWNER_PASSWORD;
@@ -36,10 +46,22 @@ test("Catálogo: categoría, variante con override 0/hereda, StaffService y pack
   const categoryForm = page.locator("#category-form");
   await categoryForm.locator('input[name="name"]').fill(categoryName);
   await categoryForm.locator('input[name="slug"]').fill(categorySlug);
+  await categoryForm.locator('input[name="translationEnName"]').fill("E2E category");
   await waitForReactHydration(page, '#category-form input[name="slug"]');
   await categoryForm.getByRole("button", { name: "Crear categoría" }).click();
   await expect(page).toHaveURL(/\/dashboard\/catalog\?saved=1$/);
   await expect(page.getByText(categoryName)).toBeVisible();
+  await page
+    .locator("li")
+    .filter({ hasText: categoryName })
+    .first()
+    .getByRole("link", { name: "Editar", exact: true })
+    .click();
+  await expect(page).toHaveURL(/editCategory=/);
+  await expect(
+    page.locator('#category-form input[name="translationEnName"]'),
+  ).toHaveValue("E2E category");
+  await page.goto("/dashboard/catalog");
 
   const variantForm = page.locator("#variant-form");
   const serviceSelect = variantForm.locator('select[name="serviceId"]');
@@ -53,6 +75,7 @@ test("Catálogo: categoría, variante con override 0/hereda, StaffService y pack
   await variantForm.locator('input[name="name"]').fill(variantName);
   await variantForm.locator('input[name="slug"]').fill(variantSlug);
   await variantForm.locator('input[name="priceCents"]').fill("0");
+  await variantForm.locator('input[name="translationEnName"]').fill("E2E variant");
   await waitForReactHydration(page, '#variant-form input[name="priceCents"]');
   await variantForm.getByRole("button", { name: "Crear variante" }).click();
   await expect(page).toHaveURL(/\/dashboard\/catalog\?saved=1$/);
@@ -70,6 +93,9 @@ test("Catálogo: categoría, variante con override 0/hereda, StaffService y pack
     page.getByRole("heading", { name: `Editar variante ${variantName}` }),
   ).toBeVisible();
   await waitForReactHydration(page, '#variant-form input[name="priceCents"]');
+  await expect(
+    page.locator('#variant-form input[name="translationEnName"]'),
+  ).toHaveValue("E2E variant");
   await page.locator("#variant-form").locator('input[name="slug"]').fill(variantSlug);
   await page
     .locator("#variant-form")
@@ -163,11 +189,13 @@ test("Recursos: recurso compartido, grupo, requisito, bloqueo y persistencia", a
   await resourceForm.locator('input[name="slug"]').fill(resourceSlug);
   await resourceForm.locator('select[name="kind"]').selectOption("shared");
   await resourceForm.locator('input[name="capacity"]').fill("3");
+  await resourceForm.locator('input[name="visibleToCustomer"]').check();
   await waitForReactHydration(page, '#resource-form input[name="capacity"]');
   await resourceForm.getByRole("button", { name: "Crear recurso" }).click();
   await expect(page).toHaveURL(/\/dashboard\/resources\?saved=1$/);
   const resourceRow = page.locator("li").filter({ hasText: resourceName }).first();
   await expect(resourceRow).toContainText("compartido (capacidad 3)");
+  await expect(resourceRow).toContainText("visible al cliente sí");
 
   const groupForm = page.locator("#group-form");
   await groupForm.locator('input[name="name"]').fill(groupName);
@@ -185,7 +213,7 @@ test("Recursos: recurso compartido, grupo, requisito, bloqueo y persistencia", a
   const requirements = page.locator('section[aria-labelledby="requirements-heading"]');
   const requirementForm = requirements.locator("form").last();
   const serviceSelect = requirementForm.locator('select[name="serviceId"]');
-  const serviceOption = serviceSelect.locator("option").nth(1);
+  const serviceOption = serviceSelect.locator("option").nth(2);
   const serviceId = await serviceOption.getAttribute("value");
   expect(serviceId).toBeTruthy();
   const serviceLabel = (await serviceOption.textContent())?.trim() ?? "";
@@ -216,6 +244,76 @@ test("Recursos: recurso compartido, grupo, requisito, bloqueo y persistencia", a
   await expect(blockRow).toContainText(resourceName);
   await expect(blockRow).toContainText("mantenimiento");
 
+  const date = nextOpenDate();
+  await page.goto("/dashboard/calendar");
+  await page.locator("#resource-booking-create summary").click();
+  const resourceBookingForm = page.locator("#resource-booking-create form");
+  const customerSelect = resourceBookingForm.locator('select[name="customerId"]');
+  const customerId = await customerSelect.locator("option").nth(1).getAttribute("value");
+  expect(customerId).toBeTruthy();
+  await customerSelect.selectOption(customerId!);
+  await resourceBookingForm.locator('select[name="serviceId"]').selectOption({
+    label: serviceLabel,
+  });
+  await resourceBookingForm.locator('input[name="date"]').fill(date);
+  await resourceBookingForm.locator('input[name="time"]').fill("10:00");
+  await resourceBookingForm
+    .getByRole("button", { name: "Crear reserva de recurso" })
+    .click();
+  await expect(page).toHaveURL(/created=BK-/);
+
+  await page.goto("/dashboard/settings?tab=booking");
+  const bookingSettingsForm = page
+    .locator("form")
+    .filter({
+      has: page.getByRole("button", {
+        name: "Guardar configuración de reservas",
+        exact: true,
+      }),
+    })
+    .first();
+  const resourceOnlyToggle = bookingSettingsForm.locator(
+    'input[name="allowResourceOnlyPublicBooking"]',
+  );
+  if (!(await resourceOnlyToggle.isChecked())) await resourceOnlyToggle.check();
+  await bookingSettingsForm
+    .getByRole("button", { name: "Guardar configuración de reservas", exact: true })
+    .click();
+  await expect(page).toHaveURL(/tab=booking&saved=1$/);
+
+  await page.goto("/reservar");
+  await page
+    .getByRole("link", { name: new RegExp(serviceLabel) })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("link", { name: "Sin profesional (solo recurso)" }),
+  ).toBeVisible();
+  await page
+    .getByRole("link", { name: "Sin profesional (solo recurso)" })
+    .click();
+  await expect(page).toHaveURL(/staff=resource/);
+  const dateForm = page.locator('section[aria-labelledby="date-heading"] form');
+  await dateForm.locator('input[name="date"]').fill(date);
+  await dateForm.getByRole("button", { name: "Ver horas", exact: true }).click();
+  const firstSlot = page
+    .locator('section[aria-labelledby="date-heading"] a[href*="time="]')
+    .first();
+  await expect(firstSlot).toBeVisible();
+  await firstSlot.click();
+  await expect(
+    page.locator('section[aria-labelledby="confirm-heading"]'),
+  ).toBeVisible();
+  const confirmForm = page.locator('form:has(input[name="serviceId"])').last();
+  const phoneInput = confirmForm.locator('input[name="phone"]');
+  if (await phoneInput.count()) await phoneInput.fill("+34600111222");
+  const emailInput = confirmForm.locator('input[name="email"]');
+  if (await emailInput.count()) await emailInput.fill("recurso-e2e@example.test");
+  await confirmForm.locator('input[name="privacyAccepted"]').check();
+  await confirmForm.locator('button[type="submit"]').click();
+  await expect(page).toHaveURL(/\/(reservar\/confirmacion|cuenta\/citas\/)/);
+
+  await page.goto("/dashboard/resources");
   await page.reload();
   await expect(
     page.locator("li").filter({ hasText: resourceName }).first(),
@@ -245,6 +343,23 @@ test("Variante de servicio: alta en catálogo y selector en la reserva pública"
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard\/services(?:\?flash=saved)?$/);
 
+  await page.goto("/dashboard/catalog");
+  const serviceRow = page.locator("li").filter({ hasText: serviceName }).first();
+  await serviceRow.getByRole("link", { name: "Editar", exact: true }).click();
+  await expect(page).toHaveURL(/editService=/);
+  await waitForReactHydration(page, '#service-form input[name="priceCents"]');
+  await page.locator("#service-form input[name=\"translationEnName\"]").fill("E2E service EN");
+  await page
+    .locator('#service-form select[name="policyAllowCancellation"]')
+    .selectOption("false");
+  await page
+    .locator('#service-form input[name="policyCancellationMinutes"]')
+    .fill("120");
+  await page
+    .locator("#service-form")
+    .getByRole("button", { name: "Guardar servicio", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/dashboard\/catalog\?saved=1$/);
   await page.goto("/dashboard/catalog");
   const variantForm = page.locator("#variant-form");
   await variantForm

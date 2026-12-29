@@ -89,7 +89,8 @@
       "currency": "Currency",
       "createdAt": "Created",
       "updatedAt": "Updated",
-      "actions": "Actions"
+      "actions": "Actions",
+      "resource": "Resource"
     },
     "language": {
       "label": "Language",
@@ -289,7 +290,8 @@
         "generic": "The booking could not be completed. Please try again."
       },
       "registeredRestricted": "Public bookings are not available for registered accounts at the moment.",
-      "variantHeading": "Variant"
+      "variantHeading": "Variant",
+      "resourceOnly": "No professional (resource only)"
     },
     "confirmation": {
       "title": "Booking confirmed",
@@ -323,7 +325,8 @@
       "pendingReviewHint": "The business will review the booking and confirm it.",
       "saveReferenceHint": "Keep your reference to identify yourself when you arrive.",
       "bookAnother": "Book another appointment",
-      "accessAccount": "Access my account"
+      "accessAccount": "Access my account",
+      "resource": "Resource"
     },
     "legal": {
       "eyebrow": "Legal information",
@@ -563,7 +566,8 @@
         "status": "Status",
         "date": "Date",
         "estimatedPrice": "Estimated price",
-        "notes": "Notes for the business"
+        "notes": "Notes for the business",
+        "resource": "Resource"
       },
       "statuses": {
         "pending": "Pending",
@@ -633,7 +637,8 @@
         "unassigned": "No professional assigned",
         "price": "Price",
         "manage": "Manage appointment",
-        "detail": "View details"
+        "detail": "View details",
+        "resource": "Resource"
       },
       "cancelDialog": {
         "trigger": "Cancel appointment",

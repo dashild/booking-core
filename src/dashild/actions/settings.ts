@@ -140,6 +140,7 @@ export async function updateBookingSettings(formData: FormData): Promise<void> {
   await guardDemoWrite("booking");
   const parsed = bookingSettingsSchema.safeParse({
     onlineBooking: checkboxValue(formData, "onlineBooking"),
+    allowResourceOnlyPublicBooking: checkboxValue(formData, "allowResourceOnlyPublicBooking"),
     allowGuests: checkboxValue(formData, "allowGuests"),
     publicRegistration: checkboxValue(formData, "publicRegistration"),
     publicBookingMode: formData.get("publicBookingMode") ?? "both",
