@@ -1066,14 +1066,15 @@ async function runE2e(cliArgs: string[]): Promise<number> {
     const playwright = join(ROOT, "node_modules", ".bin", "playwright");
     const results = await Promise.all(
       bases.map(async (entry, index) => {
-        const shardArgs =
-          shards > 1 && !cliArgs.some((arg) => arg.startsWith("--shard"))
-            ? [`--shard=${index + 1}/${shards}`]
-            : [];
+        const hasShardArg = cliArgs.some((arg) => arg.startsWith("--shard"));
+        const shardArgs = shards > 1 && !hasShardArg ? [`--shard=${index + 1}/${shards}`] : [];
+        const outputArgs = shards > 1
+          ? [`--output=${join(LOG_DIR, `playwright-shard-${index + 1}`)}`]
+          : [];
         const result = await runCommand(
           shards > 1 ? `e2e-w${index + 1}` : "e2e",
           playwright,
-          ["test", ...shardArgs, ...cliArgs],
+          ["test", ...shardArgs, ...outputArgs, ...cliArgs],
           {
             env: {
               ...process.env,

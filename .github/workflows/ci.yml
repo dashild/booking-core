@@ -167,6 +167,7 @@ jobs:
             ci-logs/e2e.log
             ci-logs/e2e-cross-browser.log
             .test-logs/**
+          include-hidden-files: true
           if-no-files-found: warn
 
   reference-node:
@@ -205,9 +206,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.5.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm prisma migrate deploy
       - run: pnpm owner:create
@@ -218,6 +216,8 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y postgresql-client
           fi
+          pg_dump --version
+          pg_restore --version
       - name: Unitarias con Node (referencia)
         run: |
           set -o pipefail
@@ -235,6 +235,7 @@ jobs:
             ci-logs/node-unit.log
             ci-logs/node-integration.log
             .test-logs/**
+          include-hidden-files: true
           if-no-files-found: warn
 
   template-centro-build:
