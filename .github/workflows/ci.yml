@@ -23,7 +23,7 @@ jobs:
         image: postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084 # postgres:16 (índice multiarch)
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
+          POSTGRES_PASSWORD: ci_only_postgres_2026
           POSTGRES_DB: booking_core_testing
         ports:
           - 5432:5432
@@ -33,8 +33,10 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/booking_core_testing
-      DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:5432/booking_core_testing
+      DATABASE_URL: postgresql://postgres:ci_only_postgres_2026@127.0.0.1:5432/booking_core_testing
+      DIRECT_URL: postgresql://postgres:ci_only_postgres_2026@127.0.0.1:5432/booking_core_testing
+      PG_DUMP_BIN: /usr/lib/postgresql/16/bin/pg_dump
+      PG_RESTORE_BIN: /usr/lib/postgresql/16/bin/pg_restore
       BETTER_AUTH_SECRET: ci-secret-for-tests-only-please-change-1234567890
       BETTER_AUTH_URL: http://127.0.0.1:3118
       EMAIL_OUTBOX: .local-mail
@@ -66,14 +68,14 @@ jobs:
         run: |
           pnpm ops:version --human
           pnpm ops:doctor --human
-      - name: Asegurar pg_dump/pg_restore para tests de ops
+      - name: Asegurar pg_dump/pg_restore PG16 para tests de ops
         run: |
-          if ! command -v pg_dump >/dev/null || ! command -v pg_restore >/dev/null; then
+          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ] || [ ! -x /usr/lib/postgresql/16/bin/pg_restore ]; then
             sudo apt-get update
-            sudo apt-get install -y postgresql-client
+            sudo apt-get install -y postgresql-client-16
           fi
-          pg_dump --version
-          pg_restore --version
+          /usr/lib/postgresql/16/bin/pg_dump --version
+          /usr/lib/postgresql/16/bin/pg_restore --version
       - run: pnpm dashild doctor
       - run: pnpm lint
       - run: pnpm typecheck
@@ -179,7 +181,7 @@ jobs:
         image: postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084 # postgres:16 (índice multiarch)
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
+          POSTGRES_PASSWORD: ci_only_postgres_2026
           POSTGRES_DB: booking_core_testing
         ports:
           - 5432:5432
@@ -189,8 +191,10 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/booking_core_testing
-      DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:5432/booking_core_testing
+      DATABASE_URL: postgresql://postgres:ci_only_postgres_2026@127.0.0.1:5432/booking_core_testing
+      DIRECT_URL: postgresql://postgres:ci_only_postgres_2026@127.0.0.1:5432/booking_core_testing
+      PG_DUMP_BIN: /usr/lib/postgresql/16/bin/pg_dump
+      PG_RESTORE_BIN: /usr/lib/postgresql/16/bin/pg_restore
       BETTER_AUTH_SECRET: ci-secret-for-tests-only-please-change-1234567890
       BETTER_AUTH_URL: http://127.0.0.1:3118
       EMAIL_OUTBOX: .local-mail
@@ -210,14 +214,14 @@ jobs:
       - run: pnpm prisma migrate deploy
       - run: pnpm owner:create
       - run: mkdir -p ci-logs
-      - name: Asegurar pg_dump/pg_restore para tests de ops
+      - name: Asegurar pg_dump/pg_restore PG16 para tests de ops
         run: |
-          if ! command -v pg_dump >/dev/null || ! command -v pg_restore >/dev/null; then
+          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ] || [ ! -x /usr/lib/postgresql/16/bin/pg_restore ]; then
             sudo apt-get update
-            sudo apt-get install -y postgresql-client
+            sudo apt-get install -y postgresql-client-16
           fi
-          pg_dump --version
-          pg_restore --version
+          /usr/lib/postgresql/16/bin/pg_dump --version
+          /usr/lib/postgresql/16/bin/pg_restore --version
       - name: Unitarias con Node (referencia)
         run: |
           set -o pipefail
@@ -247,7 +251,7 @@ jobs:
         image: postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084 # postgres:16 (índice multiarch)
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
+          POSTGRES_PASSWORD: ci_only_postgres_2026
           POSTGRES_DB: booking_core_testing
         ports:
           - 5432:5432
@@ -257,8 +261,8 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/booking_core_testing
-      DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:5432/booking_core_testing
+      DATABASE_URL: postgresql://postgres:ci_only_postgres_2026@127.0.0.1:5432/booking_core_testing
+      DIRECT_URL: postgresql://postgres:ci_only_postgres_2026@127.0.0.1:5432/booking_core_testing
       BETTER_AUTH_SECRET: ci-secret-for-tests-only-please-change-1234567890
       BETTER_AUTH_URL: http://127.0.0.1:3118
       EMAIL_OUTBOX: .local-mail
