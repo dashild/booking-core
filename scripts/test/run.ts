@@ -1011,7 +1011,9 @@ async function runE2e(cliArgs: string[]): Promise<number> {
       const dbName = shardDbNames[index]!;
       const dbUrl = withDatabaseName(baseDb.url, dbName);
       const port = await findFreePort(preferredPort + index);
-      const baseUrl = `http://127.0.0.1:${port}`;
+      // WebAuthn exige un dominio como RP ID: `localhost` es válido, una IP
+      // literal (127.0.0.1) no. El servidor sigue escuchando solo en loopback.
+      const baseUrl = `http://localhost:${port}`;
       const serverLog = join(LOG_DIR, `e2e-server${shards > 1 ? `-w${index + 1}` : ""}.log`);
       const serverStream = createWriteStream(serverLog, { flags: "w" });
       const nextBin = join(ROOT, "node_modules", ".bin", "next");
