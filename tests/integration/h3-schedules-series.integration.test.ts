@@ -14,7 +14,13 @@ import {
   createScheduleException,
   createScheduleRule,
   createScheduleSeason,
+  deleteScheduleException,
+  deleteScheduleRule,
+  deleteScheduleSeason,
   loadEffectiveScheduleWindows,
+  updateScheduleException,
+  updateScheduleRule,
+  updateScheduleSeason,
 } from "../../src/domain/h3-schedules";
 import {
   cancelSeriesOccurrences,
@@ -279,6 +285,132 @@ test("H3 horarios: regla, temporada y excepción de fecha; impacto detectado sin
     assert.equal(after.commercialStatus, "pending");
     assert.equal(after.fulfillmentStatus, "scheduled");
   } finally {
+    await f.cleanup();
+  }
+});
+
+test("BC-AVL-01 gestión: editar y eliminar reglas, temporadas y excepciones con auditoría y permisos", async () => {
+  const f = await setup();
+  const limited = await prisma.user.create({
+    data: {
+      id: randomUUID(),
+      name: "Limited schedule user",
+      email: `limited-schedule-${f.suffix}@example.test`,
+      emailVerified: true,
+      role: "staff",
+    },
+    select: { id: true },
+  });
+  try {
+    const rule = await createScheduleRule({
+      scopeType: "STAFF",
+      staffId: f.staffId,
+      dayOfWeek: f.dayOfWeek,
+      opensMinute: 10 * 60,
+      closesMinute: 14 * 60,
+      actorUserId: f.owner.id,
+    });
+    await assert.rejects(
+      () =>
+        updateScheduleRule({
+          id: rule.id,
+          scopeType: "BUSINESS",
+          dayOfWeek: f.dayOfWeek,
+          opensMinute: 9 * 60,
+          closesMinute: 12 * 60,
+          actorUserId: limited.id,
+        }),
+      /permiso|permission/i,
+    );
+    const updatedRule = await updateScheduleRule({
+      id: rule.id,
+      scopeType: "BUSINESS",
+      dayOfWeek: f.dayOfWeek,
+      opensMinute: 9 * 60,
+      closesMinute: 13 * 60,
+      active: false,
+      actorUserId: f.owner.id,
+    });
+    assert.equal(updatedRule.scopeType, "BUSINESS");
+    assert.equal(updatedRule.staffId, null);
+    assert.equal(updatedRule.opensMinute, 9 * 60);
+    assert.equal(updatedRule.closesMinute, 13 * 60);
+    assert.equal(updatedRule.active, false);
+    assert.ok(
+      await prisma.auditEvent.count({
+        where: { entityType: "ScheduleRule", entityId: rule.id, eventType: "schedule.updated" },
+      }) >= 1,
+    );
+    await deleteScheduleRule({ id: rule.id, actorUserId: f.owner.id });
+    assert.equal(await prisma.scheduleRule.findUnique({ where: { id: rule.id } }), null);
+
+    const season = await createScheduleSeason({
+      name: "Temporada gestión",
+      scopeType: "STAFF",
+      staffId: f.staffId,
+      startsOn: f.date,
+      endsOn: f.date,
+      weekly: [{ dayOfWeek: f.dayOfWeek, opensMinute: 660, closesMinute: 780 }],
+      actorUserId: f.owner.id,
+    });
+    const updatedSeason = await updateScheduleSeason({
+      id: season.id,
+      name: "Temporada gestión editada",
+      scopeType: "STAFF",
+      staffId: f.staffId,
+      startsOn: f.date,
+      endsOn: f.date,
+      weekly: [
+        { dayOfWeek: f.dayOfWeek, opensMinute: 600, closesMinute: 720 },
+        { dayOfWeek: f.dayOfWeek, opensMinute: 900, closesMinute: 1020 },
+      ],
+      active: false,
+      actorUserId: f.owner.id,
+    });
+    assert.equal(updatedSeason.name, "Temporada gestión editada");
+    assert.equal(updatedSeason.active, false);
+    assert.equal(Array.isArray(updatedSeason.weekly) ? updatedSeason.weekly.length : 0, 2);
+    assert.ok(
+      await prisma.auditEvent.count({
+        where: { entityType: "ScheduleSeason", entityId: season.id, eventType: "schedule.updated" },
+      }) >= 1,
+    );
+    await deleteScheduleSeason({ id: season.id, actorUserId: f.owner.id });
+    assert.equal(await prisma.scheduleSeason.findUnique({ where: { id: season.id } }), null);
+
+    const exception = await createScheduleException({
+      scopeType: "STAFF",
+      staffId: f.staffId,
+      date: f.date,
+      kind: "closed",
+      reason: "Cierre puntual",
+      actorUserId: f.owner.id,
+    });
+    const updatedException = await updateScheduleException({
+      id: exception.id,
+      scopeType: "STAFF",
+      staffId: f.staffId,
+      date: f.date,
+      kind: "open",
+      opensMinute: 690,
+      closesMinute: 750,
+      reason: "Apertura puntual editada",
+      active: true,
+      actorUserId: f.owner.id,
+    });
+    assert.equal(updatedException.kind, "open");
+    assert.equal(updatedException.opensMinute, 690);
+    assert.equal(updatedException.closesMinute, 750);
+    assert.equal(updatedException.reason, "Apertura puntual editada");
+    assert.ok(
+      await prisma.auditEvent.count({
+        where: { entityType: "ScheduleException", entityId: exception.id, eventType: "schedule.updated" },
+      }) >= 2,
+    );
+    await deleteScheduleException({ id: exception.id, actorUserId: f.owner.id });
+    assert.equal(await prisma.scheduleException.findUnique({ where: { id: exception.id } }), null);
+  } finally {
+    await prisma.user.deleteMany({ where: { id: limited.id } });
     await f.cleanup();
   }
 });

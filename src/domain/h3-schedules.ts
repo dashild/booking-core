@@ -652,3 +652,343 @@ export async function analyzeScheduleImpact(input: {
   }
   return { checkedAt: now, date: input.date, impacted: impact };
 }
+
+function normalizedScope(input: {
+  scopeType: "BUSINESS" | "STAFF" | "RESOURCE";
+  staffId?: string | null;
+  resourceId?: string | null;
+}): { scopeType: "BUSINESS" | "STAFF" | "RESOURCE"; staffId: string | null; resourceId: string | null } {
+  if (input.scopeType === "STAFF") {
+    const staffId = input.staffId?.trim();
+    if (!staffId) {
+      throw new BookingError("Selecciona un profesional para el ámbito indicado.", "invalid");
+    }
+    return { scopeType: "STAFF", staffId, resourceId: null };
+  }
+  if (input.scopeType === "RESOURCE") {
+    const resourceId = input.resourceId?.trim();
+    if (!resourceId) {
+      throw new BookingError("Selecciona un recurso para el ámbito indicado.", "invalid");
+    }
+    return { scopeType: "RESOURCE", staffId: null, resourceId };
+  }
+  return { scopeType: "BUSINESS", staffId: null, resourceId: null };
+}
+
+async function assertScopeReferences(
+  tx: Prisma.TransactionClient,
+  scope: { scopeType: string; staffId: string | null; resourceId: string | null },
+): Promise<void> {
+  if (scope.staffId) {
+    const staff = await tx.staff.findUnique({ where: { id: scope.staffId }, select: { id: true } });
+    if (!staff) throw new BookingError("El profesional indicado no existe.", "invalid");
+  }
+  if (scope.resourceId) {
+    const resource = await tx.resource.findUnique({ where: { id: scope.resourceId }, select: { id: true } });
+    if (!resource) throw new BookingError("El recurso indicado no existe.", "invalid");
+  }
+}
+
+function assertTimeRange(opensMinute: number, closesMinute: number, label: string): void {
+  if (
+    !Number.isInteger(opensMinute) ||
+    !Number.isInteger(closesMinute) ||
+    opensMinute < 0 ||
+    closesMinute > 1440 ||
+    opensMinute >= closesMinute
+  ) {
+    throw new BookingError(`La franja de ${label} no es válida.`, "invalid");
+  }
+}
+
+export async function updateScheduleRule(input: {
+  id: string;
+  scopeType: "BUSINESS" | "STAFF" | "RESOURCE";
+  staffId?: string | null;
+  resourceId?: string | null;
+  dayOfWeek: number;
+  opensMinute: number;
+  closesMinute: number;
+  active?: boolean;
+  actorUserId: string;
+}) {
+  if (!Number.isInteger(input.dayOfWeek) || input.dayOfWeek < 0 || input.dayOfWeek > 6) {
+    throw new BookingError("El día de la regla no es válido.", "invalid");
+  }
+  assertTimeRange(input.opensMinute, input.closesMinute, "la regla semanal");
+  const scope = normalizedScope(input);
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "availability.manage");
+    const existing = await tx.scheduleRule.findUnique({ where: { id: input.id } });
+    if (!existing) throw new BookingError("Regla semanal no encontrada.", "invalid");
+    await assertScopeReferences(tx, scope);
+    const row = await tx.scheduleRule.update({
+      where: { id: existing.id },
+      data: {
+        scopeType: scope.scopeType,
+        staffId: scope.staffId,
+        resourceId: scope.resourceId,
+        dayOfWeek: input.dayOfWeek,
+        opensMinute: input.opensMinute,
+        closesMinute: input.closesMinute,
+        ...(input.active !== undefined ? { active: input.active } : {}),
+      },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.scheduleUpdated,
+      entityType: "ScheduleRule",
+      entityId: row.id,
+      actor: await resolveAuditActor(tx, { actorUserId: input.actorUserId, channel: "panel" }),
+      reason: "Regla semanal de horario editada",
+      oldValues: {
+        scopeType: existing.scopeType,
+        staffId: existing.staffId,
+        resourceId: existing.resourceId,
+        dayOfWeek: existing.dayOfWeek,
+        opensMinute: existing.opensMinute,
+        closesMinute: existing.closesMinute,
+        active: existing.active,
+      },
+      newValues: {
+        scopeType: row.scopeType,
+        staffId: row.staffId,
+        resourceId: row.resourceId,
+        dayOfWeek: row.dayOfWeek,
+        opensMinute: row.opensMinute,
+        closesMinute: row.closesMinute,
+        active: row.active,
+      },
+    });
+    return row;
+  });
+}
+
+export async function deleteScheduleRule(input: { id: string; actorUserId: string }) {
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "availability.manage");
+    const existing = await tx.scheduleRule.findUnique({ where: { id: input.id } });
+    if (!existing) throw new BookingError("Regla semanal no encontrada.", "invalid");
+    await tx.scheduleRule.delete({ where: { id: existing.id } });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.scheduleUpdated,
+      entityType: "ScheduleRule",
+      entityId: existing.id,
+      actor: await resolveAuditActor(tx, { actorUserId: input.actorUserId, channel: "panel" }),
+      reason: "Regla semanal de horario eliminada",
+      oldValues: {
+        scopeType: existing.scopeType,
+        staffId: existing.staffId,
+        resourceId: existing.resourceId,
+        dayOfWeek: existing.dayOfWeek,
+        opensMinute: existing.opensMinute,
+        closesMinute: existing.closesMinute,
+        active: existing.active,
+      },
+    });
+    return existing;
+  });
+}
+
+export async function updateScheduleException(input: {
+  id: string;
+  scopeType: "BUSINESS" | "STAFF" | "RESOURCE";
+  staffId?: string | null;
+  resourceId?: string | null;
+  date: string;
+  kind: "closed" | "open";
+  opensMinute?: number | null;
+  closesMinute?: number | null;
+  reason: string;
+  active?: boolean;
+  actorUserId: string;
+}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+    throw new BookingError("La fecha de la excepción no es válida.", "invalid");
+  }
+  const reason = input.reason.trim().slice(0, 500);
+  if (!reason) throw new BookingError("El motivo de la excepción es obligatorio.", "invalid");
+  if (input.kind === "open") {
+    if (typeof input.opensMinute !== "number" || typeof input.closesMinute !== "number") {
+      throw new BookingError("La apertura excepcional necesita apertura y cierre.", "invalid");
+    }
+    assertTimeRange(input.opensMinute, input.closesMinute, "la excepción");
+  }
+  const scope = normalizedScope(input);
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "availability.manage");
+    const existing = await tx.scheduleException.findUnique({ where: { id: input.id } });
+    if (!existing) throw new BookingError("Excepción de fecha no encontrada.", "invalid");
+    await assertScopeReferences(tx, scope);
+    const row = await tx.scheduleException.update({
+      where: { id: existing.id },
+      data: {
+        scopeType: scope.scopeType,
+        staffId: scope.staffId,
+        resourceId: scope.resourceId,
+        date: new Date(`${input.date}T00:00:00.000Z`),
+        kind: input.kind,
+        opensMinute: input.kind === "open" ? input.opensMinute ?? null : null,
+        closesMinute: input.kind === "open" ? input.closesMinute ?? null : null,
+        reason,
+        authorizedByUserId: input.actorUserId,
+        ...(input.active !== undefined ? { active: input.active } : {}),
+      },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.scheduleUpdated,
+      entityType: "ScheduleException",
+      entityId: row.id,
+      actor: await resolveAuditActor(tx, { actorUserId: input.actorUserId, channel: "panel" }),
+      reason,
+      oldValues: {
+        scopeType: existing.scopeType,
+        staffId: existing.staffId,
+        resourceId: existing.resourceId,
+        date: dateKey(existing.date),
+        kind: existing.kind,
+        opensMinute: existing.opensMinute,
+        closesMinute: existing.closesMinute,
+        active: existing.active,
+      },
+      newValues: {
+        scopeType: row.scopeType,
+        staffId: row.staffId,
+        resourceId: row.resourceId,
+        date: input.date,
+        kind: row.kind,
+        opensMinute: row.opensMinute,
+        closesMinute: row.closesMinute,
+        active: row.active,
+      },
+    });
+    return row;
+  });
+}
+
+export async function deleteScheduleException(input: { id: string; actorUserId: string }) {
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "availability.manage");
+    const existing = await tx.scheduleException.findUnique({ where: { id: input.id } });
+    if (!existing) throw new BookingError("Excepción de fecha no encontrada.", "invalid");
+    await tx.scheduleException.delete({ where: { id: existing.id } });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.scheduleUpdated,
+      entityType: "ScheduleException",
+      entityId: existing.id,
+      actor: await resolveAuditActor(tx, { actorUserId: input.actorUserId, channel: "panel" }),
+      reason: "Excepción de fecha eliminada",
+      oldValues: {
+        scopeType: existing.scopeType,
+        staffId: existing.staffId,
+        resourceId: existing.resourceId,
+        date: dateKey(existing.date),
+        kind: existing.kind,
+        opensMinute: existing.opensMinute,
+        closesMinute: existing.closesMinute,
+        active: existing.active,
+      },
+    });
+    return existing;
+  });
+}
+
+export async function updateScheduleSeason(input: {
+  id: string;
+  name: string;
+  scopeType: "BUSINESS" | "STAFF" | "RESOURCE";
+  staffId?: string | null;
+  resourceId?: string | null;
+  startsOn: string;
+  endsOn: string;
+  weekly: readonly WeeklyRangeLike[];
+  active?: boolean;
+  actorUserId: string;
+}) {
+  const name = input.name.trim().slice(0, 160);
+  if (!name) throw new BookingError("El nombre de la temporada es obligatorio.", "invalid");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startsOn) || !/^\d{4}-\d{2}-\d{2}$/.test(input.endsOn)) {
+    throw new BookingError("El rango de fechas de la temporada no es válido.", "invalid");
+  }
+  if (input.startsOn > input.endsOn) {
+    throw new BookingError("La temporada no puede terminar antes de empezar.", "invalid");
+  }
+  const weekly = weeklyFromSeason(input.weekly);
+  if (weekly.length !== input.weekly.length || weekly.length === 0) {
+    throw new BookingError("Las franjas semanales de la temporada no son válidas.", "invalid");
+  }
+  const scope = normalizedScope(input);
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "availability.manage");
+    const existing = await tx.scheduleSeason.findUnique({ where: { id: input.id } });
+    if (!existing) throw new BookingError("Temporada no encontrada.", "invalid");
+    await assertScopeReferences(tx, scope);
+    const row = await tx.scheduleSeason.update({
+      where: { id: existing.id },
+      data: {
+        name,
+        scopeType: scope.scopeType,
+        staffId: scope.staffId,
+        resourceId: scope.resourceId,
+        startsOn: new Date(`${input.startsOn}T00:00:00.000Z`),
+        endsOn: new Date(`${input.endsOn}T00:00:00.000Z`),
+        weekly: weekly as unknown as Prisma.InputJsonValue,
+        ...(input.active !== undefined ? { active: input.active } : {}),
+      },
+    });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.scheduleUpdated,
+      entityType: "ScheduleSeason",
+      entityId: row.id,
+      actor: await resolveAuditActor(tx, { actorUserId: input.actorUserId, channel: "panel" }),
+      reason: "Temporada de horario editada",
+      oldValues: {
+        name: existing.name,
+        scopeType: existing.scopeType,
+        staffId: existing.staffId,
+        resourceId: existing.resourceId,
+        startsOn: dateKey(existing.startsOn),
+        endsOn: dateKey(existing.endsOn),
+        weekly: weeklyFromSeason(existing.weekly),
+        active: existing.active,
+      },
+      newValues: {
+        name: row.name,
+        scopeType: row.scopeType,
+        staffId: row.staffId,
+        resourceId: row.resourceId,
+        startsOn: input.startsOn,
+        endsOn: input.endsOn,
+        weekly,
+        active: row.active,
+      },
+    });
+    return row;
+  });
+}
+
+export async function deleteScheduleSeason(input: { id: string; actorUserId: string }) {
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "availability.manage");
+    const existing = await tx.scheduleSeason.findUnique({ where: { id: input.id } });
+    if (!existing) throw new BookingError("Temporada no encontrada.", "invalid");
+    await tx.scheduleSeason.delete({ where: { id: existing.id } });
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.scheduleUpdated,
+      entityType: "ScheduleSeason",
+      entityId: existing.id,
+      actor: await resolveAuditActor(tx, { actorUserId: input.actorUserId, channel: "panel" }),
+      reason: "Temporada de horario eliminada",
+      oldValues: {
+        name: existing.name,
+        scopeType: existing.scopeType,
+        staffId: existing.staffId,
+        resourceId: existing.resourceId,
+        startsOn: dateKey(existing.startsOn),
+        endsOn: dateKey(existing.endsOn),
+        weekly: weeklyFromSeason(existing.weekly),
+        active: existing.active,
+      },
+    });
+    return existing;
+  });
+}

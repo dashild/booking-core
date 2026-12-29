@@ -304,3 +304,334 @@ test("H3 panel: acciones de sesión, serie, horario y lista de espera disponible
     await db.end();
   }
 });
+
+test("BC-AVL-01 panel Disponibilidad: CRUD de reglas, temporadas y excepciones con selectores e impacto", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await signInOwner(page);
+  const suffix = randomUUID().slice(0, 8);
+  const staffId = `e2e-avail-stf-${suffix}`;
+  const resourceId = `e2e-avail-res-${suffix}`;
+  const firstName = `Horario ${suffix}`;
+  const db = new Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+  const detailsWithSummary = (text: string) =>
+    page
+      .locator("details")
+      .filter({ has: page.locator("summary", { hasText: text }) })
+      .first();
+  try {
+    await db.query(
+      `INSERT INTO "Staff" ("id","firstName","lastName","updatedAt")
+       VALUES ($1,$2,'E2E',NOW())`,
+      [staffId, firstName],
+    );
+    await db.query(
+      `INSERT INTO "Resource" ("id","name","slug","kind","capacity","updatedAt")
+       VALUES ($1,$2,$3,'shared'::"ResourceKind",2,NOW())`,
+      [resourceId, `Recurso ${suffix}`, `e2e-avail-res-${suffix}`],
+    );
+
+    await page.goto(`/dashboard/availability?staffId=${staffId}`);
+
+    // Regla semanal: alta con selectores, edición (desactivar) y borrado.
+    const createRule = detailsWithSummary("Añadir regla semanal");
+    await createRule.locator("summary").click();
+    await createRule.getByLabel("Ámbito", { exact: true }).selectOption("STAFF");
+    await createRule
+      .getByLabel("Profesional", { exact: true })
+      .selectOption(staffId);
+    await createRule
+      .getByLabel("Día", { exact: true })
+      .selectOption("1");
+    await createRule
+      .getByLabel("Apertura", { exact: true })
+      .fill("09:00");
+    await createRule
+      .getByLabel("Cierre", { exact: true })
+      .fill("13:00");
+    await createRule.getByRole("button", { name: "Añadir regla", exact: true }).click();
+    await expect(page).toHaveURL(/saved=1/);
+    await expect
+      .poll(async () => {
+        const result = await db.query(
+          `SELECT "scopeType", "staffId", "resourceId", "dayOfWeek", "opensMinute", "closesMinute", "active"
+           FROM "ScheduleRule" WHERE "staffId" = $1 AND "dayOfWeek" = 1`,
+          [staffId],
+        );
+        return result.rows[0];
+      })
+      .toMatchObject({
+        scopeType: "STAFF",
+        staffId,
+        resourceId: null,
+        dayOfWeek: 1,
+        opensMinute: 540,
+        closesMinute: 780,
+        active: true,
+      });
+
+    const ruleItem = page
+      .locator("#horarios-avanzados li")
+      .filter({ hasText: `Profesional · ${firstName} E2E` })
+      .filter({ hasText: "09:00–13:00" })
+      .first();
+    await expect(ruleItem).toBeVisible();
+    await ruleItem.locator("summary", { hasText: "Editar regla" }).click();
+    const editRule = ruleItem.locator("form").filter({
+      has: page.getByRole("button", { name: "Guardar regla", exact: true }),
+    });
+    await editRule.getByLabel("Cierre", { exact: true }).fill("14:30");
+    await editRule.getByLabel("Regla activa", { exact: true }).uncheck();
+    await editRule.getByRole("button", { name: "Guardar regla", exact: true }).click();
+    await expect(page).toHaveURL(/saved=1/);
+    await expect
+      .poll(async () => {
+        const result = await db.query(
+          `SELECT "opensMinute", "closesMinute", "active" FROM "ScheduleRule" WHERE "staffId" = $1`,
+          [staffId],
+        );
+        return result.rows[0];
+      })
+      .toMatchObject({ opensMinute: 540, closesMinute: 870, active: false });
+
+    const editedRuleItem = page
+      .locator("#horarios-avanzados li")
+      .filter({ hasText: `Profesional · ${firstName} E2E` })
+      .filter({ hasText: "09:00–14:30" })
+      .first();
+    await editedRuleItem.locator("summary", { hasText: "Editar regla" }).click();
+    await editedRuleItem
+      .getByRole("button", { name: "Eliminar regla", exact: true })
+      .click();
+    await expect(page).toHaveURL(/saved=1/);
+    await expect
+      .poll(async () => {
+        const result = await db.query(
+          `SELECT count(*)::int AS count FROM "ScheduleRule" WHERE "staffId" = $1`,
+          [staffId],
+        );
+        return result.rows[0]?.count;
+      })
+      .toBe(0);
+
+    // Temporada: alta con franja semanal, edición y borrado.
+    const seasonName = `Temporada E2E ${suffix}`;
+    const createSeason = detailsWithSummary("Añadir temporada");
+    await createSeason.locator("summary").click();
+    await createSeason
+      .getByLabel("Nombre de la temporada", { exact: true })
+      .fill(seasonName);
+    await createSeason.getByLabel("Ámbito", { exact: true }).selectOption("STAFF");
+    await createSeason
+      .getByLabel("Profesional", { exact: true })
+      .selectOption(staffId);
+    await createSeason
+      .getByLabel("Inicio", { exact: true })
+      .fill("2027-01-04");
+    await createSeason
+      .getByLabel("Fin", { exact: true })
+      .fill("2027-01-10");
+    await createSeason.getByLabel("Lunes apertura 1", { exact: true }).fill("10:00");
+    await createSeason.getByLabel("Lunes cierre 1", { exact: true }).fill("14:00");
+    await createSeason
+      .getByLabel("Lunes apertura 2", { exact: true })
+      .fill("16:00");
+    await createSeason
+      .getByLabel("Lunes cierre 2", { exact: true })
+      .fill("19:00");
+    await createSeason.getByRole("button", { name: "Añadir temporada", exact: true }).click();
+    await expect(page).toHaveURL(/saved=1/);
+    await expect
+      .poll(async () => {
+        const result = await db.query(
+          `SELECT "name", "startsOn"::text AS starts, "endsOn"::text AS ends, "weekly", "active"
+           FROM "ScheduleSeason" WHERE "staffId" = $1`,
+          [staffId],
+        );
+        const row = result.rows[0];
+        if (!row) return null;
+        const weekly = Array.isArray(row.weekly) ? row.weekly : [];
+        return {
+          name: row.name,
+          starts: row.starts,
+          ends: row.ends,
+          active: row.active,
+          weekly: weekly.map((entry: { dayOfWeek: number; opensMinute: number; closesMinute: number }) => [
+            entry.dayOfWeek,
+            entry.opensMinute,
+            entry.closesMinute,
+          ]),
+        };
+      })
+      .toMatchObject({
+        name: seasonName,
+        starts: "2027-01-04",
+        ends: "2027-01-10",
+        active: true,
+        weekly: [
+          [1, 600, 840],
+          [1, 960, 1140],
+        ],
+      });
+
+    const seasonItem = page
+      .locator("#temporadas li")
+      .filter({ hasText: seasonName })
+      .first();
+    await seasonItem.locator("summary", { hasText: "Editar temporada" }).click();
+    const editSeason = seasonItem.locator("form").filter({
+      has: page.getByRole("button", { name: "Guardar temporada", exact: true }),
+    });
+    await editSeason
+      .getByLabel("Nombre de la temporada", { exact: true })
+      .fill(`${seasonName} editada`);
+    await editSeason.getByLabel("Temporada activa", { exact: true }).uncheck();
+    await editSeason.getByRole("button", { name: "Guardar temporada", exact: true }).click();
+    await expect(page).toHaveURL(/saved=1/);
+    await expect
+      .poll(async () => {
+        const result = await db.query(
+          `SELECT "name","active" FROM "ScheduleSeason" WHERE "staffId" = $1`,
+          [staffId],
+        );
+        return result.rows[0];
+      })
+      .toMatchObject({ name: `${seasonName} editada`, active: false });
+
+    const editedSeasonItem = page
+      .locator("#temporadas li")
+      .filter({ hasText: `${seasonName} editada` })
+      .first();
+    await editedSeasonItem.locator("summary", { hasText: "Editar temporada" }).click();
+    await editedSeasonItem
+      .getByRole("button", { name: "Eliminar temporada", exact: true })
+      .click();
+    await expect(page).toHaveURL(/saved=1/);
+    await expect
+      .poll(async () => {
+        const result = await db.query(
+          `SELECT count(*)::int AS count FROM "ScheduleSeason" WHERE "staffId" = $1`,
+          [staffId],
+        );
+        return result.rows[0]?.count;
+      })
+      .toBe(0);
+
+    // Excepción de fecha: alta, edición a cierre y borrado.
+    const createException = detailsWithSummary("Añadir excepción de fecha");
+    await createException.locator("summary").click();
+    await createException.getByLabel("Ámbito", { exact: true }).selectOption("STAFF");
+    await createException
+      .getByLabel("Profesional", { exact: true })
+      .selectOption(staffId);
+    await createException.getByLabel("Fecha", { exact: true }).fill("2027-01-05");
+    await createException
+      .getByLabel("Tipo", { exact: true })
+      .selectOption("open");
+    await createException
+      .getByLabel("Motivo", { exact: true })
+      .fill("Apertura E2E");
+    await createException
+      .getByLabel("Apertura (solo tipo apertura)", { exact: true })
+      .fill("11:00");
+    await createException
+      .getByLabel("Cierre (solo tipo apertura)", { exact: true })
+      .fill("12:00");
+    await createException
+      .getByRole("button", { name: "Añadir excepción", exact: true })
+      .click();
+    await expect(page).toHaveURL(/saved=1/);
+    await expect
+      .poll(async () => {
+        const result = await db.query(
+          `SELECT "kind","opensMinute","closesMinute","reason","active" FROM "ScheduleException" WHERE "staffId" = $1`,
+          [staffId],
+        );
+        return result.rows[0];
+      })
+      .toMatchObject({
+        kind: "open",
+        opensMinute: 660,
+        closesMinute: 720,
+        reason: "Apertura E2E",
+        active: true,
+      });
+
+    const exceptionItem = page
+      .locator("#excepciones-horario li")
+      .filter({ hasText: "Apertura E2E" })
+      .first();
+    await exceptionItem.locator("summary", { hasText: "Editar excepción" }).click();
+    const editException = exceptionItem.locator("form").filter({
+      has: page.getByRole("button", { name: "Guardar excepción", exact: true }),
+    });
+    await editException
+      .getByLabel("Motivo", { exact: true })
+      .fill("Cierre E2E editado");
+    await editException.getByLabel("Tipo", { exact: true }).selectOption("closed");
+    await editException
+      .getByRole("button", { name: "Guardar excepción", exact: true })
+      .click();
+    await expect(page).toHaveURL(/saved=1/);
+    await expect
+      .poll(async () => {
+        const result = await db.query(
+          `SELECT "kind","opensMinute","closesMinute","reason" FROM "ScheduleException" WHERE "staffId" = $1`,
+          [staffId],
+        );
+        return result.rows[0];
+      })
+      .toMatchObject({
+        kind: "closed",
+        opensMinute: null,
+        closesMinute: null,
+        reason: "Cierre E2E editado",
+      });
+
+    const editedExceptionItem = page
+      .locator("#excepciones-horario li")
+      .filter({ hasText: "Cierre E2E editado" })
+      .first();
+    await editedExceptionItem
+      .locator("summary", { hasText: "Editar excepción" })
+      .click();
+    await editedExceptionItem
+      .getByRole("button", { name: "Eliminar excepción", exact: true })
+      .click();
+    await expect(page).toHaveURL(/saved=1/);
+    await expect
+      .poll(async () => {
+        const result = await db.query(
+          `SELECT count(*)::int AS count FROM "ScheduleException" WHERE "staffId" = $1`,
+          [staffId],
+        );
+        return result.rows[0]?.count;
+      })
+      .toBe(0);
+
+    // Análisis de impacto con selector de profesional y fecha.
+    const impactSection = page.locator("#impacto");
+    await impactSection
+      .getByLabel("Fecha a analizar", { exact: true })
+      .fill("2027-01-05");
+    await impactSection
+      .getByLabel("Profesional", { exact: true })
+      .selectOption(staffId);
+    await impactSection
+      .getByRole("button", { name: "Analizar impacto", exact: true })
+      .click();
+    await expect(page).toHaveURL(/impactDate=2027-01-05/);
+    await expect(
+      impactSection.getByRole("status").filter({ hasText: /reserva\(s\) afectada\(s\)/ }),
+    ).toBeVisible();
+  } finally {
+    await db.query('DELETE FROM "ScheduleRule" WHERE "staffId" = $1', [staffId]);
+    await db.query('DELETE FROM "ScheduleSeason" WHERE "staffId" = $1', [staffId]);
+    await db.query('DELETE FROM "ScheduleException" WHERE "staffId" = $1', [staffId]);
+    await db.query('DELETE FROM "Resource" WHERE "id" = $1', [resourceId]);
+    await db.query('DELETE FROM "Staff" WHERE "id" = $1', [staffId]);
+    await db.end();
+  }
+});

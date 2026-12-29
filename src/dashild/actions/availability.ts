@@ -6,6 +6,18 @@ import { z } from "zod";
 import { Temporal } from "@js-temporal/polyfill";
 
 import { localTimeToInstant } from "../../domain/availability";
+import { BookingError } from "../../domain/booking-error";
+import {
+  createScheduleException,
+  createScheduleRule,
+  createScheduleSeason,
+  deleteScheduleException,
+  deleteScheduleRule,
+  deleteScheduleSeason,
+  updateScheduleException,
+  updateScheduleRule,
+  updateScheduleSeason,
+} from "../../domain/h3-schedules";
 import { currentUserCan } from "../../domain/rbac";
 import { StepUpRequiredError } from "../../domain/auth-security";
 import { assertPanelActionSecurity } from "../../lib/auth-security";
@@ -283,4 +295,269 @@ export async function deleteBusinessClosure(formData: FormData): Promise<void> {
   await deleteBusinessClosureWithAudit({ id, actorUserId: user.id });
   revalidateAvailability();
   back(null);
+}
+
+function returnStaffId(formData: FormData): string | null {
+  const value = String(formData.get("returnStaffId") ?? "").trim();
+  return value || null;
+}
+
+function scheduleActionFailure(formData: FormData, error: unknown, fallback: string): never {
+  const staffId = returnStaffId(formData);
+  if (error instanceof BookingError) {
+    back(staffId, error.message);
+  }
+  console.error(fallback, {
+    error: error instanceof Error ? error.message : String(error),
+  });
+  back(staffId, fallback);
+}
+
+function readScope(formData: FormData): {
+  scopeType: "BUSINESS" | "STAFF" | "RESOURCE";
+  staffId: string | null;
+  resourceId: string | null;
+} {
+  const raw = String(formData.get("scopeType") ?? "BUSINESS");
+  const scopeType = raw === "STAFF" || raw === "RESOURCE" ? raw : "BUSINESS";
+  const staffId = String(formData.get("staffId") ?? "").trim() || null;
+  const resourceId = String(formData.get("resourceId") ?? "").trim() || null;
+  if (scopeType === "STAFF" && !staffId) {
+    throw new BookingError("Selecciona un profesional para el ámbito indicado.", "invalid");
+  }
+  if (scopeType === "RESOURCE" && !resourceId) {
+    throw new BookingError("Selecciona un recurso para el ámbito indicado.", "invalid");
+  }
+  return {
+    scopeType,
+    staffId: scopeType === "STAFF" ? staffId : null,
+    resourceId: scopeType === "RESOURCE" ? resourceId : null,
+  };
+}
+
+function parseTimeValue(value: FormDataEntryValue | null, label: string, allowEndOfDay = false): number {
+  const minute = parseTimeInput(value, allowEndOfDay);
+  if (minute === null) throw new BookingError(`${label} no es válida.`, "invalid");
+  return minute;
+}
+
+function parseDateValue(value: FormDataEntryValue | null, label: string): string {
+  const date = String(value ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new BookingError(`${label} no es válida.`, "invalid");
+  }
+  return date;
+}
+
+function parseSeasonWeekly(formData: FormData): Array<{ dayOfWeek: number; opensMinute: number; closesMinute: number }> {
+  const weekly: Array<{ dayOfWeek: number; opensMinute: number; closesMinute: number }> = [];
+  for (let dayOfWeek = 0; dayOfWeek <= 6; dayOfWeek += 1) {
+    for (let slot = 0; slot < 2; slot += 1) {
+      const opensRaw = String(formData.get(`day-${dayOfWeek}-open-${slot}`) ?? "").trim();
+      const closesRaw = String(formData.get(`day-${dayOfWeek}-close-${slot}`) ?? "").trim();
+      if (!opensRaw && !closesRaw) continue;
+      if (!opensRaw || !closesRaw) {
+        throw new BookingError(
+          `Completa apertura y cierre de la franja ${slot + 1} del día ${dayOfWeek} (0 domingo … 6 sábado).`,
+          "invalid",
+        );
+      }
+      const opensMinute = parseTimeValue(opensRaw, "La hora de apertura", false);
+      const closesMinute = parseTimeValue(closesRaw, "La hora de cierre", true);
+      if (opensMinute >= closesMinute) {
+        throw new BookingError("La franja de la temporada no es válida.", "invalid");
+      }
+      weekly.push({ dayOfWeek, opensMinute, closesMinute });
+    }
+  }
+  if (weekly.length === 0) {
+    throw new BookingError("Añade al menos una franja semanal a la temporada.", "invalid");
+  }
+  return weekly;
+}
+
+export async function saveScheduleRule(formData: FormData): Promise<void> {
+  const { isManager, user } = await context();
+  const staffId = returnStaffId(formData);
+  if (!isManager) back(staffId, "Sin permiso para editar horarios.");
+  await assertActionSecurity(user, staffId);
+  try {
+    const id = String(formData.get("id") ?? "").trim() || null;
+    const scope = readScope(formData);
+    const dayOfWeek = Number(formData.get("dayOfWeek"));
+    if (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6) {
+      throw new BookingError("El día de la regla no es válido.", "invalid");
+    }
+    const opensMinute = parseTimeValue(formData.get("opensMinute"), "La hora de apertura", false);
+    const closesMinute = parseTimeValue(formData.get("closesMinute"), "La hora de cierre", true);
+    if (opensMinute >= closesMinute) {
+      throw new BookingError("La franja de la regla no es válida.", "invalid");
+    }
+    if (id) {
+      await updateScheduleRule({
+        id,
+        ...scope,
+        dayOfWeek,
+        opensMinute,
+        closesMinute,
+        active: formData.get("active") === "on",
+        actorUserId: user.id,
+      });
+    } else {
+      await createScheduleRule({
+        ...scope,
+        dayOfWeek,
+        opensMinute,
+        closesMinute,
+        actorUserId: user.id,
+      });
+    }
+    revalidateAvailability();
+    back(staffId);
+  } catch (error) {
+    scheduleActionFailure(formData, error, "No se pudo guardar la regla semanal.");
+  }
+}
+
+export async function deleteScheduleRuleAction(formData: FormData): Promise<void> {
+  const { isManager, user } = await context();
+  const staffId = returnStaffId(formData);
+  if (!isManager) back(staffId, "Sin permiso para editar horarios.");
+  await assertActionSecurity(user, staffId);
+  const id = String(formData.get("id") ?? "").trim();
+  if (!id) back(staffId, "Regla semanal no válida.");
+  try {
+    await deleteScheduleRule({ id, actorUserId: user.id });
+    revalidateAvailability();
+    back(staffId);
+  } catch (error) {
+    scheduleActionFailure(formData, error, "No se pudo eliminar la regla semanal.");
+  }
+}
+
+export async function saveScheduleException(formData: FormData): Promise<void> {
+  const { isManager, user } = await context();
+  const staffId = returnStaffId(formData);
+  if (!isManager) back(staffId, "Sin permiso para editar horarios.");
+  await assertActionSecurity(user, staffId);
+  try {
+    const id = String(formData.get("id") ?? "").trim() || null;
+    const scope = readScope(formData);
+    const date = parseDateValue(formData.get("date"), "La fecha de la excepción");
+    const kind = formData.get("kind") === "open" ? "open" : "closed";
+    const reason = String(formData.get("reason") ?? "").trim();
+    if (!reason) throw new BookingError("El motivo de la excepción es obligatorio.", "invalid");
+    let opensMinute: number | null = null;
+    let closesMinute: number | null = null;
+    if (kind === "open") {
+      opensMinute = parseTimeValue(formData.get("opensMinute"), "La hora de apertura", false);
+      closesMinute = parseTimeValue(formData.get("closesMinute"), "La hora de cierre", true);
+      if (opensMinute >= closesMinute) {
+        throw new BookingError("La franja excepcional no es válida.", "invalid");
+      }
+    }
+    if (id) {
+      await updateScheduleException({
+        id,
+        ...scope,
+        date,
+        kind,
+        opensMinute,
+        closesMinute,
+        reason,
+        active: formData.get("active") === "on",
+        actorUserId: user.id,
+      });
+    } else {
+      await createScheduleException({
+        ...scope,
+        date,
+        kind,
+        opensMinute,
+        closesMinute,
+        reason,
+        actorUserId: user.id,
+      });
+    }
+    revalidateAvailability();
+    back(staffId);
+  } catch (error) {
+    scheduleActionFailure(formData, error, "No se pudo guardar la excepción de fecha.");
+  }
+}
+
+export async function deleteScheduleExceptionAction(formData: FormData): Promise<void> {
+  const { isManager, user } = await context();
+  const staffId = returnStaffId(formData);
+  if (!isManager) back(staffId, "Sin permiso para editar horarios.");
+  await assertActionSecurity(user, staffId);
+  const id = String(formData.get("id") ?? "").trim();
+  if (!id) back(staffId, "Excepción de fecha no válida.");
+  try {
+    await deleteScheduleException({ id, actorUserId: user.id });
+    revalidateAvailability();
+    back(staffId);
+  } catch (error) {
+    scheduleActionFailure(formData, error, "No se pudo eliminar la excepción de fecha.");
+  }
+}
+
+export async function saveScheduleSeason(formData: FormData): Promise<void> {
+  const { isManager, user } = await context();
+  const staffId = returnStaffId(formData);
+  if (!isManager) back(staffId, "Sin permiso para editar horarios.");
+  await assertActionSecurity(user, staffId);
+  try {
+    const id = String(formData.get("id") ?? "").trim() || null;
+    const scope = readScope(formData);
+    const name = String(formData.get("name") ?? "").trim();
+    if (!name) throw new BookingError("El nombre de la temporada es obligatorio.", "invalid");
+    const startsOn = parseDateValue(formData.get("startsOn"), "La fecha de inicio");
+    const endsOn = parseDateValue(formData.get("endsOn"), "La fecha de fin");
+    if (startsOn > endsOn) {
+      throw new BookingError("La temporada no puede terminar antes de empezar.", "invalid");
+    }
+    const weekly = parseSeasonWeekly(formData);
+    if (id) {
+      await updateScheduleSeason({
+        id,
+        name,
+        ...scope,
+        startsOn,
+        endsOn,
+        weekly,
+        active: formData.get("active") === "on",
+        actorUserId: user.id,
+      });
+    } else {
+      await createScheduleSeason({
+        name,
+        ...scope,
+        startsOn,
+        endsOn,
+        weekly,
+        actorUserId: user.id,
+      });
+    }
+    revalidateAvailability();
+    back(staffId);
+  } catch (error) {
+    scheduleActionFailure(formData, error, "No se pudo guardar la temporada.");
+  }
+}
+
+export async function deleteScheduleSeasonAction(formData: FormData): Promise<void> {
+  const { isManager, user } = await context();
+  const staffId = returnStaffId(formData);
+  if (!isManager) back(staffId, "Sin permiso para editar horarios.");
+  await assertActionSecurity(user, staffId);
+  const id = String(formData.get("id") ?? "").trim();
+  if (!id) back(staffId, "Temporada no válida.");
+  try {
+    await deleteScheduleSeason({ id, actorUserId: user.id });
+    revalidateAvailability();
+    back(staffId);
+  } catch (error) {
+    scheduleActionFailure(formData, error, "No se pudo eliminar la temporada.");
+  }
 }
