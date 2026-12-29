@@ -63,6 +63,12 @@ before(async () => {
   if (!["127.0.0.1", "localhost", "::1"].includes(baseHost)) {
     throw new Error(`Host de base no autorizado para pruebas: ${baseHost}`);
   }
+  const allowedParams = new Set(["sslmode"]);
+  for (const key of parsedBase.searchParams.keys()) {
+    if (!allowedParams.has(key)) {
+      throw new Error(`Parámetro de conexión no permitido en DATABASE_URL: ${key}`);
+    }
+  }
   const baseDbName = decodeURIComponent(
     parsedBase.pathname.replace(/^\/+/, ""),
   );
