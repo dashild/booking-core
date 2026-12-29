@@ -53,6 +53,9 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
       - run: pnpm install --frozen-lockfile
       - name: Verificar coherencia de versión y metadatos de release
         run: pnpm release:verify
@@ -124,7 +127,16 @@ jobs:
           TEMPLATE_SLUG: norte-barberia
         run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
-      - name: Arrancar servidor de producción
+      - name: Preparar carpeta de evidencias E2E
+        run: mkdir -p ci-logs
+      - name: Pruebas E2E (wrapper Bun, 2 shards aislados)
+        env:
+          E2E_SKIP_BUILD: "1"
+          E2E_SHARDS: "2"
+        run: |
+          set -o pipefail
+          pnpm test:e2e 2>&1 | tee ci-logs/e2e.log
+      - name: Arrancar servidor de producción para cross-browser
         env:
           TEMPLATE_SLUG: norte-barberia
         run: |
@@ -136,12 +148,6 @@ jobs:
           done
           cat /tmp/booking-ci-server.log
           exit 1
-      - name: Preparar carpeta de evidencias E2E
-        run: mkdir -p ci-logs
-      - name: Pruebas E2E
-        run: |
-          set -o pipefail
-          pnpm test:e2e 2>&1 | tee ci-logs/e2e.log
       - name: Pruebas E2E cross-browser
         run: |
           set -o pipefail
@@ -160,6 +166,75 @@ jobs:
             ci-logs/integration.log
             ci-logs/e2e.log
             ci-logs/e2e-cross-browser.log
+            .test-logs/**
+          if-no-files-found: warn
+
+  reference-node:
+    name: Referencia Node (equivalencia)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084 # postgres:16 (índice multiarch)
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: booking_core_testing
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/booking_core_testing
+      DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:5432/booking_core_testing
+      BETTER_AUTH_SECRET: ci-secret-for-tests-only-please-change-1234567890
+      BETTER_AUTH_URL: http://127.0.0.1:3118
+      EMAIL_OUTBOX: .local-mail
+      OWNER_NAME: Propietario CI
+      OWNER_EMAIL: owner@example.test
+      OWNER_PASSWORD: Ci-Only-Password-2026
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12.29.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prisma migrate deploy
+      - run: pnpm owner:create
+      - run: mkdir -p ci-logs
+      - name: Asegurar pg_dump/pg_restore para tests de ops
+        run: |
+          if ! command -v pg_dump >/dev/null || ! command -v pg_restore >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+      - name: Unitarias con Node (referencia)
+        run: |
+          set -o pipefail
+          pnpm test:unit:node 2>&1 | tee ci-logs/node-unit.log
+      - name: Integración con Node (referencia)
+        run: |
+          set -o pipefail
+          pnpm test:integration:node 2>&1 | tee ci-logs/node-integration.log
+      - name: Publicar evidencias referencia Node
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: node-reference-logs
+          path: |
+            ci-logs/node-unit.log
+            ci-logs/node-integration.log
+            .test-logs/**
           if-no-files-found: warn
 
   template-centro-build:
