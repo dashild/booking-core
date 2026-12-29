@@ -3,7 +3,7 @@
 > **ESTADO: BORRADOR GENERADO PARA REVISIÓN LEGAL/DJ (`BC-LIC-01`).** Este archivo recopila el inventario de licencias de terceros a partir de `pnpm-lock.yaml`, `package.json` y `node_modules`, los avisos de copyright/atribución declarados por cada paquete (sin inventar titulares), los textos estándar completos de MIT, ISC, Apache-2.0 y OFL-1.1, y enlaces/avisos de licencias en revisión. No constituye dictamen legal ni certifica cumplimiento. El `LICENSE`/EULA definitivo, la validación legal de avisos y textos, y los assets pendientes (estado de sustitución de imágenes Norte Barbería y autoría/cesión de assets propios) siguen requiriendo revisión legal y aprobación de Daljomar antes de distribuir o comercializar BookingCore.
 
 - **Documento:** `THIRD_PARTY_NOTICES.md` (generado por `scripts/licenses-inventory.ts`; no editar a mano: regenerar con el comando indicado).
-- **Generado (referencia):** 2026-12-29T18:18:34+01:00
+- **Generado (referencia):** 2026-12-29T19:17:44+01:00
 - **Comando de regeneración:** `pnpm exec tsx scripts/licenses-inventory.ts`
 - **Inventario completo (JSON/Markdown):** `docs/licenses-inventory.json`, `docs/licenses-inventory.md`.
 - **Borrador de licencia/EULA propia:** `LICENSE-DRAFT.md` (no vinculante, pendiente de validación legal y aprobación de Daljomar; BookingCore no es open source salvo decisión expresa del titular).
@@ -67,8 +67,8 @@
 | Paquete | Versión | Licencia declarada | Ámbito | Autor / Repositorio |
 |---|---|---|---|---|
 | @better-auth/passkey | 1.7.32 | MIT | direct-runtime | https://github.com/better-auth/better-auth |
-| @dashild/admin | 0.1.0-rc.3 | MIT | direct-runtime | Daljomar Morillo — https://github.com/dashild/dashild |
-| @dashild/core | 0.1.0-rc.3 | MIT | direct-runtime | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/admin | 0.1.0 | MIT | direct-runtime | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/core | 0.1.0 | MIT | direct-runtime | Daljomar Morillo — https://github.com/dashild/dashild |
 | @prisma/adapter-pg | 7.10.1 | Apache-2.0 | direct-runtime | Tom Houlé <houle@prisma.io> — https://github.com/prisma/orm |
 | @prisma/client | 7.10.1 | Apache-2.0 | direct-runtime | Tim Suchanek <suchanek@prisma.io> — https://github.com/prisma/orm |
 | better-auth | 1.7.32 | MIT | direct-runtime | https://github.com/better-auth/better-auth |
@@ -78,8 +78,8 @@
 | nodemailer | 11.2.0 | MIT-0 | direct-runtime | Andris Reinman — https://github.com/nodemailer/nodemailer |
 | react | 19.3.1 | MIT | direct-runtime | https://github.com/react/react |
 | react-dom | 19.3.1 | MIT | direct-runtime | https://github.com/react/react |
-| @dashild/cli | 0.1.0-rc.3 | MIT | direct-dev | Daljomar Morillo — https://github.com/dashild/dashild |
-| @dashild/prisma | 0.1.0-rc.3 | MIT | direct-dev | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/cli | 0.1.0 | MIT | direct-dev | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/prisma | 0.1.0 | MIT | direct-dev | Daljomar Morillo — https://github.com/dashild/dashild |
 | prisma | 7.10.1 | Apache-2.0 | direct-dev | Tim Suchanek <suchanek@prisma.io> — https://github.com/prisma/orm |
 
 - **Dashild** (`@dashild/core`, `@dashild/admin`, `@dashild/cli`, `@dashild/prisma`) `0.1.0-alpha.27`: MIT; copyright 2026 Daljomar Morillo (archivo `LICENSE` observado en node_modules).
@@ -122,8 +122,8 @@
 | Paquete | Versión | Licencia | Estado | Autor / Repositorio |
 |---|---|---|---|---|
 | @better-auth/passkey | 1.7.32 | MIT | permissive | https://github.com/better-auth/better-auth |
-| @dashild/admin | 0.1.0-rc.3 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
-| @dashild/core | 0.1.0-rc.3 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/admin | 0.1.0 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/core | 0.1.0 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
 | @js-temporal/polyfill | 0.5.1 | ISC | permissive | Philipp Dunkel <pip@pipobscure.com> — https://github.com/js-temporal/temporal-polyfill |
 | @pdf-lib/fontkit | 1.1.1 | MIT | permissive | Andrew Dillon <andrew.dillon.j@gmail.com> — git://github.com/Hopding/fontkit |
 | @prisma/adapter-pg | 7.10.1 | Apache-2.0 | permissive | Tom Houlé <houle@prisma.io> — https://github.com/prisma/orm |
@@ -151,8 +151,8 @@ Solo herramientas de build, tipado, lint y pruebas; no forman parte del runtime 
 | Paquete | Versión | Licencia | Estado | Autor / Repositorio |
 |---|---|---|---|---|
 | @axe-core/playwright | 4.14.1 | MPL-2.0 | review | https://github.com/dequelabs/axe-core-npm |
-| @dashild/cli | 0.1.0-rc.3 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
-| @dashild/prisma | 0.1.0-rc.3 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/cli | 0.1.0 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
+| @dashild/prisma | 0.1.0 | MIT | permissive | Daljomar Morillo — https://github.com/dashild/dashild |
 | @playwright/test | 1.66.0 | Apache-2.0 | permissive | Microsoft Corporation — https://github.com/microsoft/playwright |
 | @tailwindcss/postcss | 4.3.3 | MIT | permissive | https://github.com/tailwindlabs/tailwindcss |
 | @types/nodemailer | 8.0.2 | MIT | permissive | https://github.com/DefinitelyTyped/DefinitelyTyped |
@@ -1134,8 +1134,8 @@ Copyright extraído de las líneas `Copyright`/`©` del `LICENSE` del paquete cu
 ### Runtime
 
 - **@better-auth/passkey@1.7.32** (MIT, direct-runtime): Copyright (LICENSE): `Copyright (c) 2024 - present, Bereket Engida`
-- **@dashild/admin@0.1.0-rc.3** (MIT, direct-runtime): Copyright (LICENSE): `Copyright (c) 2026 Daljomar Morillo`; Autor (package.json): `Daljomar Morillo`
-- **@dashild/core@0.1.0-rc.3** (MIT, direct-runtime): Copyright (LICENSE): `Copyright (c) 2026 Daljomar Morillo`; Autor (package.json): `Daljomar Morillo`
+- **@dashild/admin@0.1.0** (MIT, direct-runtime): Copyright (LICENSE): `Copyright (c) 2026 Daljomar Morillo`; Autor (package.json): `Daljomar Morillo`
+- **@dashild/core@0.1.0** (MIT, direct-runtime): Copyright (LICENSE): `Copyright (c) 2026 Daljomar Morillo`; Autor (package.json): `Daljomar Morillo`
 - **@js-temporal/polyfill@0.5.1** (ISC, direct-runtime): Copyright (LICENSE): `Copyright 2017, 2018, 2019, 2020 ECMA International`; Autor (package.json): `Philipp Dunkel <pip@pipobscure.com>`
 - **@pdf-lib/fontkit@1.1.1** (MIT, direct-runtime): Autor (package.json): `Andrew Dillon <andrew.dillon.j@gmail.com>`
 - **@prisma/adapter-pg@7.10.1** (Apache-2.0, direct-runtime): Autor (package.json): `Tom Houlé <houle@prisma.io>`
@@ -1604,8 +1604,8 @@ Copyright extraído de las líneas `Copyright`/`©` del `LICENSE` del paquete cu
 ### Desarrollo
 
 - **@axe-core/playwright@4.14.1** (MPL-2.0, direct-dev): sin copyright ni autor explícito en package.json/LICENSE; titular a confirmar upstream
-- **@dashild/cli@0.1.0-rc.3** (MIT, direct-dev): Copyright (LICENSE): `Copyright (c) 2026 Daljomar Morillo`; Autor (package.json): `Daljomar Morillo`
-- **@dashild/prisma@0.1.0-rc.3** (MIT, direct-dev): Copyright (LICENSE): `Copyright (c) 2026 Daljomar Morillo`; Autor (package.json): `Daljomar Morillo`
+- **@dashild/cli@0.1.0** (MIT, direct-dev): Copyright (LICENSE): `Copyright (c) 2026 Daljomar Morillo`; Autor (package.json): `Daljomar Morillo`
+- **@dashild/prisma@0.1.0** (MIT, direct-dev): Copyright (LICENSE): `Copyright (c) 2026 Daljomar Morillo`; Autor (package.json): `Daljomar Morillo`
 - **@playwright/test@1.66.0** (Apache-2.0, direct-dev): Autor (package.json): `Microsoft Corporation`
 - **@tailwindcss/postcss@4.3.3** (MIT, direct-dev): Copyright (LICENSE): `Copyright (c) Tailwind Labs, Inc.`
 - **@types/nodemailer@8.0.2** (MIT, direct-dev): Copyright (LICENSE): `Copyright (c) Microsoft Corporation.`
