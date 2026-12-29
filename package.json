@@ -39,8 +39,8 @@
   },
   "dependencies": {
     "@better-auth/passkey": "1.7.32",
-    "@dashild/admin": "0.1.0-beta.1",
-    "@dashild/core": "0.1.0-beta.1",
+    "@dashild/admin": "0.1.0-rc.1",
+    "@dashild/core": "0.1.0-rc.1",
     "@js-temporal/polyfill": "0.5.1",
     "@pdf-lib/fontkit": "1.1.1",
     "@prisma/adapter-pg": "7.10.1",
@@ -63,8 +63,8 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@dashild/cli": "0.1.0-beta.1",
-    "@dashild/prisma": "0.1.0-beta.1",
+    "@dashild/cli": "0.1.0-rc.1",
+    "@dashild/prisma": "0.1.0-rc.1",
     "@playwright/test": "1.66.0",
     "@tailwindcss/postcss": "4.3.3",
     "@types/node": "^22",

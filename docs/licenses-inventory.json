@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-28T19:19:54+01:00",
+  "generatedAt": "2026-12-28T20:26:19+01:00",
   "command": "pnpm exec tsx scripts/licenses-inventory.ts",
   "lockfile": "pnpm-lock.yaml",
   "summary": {
@@ -164,7 +164,7 @@
     },
     {
       "name": "@dashild/admin",
-      "version": "0.1.0-beta.1",
+      "version": "0.1.0-rc.1",
       "license": "MIT",
       "status": "permissive",
       "statusReason": "Licencia permisiva",
@@ -178,11 +178,11 @@
       "copyright": [
         "Copyright (c) 2026 Daljomar Morillo"
       ],
-      "snapshotKey": "@dashild/admin@0.1.0-beta.1(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(effect@3.22.6)(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)(valibot@1.4.2(typescript@5.9.3))"
+      "snapshotKey": "@dashild/admin@0.1.0-rc.1(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(effect@3.22.6)(next@16.5.2(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)(valibot@1.4.2(typescript@5.9.3))"
     },
     {
       "name": "@dashild/core",
-      "version": "0.1.0-beta.1",
+      "version": "0.1.0-rc.1",
       "license": "MIT",
       "status": "permissive",
       "statusReason": "Licencia permisiva",
@@ -196,7 +196,7 @@
       "copyright": [
         "Copyright (c) 2026 Daljomar Morillo"
       ],
-      "snapshotKey": "@dashild/core@0.1.0-beta.1"
+      "snapshotKey": "@dashild/core@0.1.0-rc.1"
     },
     {
       "name": "@js-temporal/polyfill",
@@ -8200,7 +8200,7 @@
     },
     {
       "name": "@dashild/cli",
-      "version": "0.1.0-beta.1",
+      "version": "0.1.0-rc.1",
       "license": "MIT",
       "status": "permissive",
       "statusReason": "Licencia permisiva",
@@ -8214,11 +8214,11 @@
       "copyright": [
         "Copyright (c) 2026 Daljomar Morillo"
       ],
-      "snapshotKey": "@dashild/cli@0.1.0-beta.1"
+      "snapshotKey": "@dashild/cli@0.1.0-rc.1"
     },
     {
       "name": "@dashild/prisma",
-      "version": "0.1.0-beta.1",
+      "version": "0.1.0-rc.1",
       "license": "MIT",
       "status": "permissive",
       "statusReason": "Licencia permisiva",
@@ -8232,7 +8232,7 @@
       "copyright": [
         "Copyright (c) 2026 Daljomar Morillo"
       ],
-      "snapshotKey": "@dashild/prisma@0.1.0-beta.1"
+      "snapshotKey": "@dashild/prisma@0.1.0-rc.1"
     },
     {
       "name": "@playwright/test",
