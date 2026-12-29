@@ -412,11 +412,11 @@ export async function saveScheduleRule(formData: FormData): Promise<void> {
         actorUserId: user.id,
       });
     }
-    revalidateAvailability();
-    back(staffId);
   } catch (error) {
     scheduleActionFailure(formData, error, "No se pudo guardar la regla semanal.");
   }
+  revalidateAvailability();
+  back(staffId);
 }
 
 export async function deleteScheduleRuleAction(formData: FormData): Promise<void> {
@@ -428,11 +428,11 @@ export async function deleteScheduleRuleAction(formData: FormData): Promise<void
   if (!id) back(staffId, "Regla semanal no válida.");
   try {
     await deleteScheduleRule({ id, actorUserId: user.id });
-    revalidateAvailability();
-    back(staffId);
   } catch (error) {
     scheduleActionFailure(formData, error, "No se pudo eliminar la regla semanal.");
   }
+  revalidateAvailability();
+  back(staffId);
 }
 
 export async function saveScheduleException(formData: FormData): Promise<void> {
@@ -479,11 +479,11 @@ export async function saveScheduleException(formData: FormData): Promise<void> {
         actorUserId: user.id,
       });
     }
-    revalidateAvailability();
-    back(staffId);
   } catch (error) {
     scheduleActionFailure(formData, error, "No se pudo guardar la excepción de fecha.");
   }
+  revalidateAvailability();
+  back(staffId);
 }
 
 export async function deleteScheduleExceptionAction(formData: FormData): Promise<void> {
@@ -495,11 +495,11 @@ export async function deleteScheduleExceptionAction(formData: FormData): Promise
   if (!id) back(staffId, "Excepción de fecha no válida.");
   try {
     await deleteScheduleException({ id, actorUserId: user.id });
-    revalidateAvailability();
-    back(staffId);
   } catch (error) {
     scheduleActionFailure(formData, error, "No se pudo eliminar la excepción de fecha.");
   }
+  revalidateAvailability();
+  back(staffId);
 }
 
 export async function saveScheduleSeason(formData: FormData): Promise<void> {
@@ -539,11 +539,11 @@ export async function saveScheduleSeason(formData: FormData): Promise<void> {
         actorUserId: user.id,
       });
     }
-    revalidateAvailability();
-    back(staffId);
   } catch (error) {
     scheduleActionFailure(formData, error, "No se pudo guardar la temporada.");
   }
+  revalidateAvailability();
+  back(staffId);
 }
 
 export async function deleteScheduleSeasonAction(formData: FormData): Promise<void> {
@@ -555,9 +555,9 @@ export async function deleteScheduleSeasonAction(formData: FormData): Promise<vo
   if (!id) back(staffId, "Temporada no válida.");
   try {
     await deleteScheduleSeason({ id, actorUserId: user.id });
-    revalidateAvailability();
-    back(staffId);
   } catch (error) {
     scheduleActionFailure(formData, error, "No se pudo eliminar la temporada.");
   }
+  revalidateAvailability();
+  back(staffId);
 }

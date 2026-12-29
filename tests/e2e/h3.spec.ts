@@ -338,12 +338,12 @@ test("BC-AVL-01 panel Disponibilidad: CRUD de reglas, temporadas y excepciones c
     // Regla semanal: alta con selectores, edición (desactivar) y borrado.
     const createRule = detailsWithSummary("Añadir regla semanal");
     await createRule.locator("summary").click();
-    await createRule.getByLabel("Ámbito", { exact: true }).selectOption("STAFF");
+    await createRule.getByRole("combobox", { name: "Ámbito", exact: true }).selectOption("STAFF");
     await createRule
-      .getByLabel("Profesional", { exact: true })
+      .getByRole("combobox", { name: "Profesional", exact: true })
       .selectOption(staffId);
     await createRule
-      .getByLabel("Día", { exact: true })
+      .getByRole("combobox", { name: "Día", exact: true })
       .selectOption("1");
     await createRule
       .getByLabel("Apertura", { exact: true })
@@ -423,9 +423,9 @@ test("BC-AVL-01 panel Disponibilidad: CRUD de reglas, temporadas y excepciones c
     await createSeason
       .getByLabel("Nombre de la temporada", { exact: true })
       .fill(seasonName);
-    await createSeason.getByLabel("Ámbito", { exact: true }).selectOption("STAFF");
+    await createSeason.getByRole("combobox", { name: "Ámbito", exact: true }).selectOption("STAFF");
     await createSeason
-      .getByLabel("Profesional", { exact: true })
+      .getByRole("combobox", { name: "Profesional", exact: true })
       .selectOption(staffId);
     await createSeason
       .getByLabel("Inicio", { exact: true })
@@ -522,13 +522,13 @@ test("BC-AVL-01 panel Disponibilidad: CRUD de reglas, temporadas y excepciones c
     // Excepción de fecha: alta, edición a cierre y borrado.
     const createException = detailsWithSummary("Añadir excepción de fecha");
     await createException.locator("summary").click();
-    await createException.getByLabel("Ámbito", { exact: true }).selectOption("STAFF");
+    await createException.getByRole("combobox", { name: "Ámbito", exact: true }).selectOption("STAFF");
     await createException
-      .getByLabel("Profesional", { exact: true })
+      .getByRole("combobox", { name: "Profesional", exact: true })
       .selectOption(staffId);
     await createException.getByLabel("Fecha", { exact: true }).fill("2027-01-05");
     await createException
-      .getByLabel("Tipo", { exact: true })
+      .getByRole("combobox", { name: "Tipo", exact: true })
       .selectOption("open");
     await createException
       .getByLabel("Motivo", { exact: true })
@@ -570,7 +570,7 @@ test("BC-AVL-01 panel Disponibilidad: CRUD de reglas, temporadas y excepciones c
     await editException
       .getByLabel("Motivo", { exact: true })
       .fill("Cierre E2E editado");
-    await editException.getByLabel("Tipo", { exact: true }).selectOption("closed");
+    await editException.getByRole("combobox", { name: "Tipo", exact: true }).selectOption("closed");
     await editException
       .getByRole("button", { name: "Guardar excepción", exact: true })
       .click();
@@ -617,7 +617,7 @@ test("BC-AVL-01 panel Disponibilidad: CRUD de reglas, temporadas y excepciones c
       .getByLabel("Fecha a analizar", { exact: true })
       .fill("2027-01-05");
     await impactSection
-      .getByLabel("Profesional", { exact: true })
+      .getByRole("combobox", { name: "Profesional", exact: true })
       .selectOption(staffId);
     await impactSection
       .getByRole("button", { name: "Analizar impacto", exact: true })
