@@ -107,6 +107,10 @@ test("login y panel administrativo sin violaciones graves de axe", async ({ page
   for (const path of [
     "/dashboard",
     "/dashboard/customers",
+    "/dashboard/services",
+    "/dashboard/catalog",
+    "/dashboard/resources",
+    "/dashboard/availability",
     "/dashboard/notifications",
     "/dashboard/bookings",
     "/dashboard/calendar",
