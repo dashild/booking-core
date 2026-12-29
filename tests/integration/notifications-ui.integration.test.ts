@@ -55,10 +55,21 @@ before(async () => {
   process.env.BETTER_AUTH_SECRET ??= fileEnv.BETTER_AUTH_SECRET ?? "test-secret";
   const baseUrl = process.env.DATABASE_URL ?? fileEnv.DATABASE_URL;
   if (!baseUrl) throw new Error("Falta DATABASE_URL para los tests de notificaciones.");
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("No se ejecutan pruebas de integración con NODE_ENV=production.");
+  }
+  const parsedBase = new URL(baseUrl);
+  const baseHost = parsedBase.hostname.replace(/^\[|\]$/g, "");
+  if (!["127.0.0.1", "localhost", "::1"].includes(baseHost)) {
+    throw new Error(`Host de base no autorizado para pruebas: ${baseHost}`);
+  }
   const baseDbName = decodeURIComponent(
-    new URL(baseUrl).pathname.replace(/^\/+/, ""),
+    parsedBase.pathname.replace(/^\/+/, ""),
   );
   isolatedDatabaseName = `${baseDbName}_notifui`;
+  if (!/^booking_core_testing_[a-z0-9_]+$/.test(isolatedDatabaseName)) {
+    throw new Error(`Nombre de base aislada no autorizado: ${isolatedDatabaseName}`);
+  }
   const adminUrl = new URL(baseUrl);
   adminUrl.pathname = "/postgres";
   isolatedAdminUrl = adminUrl.toString();
