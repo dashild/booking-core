@@ -32,6 +32,7 @@ export interface ResolvedStaffService {
     archivedAt: Date | null;
     policyOverrides: Prisma.JsonValue | null;
   } | null;
+  variant: { id: string; name: string } | null;
   effective: EffectiveServiceValues;
 }
 
@@ -116,6 +117,7 @@ export async function resolveStaffService(
         where: { id: input.variantId, serviceId: input.serviceId },
         select: {
           id: true,
+          name: true,
           active: true,
           archivedAt: true,
           priceCents: true,
@@ -174,6 +176,7 @@ export async function resolveStaffService(
           policyOverrides: staffService.policyOverrides,
         }
       : null,
+    variant: variant ? { id: variant.id, name: variant.name } : null,
     effective,
   };
 }
@@ -184,7 +187,7 @@ export async function resolveStaffService(
  */
 export async function resolveEffectiveForStaffIds(
   db: DbClient,
-  input: { staffIds: readonly string[]; serviceId: string },
+  input: { staffIds: readonly string[]; serviceId: string; variantId?: string | null },
 ): Promise<Map<string, EffectiveServiceValues>> {
   const result = new Map<string, EffectiveServiceValues>();
   if (input.staffIds.length === 0) return result;
@@ -201,6 +204,21 @@ export async function resolveEffectiveForStaffIds(
     },
   });
   if (!service) return result;
+  const variant = input.variantId
+    ? await db.serviceVariant.findFirst({
+        where: { id: input.variantId, serviceId: input.serviceId },
+        select: {
+          id: true,
+          active: true,
+          archivedAt: true,
+          priceCents: true,
+          durationMinutes: true,
+          bufferBeforeMinutes: true,
+          bufferAfterMinutes: true,
+        },
+      })
+    : null;
+  if (input.variantId && !variant) return result;
   const staffServices = await db.staffService.findMany({
     where: {
       staffId: { in: [...input.staffIds] },
@@ -215,14 +233,39 @@ export async function resolveEffectiveForStaffIds(
       bufferBeforeMinutes: true,
       bufferAfterMinutes: true,
       bookableOnline: true,
+      variants: variant
+        ? {
+            where: { variantId: variant.id },
+            select: {
+              enabled: true,
+              archivedAt: true,
+              priceCents: true,
+              durationMinutes: true,
+              bufferBeforeMinutes: true,
+              bufferAfterMinutes: true,
+            },
+          }
+        : false,
     },
   });
   const base = baseServiceValues(service);
+  const variantLayer = variant
+    ? {
+        active: variant.active,
+        archivedAt: variant.archivedAt,
+        priceCents: variant.priceCents,
+        durationMinutes: variant.durationMinutes,
+        bufferBeforeMinutes: variant.bufferBeforeMinutes,
+        bufferAfterMinutes: variant.bufferAfterMinutes,
+      }
+    : null;
   for (const row of staffServices) {
+    const override = variant && Array.isArray(row.variants) ? row.variants[0] ?? null : null;
     result.set(
       row.staffId,
       resolveEffectiveService({
         service: base,
+        variant: variantLayer,
         staffService: {
           enabled: row.enabled,
           archivedAt: row.archivedAt,
@@ -232,6 +275,16 @@ export async function resolveEffectiveForStaffIds(
           bufferAfterMinutes: row.bufferAfterMinutes,
           bookableOnline: row.bookableOnline,
         },
+        staffServiceVariant: override
+          ? {
+              enabled: override.enabled,
+              archivedAt: override.archivedAt,
+              priceCents: override.priceCents,
+              durationMinutes: override.durationMinutes,
+              bufferBeforeMinutes: override.bufferBeforeMinutes,
+              bufferAfterMinutes: override.bufferAfterMinutes,
+            }
+          : null,
       }),
     );
   }

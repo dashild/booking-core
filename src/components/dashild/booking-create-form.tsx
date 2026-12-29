@@ -28,6 +28,7 @@ export interface BookingServiceOption {
   id: string;
   name: string;
   durationMinutes: number;
+  variants?: Array<{ id: string; name: string }>;
 }
 
 export interface BookingStaffOption {
@@ -73,6 +74,7 @@ export function BookingCreateForm({
   const locale = useLocale();
   const [customers, setCustomers] = useState(() => sortCustomers(initialCustomers));
   const [customerId, setCustomerId] = useState("");
+  const [serviceId, setServiceId] = useState("");
   const [createdNotice, setCreatedNotice] = useState<string | null>(null);
   const [modalPending, setModalPending] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -205,13 +207,42 @@ export function BookingCreateForm({
 
         <label className={labelClass}>
           <span>{labels.service}</span>
-          <select name="serviceId" required className={inputClass}>
+          <select
+            name="serviceId"
+            required
+            value={serviceId}
+            onChange={(event) => setServiceId(event.target.value)}
+            className={inputClass}
+          >
             <option value="">{t("select")}</option>
             {services.map((service) => (
               <option key={service.id} value={service.id}>
                 {service.name} ({service.durationMinutes} min)
               </option>
             ))}
+          </select>
+        </label>
+
+        <label className={labelClass}>
+          <span>{t("variant")}</span>
+          <select
+            key={serviceId}
+            name="variantId"
+            required={
+              (services.find((service) => service.id === serviceId)?.variants
+                ?.length ?? 0) > 0
+            }
+            defaultValue=""
+            className={inputClass}
+          >
+            <option value="">{t("noVariant")}</option>
+            {(services.find((service) => service.id === serviceId)?.variants ?? []).map(
+              (variant) => (
+                <option key={variant.id} value={variant.id}>
+                  {variant.name}
+                </option>
+              ),
+            )}
           </select>
         </label>
 

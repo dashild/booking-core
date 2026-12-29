@@ -26,6 +26,7 @@ export async function createBookingFoundation(
       durationMinutes: number;
       priceCents: number;
     };
+    variant?: { id: string; name: string } | null;
     staff: { id: string; firstName: string; lastName: string };
     startsAt: Date;
     endsAt: Date;
@@ -46,6 +47,7 @@ export async function createBookingFoundation(
     data: {
       bookingId: input.bookingId,
       serviceId: input.service.id,
+      variantId: input.variant?.id ?? null,
       staffId: input.staff.id,
       order: 1,
       startsAt: input.startsAt,
@@ -59,7 +61,9 @@ export async function createBookingFoundation(
       priceCents: input.service.priceCents,
       currency: input.currency,
       policySnapshot: input.policySnapshot,
-      serviceNameSnapshot: input.service.name,
+      serviceNameSnapshot: input.variant
+        ? `${input.service.name} · ${input.variant.name}`
+        : input.service.name,
       staffNameSnapshot: `${input.staff.firstName} ${input.staff.lastName}`.trim(),
       fulfillment: fulfillmentStatus,
       createdAt: input.now,

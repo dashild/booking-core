@@ -45,6 +45,7 @@ import { getCurrentUser } from "../../lib/session";
 const adminBookingSchema = z.object({
   customerId: z.string().min(1),
   serviceId: z.string().min(1),
+  variantId: z.string().trim().max(64).optional().default(""),
   staffId: z.string().min(1),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -596,6 +597,7 @@ export async function createAdminBooking(formData: FormData): Promise<void> {
     const booking = await createBooking({
       customerId: input.customerId,
       serviceId: input.serviceId,
+      variantId: input.variantId || null,
       staffId: input.staffId,
       startsAt: localTimeToInstant(input.date, minute, timezone),
       source: input.source,

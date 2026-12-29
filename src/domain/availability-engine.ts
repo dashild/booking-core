@@ -49,6 +49,7 @@ export async function calculateAvailabilityForStaff(
   input: {
     date: string;
     serviceId: string;
+    variantId?: string | null;
     service: {
       durationMinutes: number;
       bufferBeforeMinutes?: number;
@@ -67,6 +68,7 @@ export async function calculateAvailabilityForStaff(
   const effectiveByStaff = await resolveEffectiveForStaffIds(db, {
     staffIds: input.staffIds,
     serviceId: input.serviceId,
+    variantId: input.variantId ?? null,
   });
   const eligibleStaff = input.staffIds.filter((staffId) => {
     const effective = effectiveByStaff.get(staffId);
@@ -223,6 +225,7 @@ export async function calculateAvailabilityForStaff(
     date: input.date,
     timezone,
     serviceId: input.serviceId,
+    variantId: input.variantId ?? null,
     bounds,
   });
 }
@@ -234,13 +237,14 @@ async function filterSlotsByResourceAvailability(
     date: string;
     timezone: string;
     serviceId: string;
+    variantId?: string | null;
     bounds: { start: Date; end: Date };
   },
 ): Promise<Slot[]> {
   if (input.slots.length === 0) return input.slots;
   const requirements = await loadRequirementsForService(db, {
     serviceId: input.serviceId,
-    variantId: null,
+    variantId: input.variantId ?? null,
   });
   if (requirements.length === 0) return input.slots;
   const [resources, groupMembers] = await Promise.all([

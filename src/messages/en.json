@@ -288,7 +288,8 @@
         "bookingNotFound": "The booking does not exist.",
         "generic": "The booking could not be completed. Please try again."
       },
-      "registeredRestricted": "Public bookings are not available for registered accounts at the moment."
+      "registeredRestricted": "Public bookings are not available for registered accounts at the moment.",
+      "variantHeading": "Variant"
     },
     "confirmation": {
       "title": "Booking confirmed",
@@ -1185,7 +1186,9 @@
       "internalNotesOptional": "Internal notes (optional)",
       "cancel": "Cancel",
       "creating": "Creating…",
-      "create": "Create customer"
+      "create": "Create customer",
+      "variant": "Variant",
+      "noVariant": "No variant"
     }
   },
   "calendar": {

@@ -40,6 +40,7 @@ const createBookingSchema = z.object({
   customerId: z.string().min(1).max(64),
   staffId: z.string().min(1).max(64),
   serviceId: z.string().min(1).max(64),
+  variantId: z.string().trim().min(1).max(64).nullable().optional(),
   startsAt: z.date(),
   source: z.enum(["online", "manual", "phone", "whatsapp", "walk_in"]).default("manual"),
   customerNotes: z.string().trim().max(2000).nullable().optional().transform((value) => value || null),
@@ -81,6 +82,7 @@ export async function calculateSlotsForStaff(
   db: DbClient,
   input: {
     date: string;
+    variantId?: string | null;
     service: {
       id: string;
       durationMinutes: number;
@@ -125,6 +127,7 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
             customerId: input.customerId,
             staffId: input.staffId,
             serviceId: input.serviceId,
+            variantId: input.variantId ?? null,
             startsAt: input.startsAt.toISOString(),
             source: input.source,
             guestVerificationRequired: input.guestVerificationRequired ?? false,
@@ -171,9 +174,13 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
       const resolved = await resolveStaffService(tx, {
         staffId: input.staffId,
         serviceId: input.serviceId,
+        variantId: input.variantId ?? null,
       });
       if (!resolved) throw new BookingError("El servicio no está disponible.", "invalid");
-      const { service, staff, effective } = resolved;
+      const { service, staff, effective, variant } = resolved;
+      if (input.variantId && !variant) {
+        throw new BookingError("La variante no está disponible.", "invalid");
+      }
       if (!service.active || service.archivedAt) {
         throw new BookingError("El servicio no está disponible.", "invalid");
       }
@@ -223,6 +230,7 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
       const date = dateInTimeZone(input.startsAt, availabilitySettings.timezone);
       const slots = await calculateSlotsForStaff(tx, {
         date,
+        variantId: input.variantId ?? null,
         service: {
           id: service.id,
           durationMinutes: effective.durationMinutes,
@@ -316,6 +324,7 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
           durationMinutes: effective.durationMinutes,
           priceCents: effective.priceCents,
         },
+        variant: variant ? { id: variant.id, name: variant.name } : null,
         staff: {
           id: staff.id,
           firstName: staff.firstName,
@@ -341,7 +350,7 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
         bookingId: created.id,
         bookingItemId: foundation.itemId,
         serviceId: service.id,
-        variantId: null,
+        variantId: input.variantId ?? null,
         occupiedFrom: slot.occupiedFrom,
         occupiedUntil: slot.allocationUntil,
         timezone: availabilitySettings.timezone,
@@ -377,6 +386,7 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
           occupiedUntil: slot.occupiedUntil,
           durationMinutes: effective.durationMinutes,
           priceCents: created.priceCents,
+          variantId: input.variantId ?? null,
           bufferAfterMinutes: effective.bufferAfterMinutes,
           gapMinutes,
           version: created.version,

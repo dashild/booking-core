@@ -103,7 +103,23 @@ export default async function PublicBookingPage({
     prisma.service.findMany({
       where: { active: true, archivedAt: null },
       orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
-      select: { id: true, name: true, description: true, priceCents: true, durationMinutes: true },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        priceCents: true,
+        durationMinutes: true,
+        variants: {
+          where: { active: true, archivedAt: null },
+          orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
+          select: {
+            id: true,
+            name: true,
+            priceCents: true,
+            durationMinutes: true,
+          },
+        },
+      },
     }),
     getCurrentUser(),
   ]);
@@ -120,10 +136,16 @@ export default async function PublicBookingPage({
 
   const selectedServiceId = first(params.service);
   const selectedService = services.find((service) => service.id === selectedServiceId);
+  const selectedVariantId = first(params.variant);
+  const selectedVariant = selectedService?.variants.find(
+    (variant) => variant.id === selectedVariantId,
+  );
+  const requiresVariant = Boolean(selectedService && selectedService.variants.length > 0);
+  const variantReady = !requiresVariant || Boolean(selectedVariant);
 
   let staffChoice: string | undefined;
   let eligibleStaff: Array<{ id: string; firstName: string; lastName: string }> = [];
-  if (selectedService) {
+  if (selectedService && variantReady) {
     eligibleStaff = await prisma.staff.findMany({
       where: {
         active: true,
@@ -155,10 +177,11 @@ export default async function PublicBookingPage({
   let chosenDate = first(params.date);
   if (chosenDate && !/^\d{4}-\d{2}-\d{2}$/.test(chosenDate)) chosenDate = undefined;
   const date = chosenDate ? parseCalendarDate(chosenDate, timezone) : today;
-  const slots = selectedService && staffChoice
+  const slots = selectedService && variantReady && staffChoice
     ? await getPublicAvailability({
         date,
         serviceId: selectedService.id,
+        variantId: selectedVariant?.id ?? null,
         staffId: staffChoice === "any" ? null : staffChoice,
       })
     : [];
@@ -201,6 +224,7 @@ export default async function PublicBookingPage({
     const query = new URLSearchParams();
     const values: Record<string, string | undefined> = {
       service: selectedServiceId,
+      variant: selectedVariant?.id,
       staff: staffChoice,
       date: chosenDate,
       ...overrides,
@@ -294,7 +318,35 @@ export default async function PublicBookingPage({
             )}
           </section>
 
-          {selectedService && (
+          {selectedService && requiresVariant && (
+            <section aria-labelledby="variant-heading" className="flex flex-col gap-3">
+              <h2 id="variant-heading" className="tpl-display text-3xl text-[color:var(--tpl-text)]">
+                {t("variantHeading")}
+              </h2>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {selectedService.variants.map((variant) => (
+                  <Link
+                    key={variant.id}
+                    href={`/reservar?service=${selectedService.id}&variant=${variant.id}`}
+                    aria-current={variant.id === selectedVariant?.id ? "step" : undefined}
+                    className={`flex min-h-11 flex-col gap-1 rounded-xl border border-[color:var(--tpl-control-border)] p-3 text-sm ${variant.id === selectedVariant?.id ? "border-[color:var(--tpl-primary)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-text)]" : "hover:bg-[color:var(--tpl-card-strong)]"}`}
+                  >
+                    <span className="flex flex-wrap justify-between gap-2 font-medium">
+                      {variant.name}
+                      <span>{money.format((variant.priceCents ?? selectedService.priceCents) / 100)}</span>
+                    </span>
+                    <span className="text-[color:var(--tpl-muted)]">
+                      {t("serviceDuration", {
+                        minutes: variant.durationMinutes ?? selectedService.durationMinutes,
+                      })}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {selectedService && variantReady && (
             <section aria-labelledby="staff-heading" className="flex flex-col gap-3">
               <h2 id="staff-heading" className="tpl-display text-3xl text-[color:var(--tpl-text)]">{t("staffHeading")}</h2>
               {!allowSelection && allowAssignment ? (
@@ -305,7 +357,7 @@ export default async function PublicBookingPage({
                 <div className="grid gap-2 sm:grid-cols-2">
                   {allowAssignment ? (
                     <Link
-                      href={`/reservar?service=${selectedService.id}&staff=any`}
+                      href={`/reservar?service=${selectedService.id}${selectedVariant ? `&variant=${selectedVariant.id}` : ""}&staff=any`}
                       aria-current={staffChoice === "any" ? "step" : undefined}
                       className={`inline-flex min-h-11 items-center rounded-xl border border-[color:var(--tpl-control-border)] px-3 text-sm ${staffChoice === "any" ? "border-[color:var(--tpl-primary)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-text)]" : "hover:bg-[color:var(--tpl-card-strong)]"}`}
                     >
@@ -315,7 +367,7 @@ export default async function PublicBookingPage({
                   {eligibleStaff.map((member) => (
                     <Link
                       key={member.id}
-                      href={`/reservar?service=${selectedService.id}&staff=${member.id}`}
+                      href={`/reservar?service=${selectedService.id}${selectedVariant ? `&variant=${selectedVariant.id}` : ""}&staff=${member.id}`}
                       aria-current={staffChoice === member.id ? "step" : undefined}
                       className={`inline-flex min-h-11 items-center rounded-xl border border-[color:var(--tpl-control-border)] px-3 text-sm ${staffChoice === member.id ? "border-[color:var(--tpl-primary)] bg-[color:var(--tpl-primary-soft)] text-[color:var(--tpl-text)]" : "hover:bg-[color:var(--tpl-card-strong)]"}`}
                     >
@@ -330,11 +382,12 @@ export default async function PublicBookingPage({
             </section>
           )}
 
-          {selectedService && staffChoice && (
+          {selectedService && variantReady && staffChoice && (
             <section aria-labelledby="date-heading" className="flex flex-col gap-3">
               <h2 id="date-heading" className="tpl-display text-3xl text-[color:var(--tpl-text)]">{t("dateHeading")}</h2>
               <form method="get" action="/reservar" className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="service" value={selectedService.id} />
+                {selectedVariant ? <input type="hidden" name="variant" value={selectedVariant.id} /> : null}
                 <input type="hidden" name="staff" value={staffChoice} />
                 <label className={labelClass}>
                   <span>{t("date")}</span>
@@ -389,16 +442,23 @@ export default async function PublicBookingPage({
             </section>
           )}
 
-          {selectedService && staffChoice && selectedSlot && slotTime && (
+          {selectedService && variantReady && staffChoice && selectedSlot && slotTime && (
             <section aria-labelledby="confirm-heading" className="flex flex-col gap-3 rounded-xl border border-[color:var(--tpl-border)] p-4">
               <h2 id="confirm-heading" className="tpl-display text-3xl text-[color:var(--tpl-text)]">{t("confirmHeading")}</h2>
               <div className="rounded-md bg-[color:var(--tpl-card)] p-3 text-sm">
-                <p className="font-medium">{selectedService.name}</p>
+                <p className="font-medium">
+                  {selectedService.name}
+                  {selectedVariant ? ` · ${selectedVariant.name}` : ""}
+                </p>
                 <p>
                   {dayName(date, locale, "long")} {formatCalendarDate(date, locale)} · {slotTime}
                 </p>
                 <p>{staffNames.get(selectedSlot.staffId)}</p>
-                <p>{money.format(selectedService.priceCents / 100)}</p>
+                <p>
+                  {money.format(
+                    (selectedVariant?.priceCents ?? selectedService.priceCents) / 100,
+                  )}
+                </p>
               </div>
 
               {user && linkedCustomer ? (
@@ -445,6 +505,7 @@ export default async function PublicBookingPage({
                 ) : null}
                 <form action={createPublicBooking} className="grid gap-3 sm:grid-cols-2">
                   <input type="hidden" name="serviceId" value={selectedService.id} />
+                  <input type="hidden" name="variantId" value={selectedVariant?.id ?? ""} />
                   <input type="hidden" name="staffId" value={selectedSlot.staffId} />
                   <input type="hidden" name="date" value={date} />
                   <input type="hidden" name="time" value={slotTime} />

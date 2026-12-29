@@ -7,6 +7,7 @@ import type { Slot } from "./availability";
 export interface PublicAvailabilityInput {
   date: string;
   serviceId: string;
+  variantId?: string | null;
   staffId?: string | null;
   now?: Date;
 }
@@ -46,6 +47,18 @@ export async function getPublicAvailability(input: PublicAvailabilityInput): Pro
     },
   });
   if (!service) return [];
+  if (input.variantId) {
+    const variant = await prisma.serviceVariant.findFirst({
+      where: {
+        id: input.variantId,
+        serviceId: service.id,
+        active: true,
+        archivedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!variant) return [];
+  }
 
   const staff = await prisma.staff.findMany({
     where: {
@@ -62,6 +75,7 @@ export async function getPublicAvailability(input: PublicAvailabilityInput): Pro
   return calculateAvailabilityForStaff(prisma, {
     date: input.date,
     serviceId: service.id,
+    variantId: input.variantId ?? null,
     service: {
       durationMinutes: service.durationMinutes,
       bufferAfterMinutes: service.bufferAfterMinutes,

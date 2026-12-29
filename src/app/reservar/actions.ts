@@ -28,6 +28,7 @@ import { getCurrentUser } from "../../lib/session";
 
 const bookingSchema = z.object({
   serviceId: z.string().min(1).max(64),
+  variantId: z.string().trim().max(64).optional().default(""),
   staffId: z.string().min(1).max(64),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -46,7 +47,7 @@ const bookingSchema = z.object({
 });
 
 function back(
-  selection: { serviceId?: string; staffId?: string; date?: string; time?: string },
+  selection: { serviceId?: string; variantId?: string; staffId?: string; date?: string; time?: string },
   error: string,
 ): never {
   const query = new URLSearchParams();
@@ -65,6 +66,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
   const input = parsed.data;
   const selection = {
     serviceId: input.serviceId,
+    variantId: input.variantId || undefined,
     staffId: input.staffId,
     date: input.date,
     time: input.time,
@@ -209,6 +211,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
     const booking = await createBooking({
       customerId: customerId!,
       serviceId: input.serviceId,
+      variantId: input.variantId || null,
       staffId: input.staffId,
       startsAt: localTimeToInstant(input.date, minute, timezone),
       source: "online",

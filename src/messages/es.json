@@ -288,7 +288,8 @@
         "bookingNotFound": "La reserva no existe.",
         "generic": "No se pudo completar la reserva. Inténtalo de nuevo."
       },
-      "registeredRestricted": "Las reservas públicas no están disponibles para cuentas registradas en este momento."
+      "registeredRestricted": "Las reservas públicas no están disponibles para cuentas registradas en este momento.",
+      "variantHeading": "Variante"
     },
     "confirmation": {
       "title": "Reserva confirmada",
@@ -1185,7 +1186,9 @@
       "internalNotesOptional": "Notas internas (opcional)",
       "cancel": "Cancelar",
       "creating": "Creando…",
-      "create": "Crear cliente"
+      "create": "Crear cliente",
+      "variant": "Variante",
+      "noVariant": "Sin variante"
     }
   },
   "calendar": {

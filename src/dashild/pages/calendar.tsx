@@ -361,6 +361,22 @@ export const calendarPage = definePage({
         ] ?? "#64748b",
     }));
 
+    const variantRows = await prisma.serviceVariant.findMany({
+      where: {
+        active: true,
+        archivedAt: null,
+        service: { active: true, archivedAt: null },
+      },
+      orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, serviceId: true },
+    });
+    const variantsByService = new Map<string, Array<{ id: string; name: string }>>();
+    for (const variant of variantRows) {
+      const list = variantsByService.get(variant.serviceId) ?? [];
+      list.push({ id: variant.id, name: variant.name });
+      variantsByService.set(variant.serviceId, list);
+    }
+
     return (
       <div className="flex min-w-0 max-w-full flex-col gap-4">
         <div className="min-w-0">
@@ -474,7 +490,10 @@ export const calendarPage = definePage({
             <div className="border-t p-4">
               <BookingCreateForm
                 customers={customers}
-                services={payload.serviceOptions}
+                services={payload.serviceOptions.map((service) => ({
+                  ...service,
+                  variants: variantsByService.get(service.id) ?? [],
+                }))}
                 staff={access.staff}
                 defaultDate={date}
                 defaultTime={defaultTime}
