@@ -909,17 +909,19 @@ export async function seedCentroEsteticaData(
     return options[index % options.length] ?? null;
   };
 
+  // Las últimas franjas dejan margen para el servicio más largo (80 min) y
+  // sus buffers antes del cierre del bloque (14:00 sábados; 20:00 tardes).
   const futureWeekdayPlans = [
     [10 * 60, 17 * 60],
     [10 * 60 + 30, 17 * 60 + 30],
     [11 * 60, 18 * 60],
     [10 * 60 + 15, 17 * 60 + 15],
-    [10 * 60 + 45, 18 * 60 + 30],
+    [10 * 60 + 45, 18 * 60],
   ];
   const futureSaturdayPlans = [
-    [10 * 60 + 30, 12 * 60 + 15],
+    [10 * 60 + 30, 12 * 60],
     [10 * 60 + 15, 11 * 60 + 45],
-    [10 * 60 + 45, 12 * 60 + 30],
+    [10 * 60 + 45, 12 * 60],
     [10 * 60, 11 * 60 + 30],
     [10 * 60 + 30, 12 * 60],
   ];
@@ -930,10 +932,10 @@ export async function seedCentroEsteticaData(
     [10 * 60 + 45, 18 * 60 + 15],
   ];
   const pastSaturdayPlans = [
-    [10 * 60 + 30, 12 * 60 + 15],
+    [10 * 60 + 30, 12 * 60],
     [10 * 60 + 15, 11 * 60 + 45],
     [10 * 60, 11 * 60 + 30],
-    [10 * 60 + 45, 12 * 60 + 15],
+    [10 * 60 + 45, 12 * 60],
   ];
   const timesFor = (
     dayIndex: number,
