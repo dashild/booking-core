@@ -136,16 +136,16 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - name: Preparar carpeta de evidencias E2E
         run: mkdir -p ci-logs
+      # Sin E2E_SKIP_BUILD: el fingerprint por contenido del harness no
+      # puede certificar un build previo sin marcador; el wrapper construye
+      # y verifica su propio build (el paso Build anterior valida pnpm build).
       - name: Pruebas E2E (wrapper Bun, 2 shards aislados)
         env:
-          E2E_SKIP_BUILD: "1"
           E2E_SHARDS: "2"
         run: |
           set -o pipefail
           pnpm test:e2e 2>&1 | tee ci-logs/e2e.log
       - name: Pruebas E2E cross-browser (wrapper Bun)
-        env:
-          E2E_SKIP_BUILD: "1"
         run: |
           set -o pipefail
           pnpm test:e2e:cross-browser 2>&1 | tee ci-logs/e2e-cross-browser.log
