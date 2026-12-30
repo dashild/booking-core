@@ -6,6 +6,7 @@ import type {
 } from "@prisma/client";
 import { Temporal } from "@js-temporal/polyfill";
 
+import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "../lib/prisma";
 import {
   createInternalNotification,
@@ -142,6 +143,7 @@ export interface CreateWaitlistEntryInput {
   partySize?: number;
   notes?: string | null;
   actorUserId?: string | null;
+  actor?: AuditActorInput | null;
   now?: Date;
 }
 
@@ -248,11 +250,13 @@ export async function createWaitlistEntry(
       eventType: AUDIT_EVENT_TYPES.waitlistCreated,
       entityType: "WaitlistEntry",
       entityId: row.id,
-      actor: await resolveAuditActor(tx, {
-        actorUserId: input.actorUserId ?? null,
-        actorType: input.actorUserId ? "admin" : "system",
-        channel: input.actorUserId ? "panel" : "web",
-      }),
+      actor:
+        input.actor ??
+        (await resolveAuditActor(tx, {
+          actorUserId: input.actorUserId ?? null,
+          actorType: input.actorUserId ? "admin" : "system",
+          channel: input.actorUserId ? "panel" : "web",
+        })),
       reason: "Entrada en lista de espera",
       newValues: {
         targetType: row.targetType,
@@ -902,4 +906,67 @@ export async function listWaitlistEntries(input: {
     take: Math.min(Math.max(input.limit ?? 100, 1), 200),
     include: { offers: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 5 } },
   });
+}
+
+
+// ---------------------------------------------------------------------------
+// Acceso tokenizado de invitados a la lista de espera
+// ---------------------------------------------------------------------------
+
+export const WAITLIST_ACCESS_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000;
+
+export function hashWaitlistAccessToken(rawToken: string): string {
+  return createHash("sha256").update(rawToken).digest("hex");
+}
+
+export async function issueWaitlistEntryAccessToken(
+  entryId: string,
+  now = new Date(),
+): Promise<{ token: string; expiresAt: Date }> {
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(now.getTime() + WAITLIST_ACCESS_TOKEN_TTL_MS);
+  await prisma.waitlistEntry.update({
+    where: { id: entryId },
+    data: {
+      accessTokenHash: hashWaitlistAccessToken(token),
+      accessTokenExpiresAt: expiresAt,
+    },
+  });
+  return { token, expiresAt };
+}
+
+export async function getWaitlistEntryByAccessToken(
+  rawToken: string,
+  now = new Date(),
+) {
+  if (typeof rawToken !== "string" || rawToken.length < 20 || rawToken.length > 256) {
+    return null;
+  }
+  const entry = await prisma.waitlistEntry.findUnique({
+    where: { accessTokenHash: hashWaitlistAccessToken(rawToken) },
+    include: {
+      customer: { select: { firstName: true, lastName: true } },
+      service: { select: { name: true } },
+      resource: { select: { name: true } },
+      session: { select: { name: true, startsAt: true } },
+      staff: { select: { firstName: true, lastName: true } },
+      convertedBooking: { select: { reference: true } },
+      offers: {
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        include: {
+          staff: { select: { firstName: true, lastName: true } },
+          resource: { select: { name: true } },
+          session: { select: { name: true } },
+        },
+      },
+    },
+  });
+  if (!entry) return null;
+  if (
+    entry.accessTokenExpiresAt &&
+    entry.accessTokenExpiresAt.getTime() <= now.getTime()
+  ) {
+    return null;
+  }
+  return entry;
 }

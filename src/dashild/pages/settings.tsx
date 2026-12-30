@@ -458,6 +458,7 @@ export const settingsPage = definePage({
               <Toggle name="allowGuests" label="Permitir reservas como invitado" defaultChecked={settings?.allowGuests ?? true} />
               <Toggle name="publicRegistration" label="Permitir registro público de clientes" defaultChecked={settings?.publicRegistration ?? false} />
               <Toggle name="allowThirdPartyBookings" label="Permitir reservas para terceros" defaultChecked={settings?.allowThirdPartyBookings ?? false} />
+              <Toggle name="allowPublicSeries" label="Permitir series recurrentes desde la web pública" defaultChecked={settings?.allowPublicSeries ?? false} />
               <Toggle name="autoConfirm" label="Confirmar reservas automáticamente" defaultChecked={settings?.autoConfirm ?? false} />
               <Toggle name="requireGuestVerification" label="Requerir verificación de correo a invitados" defaultChecked={settings?.requireGuestVerification ?? false} />
               <Toggle name="allowStaffSelection" label="Permitir elegir profesional" defaultChecked={settings?.allowStaffSelection ?? true} />

@@ -925,10 +925,14 @@ export const ANONYMIZATION_FIELDS: readonly string[] = [
   "Series.customerNotes",
   "Series.internalNotes",
   "GroupSessionEnrollment.notes",
+  "GroupSessionEnrollment.accessTokenHash",
+  "GroupSessionEnrollment.accessTokenExpiresAt",
   "GroupSessionSeat.participantName",
   "WaitlistEntry.guestName",
   "WaitlistEntry.guestPhone",
   "WaitlistEntry.guestEmail",
+  "WaitlistEntry.accessTokenHash",
+  "WaitlistEntry.accessTokenExpiresAt",
   "WaitlistEntry.notes",
   "Hold.reason",
   "GuestVerification",
@@ -1786,7 +1790,7 @@ async function scrubCustomerInTransaction(
   if (enrollmentIds.length > 0) {
     await tx.groupSessionEnrollment.updateMany({
       where: { id: { in: enrollmentIds } },
-      data: { notes: null },
+      data: { notes: null, accessTokenHash: null, accessTokenExpiresAt: null },
     });
     await tx.groupSessionSeat.updateMany({
       where: { enrollmentId: { in: enrollmentIds } },
@@ -1801,6 +1805,8 @@ async function scrubCustomerInTransaction(
       guestPhone: null,
       guestEmail: null,
       notes: null,
+      accessTokenHash: null,
+      accessTokenExpiresAt: null,
     },
   });
   await tx.hold.updateMany({

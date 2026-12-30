@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
 import {
@@ -429,4 +430,129 @@ export async function verifyBookingBeneficiaryToken(input: {
     );
   }
   return outcome.result;
+}
+
+
+/** Validación pública de terceros: el correo del beneficiario es obligatorio. */
+export function validatePublicThirdPartyRequest(
+  settings: { allowThirdPartyBookings?: boolean | null } | null | undefined,
+  beneficiary: ThirdPartyBeneficiaryInput,
+): NormalizedThirdPartyBeneficiary {
+  const normalized = validateThirdPartyRequest(settings, beneficiary);
+  if (!normalized.email) {
+    throw new CustomerExtensionError(
+      "Indica el correo electrónico del beneficiario.",
+      "invalid",
+    );
+  }
+  return normalized;
+}
+
+/**
+ * Crea el beneficiario dentro de la MISMA transacción que la reserva, sin
+ * permiso de panel (flujo público) y sin crear ni vincular un `Customer`.
+ * Devuelve el token bruto (solo hash persistido) para enviarlo por correo.
+ */
+export async function createBookingBeneficiaryInTx(
+  tx: Prisma.TransactionClient,
+  input: {
+    bookingId: string;
+    beneficiary: ThirdPartyBeneficiaryInput;
+    auditActor?: AuditActorInput | null;
+    now?: Date;
+  },
+): Promise<{
+  bookingId: string;
+  beneficiaryId: string;
+  token: string;
+  expiresAt: Date;
+}> {
+  const now = input.now ?? new Date();
+  const settings = await tx.businessSettings.findUnique({
+    where: { id: 1 },
+    select: { allowThirdPartyBookings: true },
+  });
+  const normalized = validatePublicThirdPartyRequest(settings, input.beneficiary);
+  const booking = await tx.booking.findUnique({
+    where: { id: input.bookingId },
+    select: { id: true, reference: true },
+  });
+  if (!booking) {
+    throw new CustomerExtensionError("Reserva no encontrada.", "not_found");
+  }
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(now.getTime() + BOOKING_BENEFICIARY_TOKEN_TTL_MS);
+  const created = await tx.bookingBeneficiary.create({
+    data: {
+      bookingId: booking.id,
+      firstName: normalized.firstName,
+      lastName: normalized.lastName,
+      email: normalized.email,
+      phone: normalized.phone,
+      accessTokenHash: hashBookingBeneficiaryToken(token),
+      accessExpiresAt: expiresAt,
+      verifiedAt: null,
+    },
+  });
+  await writeAuditEvent(tx, {
+    eventType: AUDIT_EVENT_TYPES.bookingThirdPartyRequested,
+    entityType: "Booking",
+    entityId: booking.id,
+    bookingId: booking.id,
+    actor: input.auditActor ?? customerAuditActor(null, "public"),
+    reason: "Reserva para tercero solicitada",
+    newValues: {
+      bookingId: booking.id,
+      beneficiaryId: created.id,
+      thirdParty: true,
+      expiresAt,
+    },
+    customerVisible: false,
+    createdAt: now,
+  });
+  return {
+    bookingId: booking.id,
+    beneficiaryId: created.id,
+    token,
+    expiresAt,
+  };
+}
+
+/**
+ * Verifica un token de beneficiario sin conocer el bookingId de antemano.
+ * La búsqueda usa el hash único; la verificación real se serializa por
+ * booking en `verifyBookingBeneficiaryToken`.
+ */
+export async function verifyBookingBeneficiaryTokenByRaw(input: {
+  token: string;
+  now?: Date;
+}): Promise<{
+  bookingId: string;
+  beneficiaryId: string;
+  firstName: string;
+  lastName: string;
+  verifiedAt: Date;
+}> {
+  const token = input.token.trim();
+  if (token.length < 20 || token.length > 256) {
+    throw new CustomerExtensionError(
+      "El enlace no es válido o ha caducado.",
+      "invalid",
+    );
+  }
+  const beneficiary = await prisma.bookingBeneficiary.findUnique({
+    where: { accessTokenHash: hashBookingBeneficiaryToken(token) },
+    select: { bookingId: true },
+  });
+  if (!beneficiary) {
+    throw new CustomerExtensionError(
+      "El enlace no es válido o ha caducado.",
+      "invalid",
+    );
+  }
+  return verifyBookingBeneficiaryToken({
+    bookingId: beneficiary.bookingId,
+    token,
+    now: input.now,
+  });
 }

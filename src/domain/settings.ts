@@ -134,6 +134,7 @@ export const bookingSettingsSchema = z.object({
   publicRegistration: z.boolean(),
   publicBookingMode: z.enum(PUBLIC_BOOKING_MODES).default("both"),
   allowThirdPartyBookings: z.boolean().default(false),
+  allowPublicSeries: z.boolean().default(false),
   autoConfirm: z.boolean(),
   requireGuestVerification: z.boolean(),
   guestVerificationMethod: z.enum(["link", "otp"]),
@@ -156,12 +157,12 @@ export const bookingSettingsSchema = z.object({
 export type BookingSettingsInput = z.infer<typeof bookingSettingsSchema>;
 export type LegacyBookingSettingsInput = Omit<
   BookingSettingsInput,
-  "publicBookingMode" | "allowThirdPartyBookings" | "allowResourceOnlyPublicBooking"
+  "publicBookingMode" | "allowThirdPartyBookings" | "allowResourceOnlyPublicBooking" | "allowPublicSeries"
 > &
   Partial<
     Pick<
       BookingSettingsInput,
-      "publicBookingMode" | "allowThirdPartyBookings" | "allowResourceOnlyPublicBooking"
+      "publicBookingMode" | "allowThirdPartyBookings" | "allowResourceOnlyPublicBooking" | "allowPublicSeries"
     >
   >;
 

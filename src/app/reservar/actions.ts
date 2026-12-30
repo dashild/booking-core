@@ -16,7 +16,13 @@ import {
 import { linkCustomerForVerifiedUser } from "../../domain/customer-accounts";
 import { verifyCustomerIdentityInTransaction } from "../../domain/customer-identity";
 import { normalizeOptionalEmail, normalizePhone } from "../../domain/phone";
-import { resolvePublicBookingCapabilities } from "../../domain/public-booking-extensions";
+import {
+  resolvePublicBookingCapabilities,
+  validatePublicThirdPartyRequest,
+  type NormalizedThirdPartyBeneficiary,
+} from "../../domain/public-booking-extensions";
+import { CustomerExtensionError } from "../../domain/customer-extensions";
+import { sendBeneficiaryVerificationMessage } from "../../lib/beneficiary-emails";
 import { parseTimeInput } from "../../domain/settings";
 import {
   sendGuestAccessMessage,
@@ -45,6 +51,11 @@ const bookingSchema = z.object({
     z.union([z.literal(""), z.string().email().max(254)]),
   ),
   customerNotes: z.string().trim().max(2000).optional().default(""),
+  thirdParty: z.string().optional(),
+  beneficiaryFirstName: z.string().trim().max(120).optional().default(""),
+  beneficiaryLastName: z.string().trim().max(120).optional().default(""),
+  beneficiaryEmail: z.string().trim().max(254).optional().default(""),
+  beneficiaryPhone: z.string().trim().max(40).optional().default(""),
 });
 
 function back(
@@ -90,6 +101,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
       timezone: true,
       requireGuestVerification: true,
       guestVerificationMethod: true,
+      allowThirdPartyBookings: true,
     },
   });
   if (!settings?.onlineBooking) {
@@ -102,6 +114,30 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
   const capabilities = resolvePublicBookingCapabilities(settings);
   const timezone = settings.timezone;
   const user = await getCurrentUser();
+  let beneficiary: NormalizedThirdPartyBeneficiary | null = null;
+  const thirdParty = input.thirdParty === "on";
+  if (
+    !thirdParty &&
+    (input.beneficiaryFirstName ||
+      input.beneficiaryLastName ||
+      input.beneficiaryEmail ||
+      input.beneficiaryPhone)
+  ) {
+    back(selection, "Marca «Reservar para otra persona» para indicar un beneficiario.");
+  }
+  if (thirdParty) {
+    try {
+      beneficiary = validatePublicThirdPartyRequest(settings, {
+        firstName: input.beneficiaryFirstName,
+        lastName: input.beneficiaryLastName,
+        email: input.beneficiaryEmail,
+        phone: input.beneficiaryPhone || undefined,
+      });
+    } catch (error) {
+      if (error instanceof CustomerExtensionError) back(selection, error.message);
+      throw error;
+    }
+  }
   let customerId: string;
   let guestName = "";
 
@@ -224,6 +260,7 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
           source: "online",
           customerNotes: input.customerNotes || null,
           guestVerificationRequired,
+          beneficiary: beneficiary ?? undefined,
           actor: {
             type: "customer",
             userId: user?.id,
@@ -239,6 +276,14 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
           source: "online",
           customerNotes: input.customerNotes || null,
           guestVerificationRequired,
+          beneficiary: beneficiary
+            ? {
+                firstName: beneficiary.firstName,
+                lastName: beneficiary.lastName,
+                email: beneficiary.email ?? undefined,
+                phone: beneficiary.phone ?? undefined,
+              }
+            : undefined,
           actor: {
             type: "customer",
             userId: user?.id,
@@ -246,6 +291,21 @@ export async function createPublicBooking(formData: FormData): Promise<void> {
           },
         });
     kickNotificationOutbox();
+    const beneficiaryToken = (booking as { beneficiaryToken?: string }).beneficiaryToken;
+    if (beneficiary && beneficiaryToken && beneficiary.email) {
+      await sendBeneficiaryVerificationMessage({
+        email: beneficiary.email,
+        firstName: beneficiary.firstName,
+        lastName: beneficiary.lastName,
+        reference: booking.reference,
+        token: beneficiaryToken,
+      }).catch((error: unknown) => {
+        console.error("No se pudo enviar la verificación del beneficiario", {
+          bookingId: booking.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+    }
     if (user) {
       redirect(`/cuenta/citas/${booking.id}?creada=1`);
     }

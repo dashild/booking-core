@@ -171,6 +171,14 @@ export default async function CustomerNotificationsPage({
                     </div>
                   </div>
                   <div className="mt-4 flex flex-wrap items-center gap-2">
+                    {notification.kind === "waitlist_offer" ? (
+                      <Link
+                        href="/cuenta/lista-espera"
+                        className="inline-flex min-h-10 items-center rounded-full border border-[color:var(--tpl-primary-border)] px-4 text-sm font-semibold text-[color:var(--tpl-accent)] transition-colors hover:bg-[color:var(--tpl-primary-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--tpl-primary)]"
+                      >
+                        {t("openWaitlist")}
+                      </Link>
+                    ) : null}
                     {unread ? (
                       <form action={markNotificationReadAction}>
                         <input type="hidden" name="id" value={notification.id} />

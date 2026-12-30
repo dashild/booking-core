@@ -145,6 +145,7 @@ export async function updateBookingSettings(formData: FormData): Promise<void> {
     publicRegistration: checkboxValue(formData, "publicRegistration"),
     publicBookingMode: formData.get("publicBookingMode") ?? "both",
     allowThirdPartyBookings: checkboxValue(formData, "allowThirdPartyBookings"),
+    allowPublicSeries: checkboxValue(formData, "allowPublicSeries"),
     autoConfirm: checkboxValue(formData, "autoConfirm"),
     requireGuestVerification: checkboxValue(formData, "requireGuestVerification"),
     guestVerificationMethod: formData.get("guestVerificationMethod") ?? "link",

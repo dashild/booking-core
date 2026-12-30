@@ -21,6 +21,8 @@ import {
 import { validatePackPartialCancellation } from "./pricing";
 import { releaseResourcesForBooking } from "./resources";
 import { requireUserPermission } from "./rbac";
+import { getCustomerBookingActions } from "./customer-bookings";
+import { readBookingPolicySnapshot } from "./booking-policy";
 import { notifyWaitlistBestEffort } from "./waitlist";
 
 export interface PartialCancellationResult {
@@ -73,31 +75,54 @@ export async function cancelBookingItem(input: {
   bookingId: string;
   itemId?: string | null;
   order?: number | null;
-  actorUserId: string;
+  actorUserId?: string | null;
   actorRole?: string | null;
+  customerId?: string | null;
   reason: string;
   now?: Date;
 }): Promise<PartialCancellationResult> {
   const now = input.now ?? new Date();
   const reason = input.reason.trim().slice(0, 1000);
   if (!reason) throw new BookingError("Indica el motivo de la cancelación parcial.", "invalid");
+  if (!input.customerId && !input.actorUserId) {
+    throw new BookingError(
+      "No hay un actor autorizado para cancelar el item.",
+      "invalid",
+    );
+  }
   return prisma.$transaction(async (tx) => {
-    const actor = await resolveAuditActor(tx, {
-      actorUserId: input.actorUserId,
-      actorRole: input.actorRole ?? null,
-      channel: "panel",
-    });
-    const authorization = await requireUserPermission(
-      tx,
-      input.actorUserId,
-      "booking.change_status",
-    );
+    const customerMode = Boolean(input.customerId);
+    const actor = customerMode
+      ? await resolveAuditActor(tx, {
+          actorUserId: input.actorUserId ?? null,
+          actorType: "customer",
+          actorRole: "customer",
+          channel: "web",
+        })
+      : await resolveAuditActor(tx, {
+          actorUserId: input.actorUserId ?? null,
+          actorRole: input.actorRole ?? null,
+          channel: "panel",
+        });
+    const authorization = customerMode
+      ? null
+      : await requireUserPermission(
+          tx,
+          input.actorUserId!,
+          "booking.change_status",
+        );
     const state = await lockBookingState(tx, input.bookingId, now);
-    await assertPanelBookingAccess(
-      tx,
-      { userId: input.actorUserId, authorization },
-      state.staffIds,
-    );
+    if (customerMode) {
+      if (state.booking.customerId !== input.customerId) {
+        throw new BookingError("Reserva no encontrada.", "invalid");
+      }
+    } else {
+      await assertPanelBookingAccess(
+        tx,
+        { userId: input.actorUserId!, authorization: authorization! },
+        state.staffIds,
+      );
+    }
     const items = state.items;
     const target = input.itemId
       ? items.find((item) => item.id === input.itemId)
@@ -105,6 +130,35 @@ export async function cancelBookingItem(input: {
     if (!target) throw new BookingError("Item de reserva no encontrado.", "invalid");
     if (target.fulfillment === "cancelled") {
       throw new BookingError("El item ya está cancelado.", "conflict");
+    }
+    if (customerMode) {
+      const settings = await tx.businessSettings.findUnique({ where: { id: 1 } });
+      const stored =
+        readBookingPolicySnapshot(state.booking.policySnapshot) ??
+        readBookingPolicySnapshot(target.policySnapshot) ??
+        readBookingPolicySnapshot(state.item.policySnapshot);
+      const policy = stored ?? {
+        allowCancellation: settings?.allowCancellation ?? false,
+        allowRescheduling: settings?.allowRescheduling ?? false,
+        cancellationMinutes: settings?.cancellationMinutes ?? 1440,
+        reschedulingMinutes: settings?.reschedulingMinutes ?? 1440,
+      };
+      const firstStartsAt = state.item.startsAt;
+      const actions = getCustomerBookingActions(
+        {
+          commercialStatus: state.booking.commercialStatus,
+          fulfillmentStatus: state.booking.fulfillmentStatus,
+          startsAt: firstStartsAt,
+        },
+        policy,
+        now,
+      );
+      if (!actions.canCancel) {
+        throw new BookingError(
+          actions.cancelBlockedReason ?? "No se puede cancelar esta cita.",
+          "unavailable",
+        );
+      }
     }
     const activeItems = items.filter((item) => item.fulfillment !== "cancelled");
     const remaining = activeItems.filter((item) => item.id !== target.id);
@@ -277,7 +331,7 @@ export async function cancelBookingItem(input: {
       staffId: targetStaffId,
       serviceId: target.serviceId,
       now,
-      actorUserId: input.actorUserId,
+      actorUserId: input.actorUserId ?? null,
     });
     await writeAuditEvent(tx, {
       eventType: AUDIT_EVENT_TYPES.bookingItemCancelled,

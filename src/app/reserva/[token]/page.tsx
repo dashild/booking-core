@@ -12,7 +12,12 @@ import { formatCalendarDate, formatTime } from "../../../domain/calendar";
 import { getBookingForGuestToken } from "../../../domain/guest-access";
 import { safeImageUrl } from "../../../lib/media-url";
 import { prisma } from "../../../lib/prisma";
-import { cancelGuestBookingAction } from "./actions";
+import {
+  cancelGuestBookingAction,
+  cancelGuestBookingItemAction,
+  cancelGuestSeriesAction,
+  rescheduleGuestSeriesAction,
+} from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -74,6 +79,28 @@ export default async function GuestBookingAccessPage({
   }
 
   const view = await loadGuestBookingView(booking);
+  const series = booking.seriesId
+    ? await prisma.series.findUnique({
+        where: { id: booking.seriesId },
+        include: {
+          bookings: {
+            orderBy: [{ occurrenceKey: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              reference: true,
+              occurrenceKey: true,
+              commercialStatus: true,
+              fulfillmentStatus: true,
+              items: {
+                orderBy: [{ order: "asc" }, { id: "asc" }],
+                take: 1,
+                select: { startsAt: true, fulfillment: true },
+              },
+            },
+          },
+        },
+      })
+    : null;
   const day = dateInTimeZone(view.startsAt, timezone);
   const viewCurrency = view.currency || currency;
   const money = new Intl.NumberFormat(locale, { style: "currency", currency: viewCurrency });
@@ -130,6 +157,36 @@ export default async function GuestBookingAccessPage({
         {error === "cancel" ? (
           <p role="alert" className="rounded-xl border border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] p-3 text-sm text-[color:var(--tpl-danger)]">
             {t("errors.cancel")}
+          </p>
+        ) : null}
+        {error === "parcial" ? (
+          <p role="alert" className="rounded-xl border border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] p-3 text-sm text-[color:var(--tpl-danger)]">
+            {t("errors.partial")}
+          </p>
+        ) : null}
+        {query.parcial === "1" ? (
+          <p role="status" className="rounded-xl border border-[color:var(--tpl-success-border)] bg-[color:var(--tpl-success-bg)] p-3 text-sm text-[color:var(--tpl-success)]">
+            {t("partialNotice")}
+          </p>
+        ) : null}
+        {query.serie_cancelada === "1" ? (
+          <p role="status" className="rounded-xl border border-[color:var(--tpl-success-border)] bg-[color:var(--tpl-success-bg)] p-3 text-sm text-[color:var(--tpl-success)]">
+            {t("seriesNoticeCancelled")}
+          </p>
+        ) : null}
+        {query.serie_reprogramada === "1" ? (
+          <p role="status" className="rounded-xl border border-[color:var(--tpl-success-border)] bg-[color:var(--tpl-success-bg)] p-3 text-sm text-[color:var(--tpl-success)]">
+            {t("seriesNoticeRescheduled")}
+          </p>
+        ) : null}
+        {error === "serie_rate" ? (
+          <p role="alert" className="rounded-xl border border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] p-3 text-sm text-[color:var(--tpl-danger)]">
+            {t("errors.rate")}
+          </p>
+        ) : null}
+        {error === "serie" ? (
+          <p role="alert" className="rounded-xl border border-[color:var(--tpl-danger-border)] bg-[color:var(--tpl-danger-bg)] p-3 text-sm text-[color:var(--tpl-danger)]">
+            {t("seriesError")}
           </p>
         ) : null}
 
@@ -215,6 +272,45 @@ export default async function GuestBookingAccessPage({
           ) : null}
         </section>
 
+        {active && booking.items.filter((item) => item.fulfillment !== "cancelled").length > 1 ? (
+          <section className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5">
+            <h2 className="tpl-display text-3xl leading-none text-[color:var(--tpl-text)]">{t("partialTitle")}</h2>
+            <p className="mt-2 text-sm text-[color:var(--tpl-muted)]">{t("partialDescription")}</p>
+            <ul className="mt-4 flex flex-col gap-3">
+              {booking.items
+                .filter((item) => item.fulfillment !== "cancelled")
+                .map((item) => (
+                  <li key={item.id} className="flex flex-col gap-2 rounded-xl border border-[color:var(--tpl-border)] p-3 text-sm">
+                    <h3 className="font-medium">
+                      {item.serviceNameSnapshot ?? item.service?.name} · {dateInTimeZone(item.startsAt, timezone) && formatCalendarDate(dateInTimeZone(item.startsAt, timezone), locale, { weekday: "long" })} ·{" "}
+                      {formatTime(item.startsAt, timezone, locale)}–{formatTime(item.endsAt, timezone, locale)}
+                    </h3>
+                    <form action={cancelGuestBookingItemAction} className="flex flex-wrap items-end gap-2">
+                      <input type="hidden" name="token" value={token} />
+                      <input type="hidden" name="itemId" value={item.id} />
+                      <label className="flex flex-1 flex-col gap-1 text-xs font-medium text-[color:var(--tpl-muted)]">
+                        <span>{t("partialReasonLabel")}</span>
+                        <input
+                          name="reason"
+                          maxLength={1000}
+                          aria-label={`${t("partialReasonLabel")} ${item.serviceNameSnapshot ?? item.service?.name}`}
+                          className="min-h-11 w-full rounded-xl border border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-field-bg)] px-3 py-2 text-base"
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        aria-label={`${t("partialAction")} ${item.serviceNameSnapshot ?? item.service?.name}`}
+                        className="inline-flex min-h-11 items-center rounded-full border border-[color:var(--tpl-danger-border)] px-4 text-sm font-semibold text-[color:var(--tpl-danger)]"
+                      >
+                        {t("partialAction")}
+                      </button>
+                    </form>
+                  </li>
+                ))}
+            </ul>
+          </section>
+        ) : null}
+
         {active && settings?.allowCancellation ? (
           <section className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5">
             <h2 className="tpl-display text-3xl leading-none text-[color:var(--tpl-text)]">{t("cancelTitle")}</h2>
@@ -233,6 +329,87 @@ export default async function GuestBookingAccessPage({
                 </button>
               </div>
             </form>
+          </section>
+        ) : null}
+
+        {series ? (
+          <section className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5 text-sm">
+            <h2 className="tpl-display text-3xl leading-none">{t("seriesTitle")}</h2>
+            <p className="mt-2 text-[color:var(--tpl-muted)]">{t("seriesDescription")}</p>
+            <ul className="mt-4 flex flex-col gap-3">
+              {series.bookings.map((occurrence) => {
+                const item = occurrence.items[0];
+                const active =
+                  occurrence.commercialStatus !== "cancelled" &&
+                  occurrence.fulfillmentStatus !== "cancelled";
+                const future = item ? item.startsAt > new Date() : false;
+                const occurrenceDate = occurrence.occurrenceKey?.split(":").slice(-1)[0] ?? "";
+                return (
+                  <li key={occurrence.id} className="flex flex-col gap-2 rounded-xl border border-[color:var(--tpl-border)] p-3">
+                    <h3 className="font-medium">
+                      {occurrence.reference} · {occurrenceDate}
+                      {item ? ` · ${formatCalendarDate(dateInTimeZone(item.startsAt, timezone), locale, { weekday: "long" })} ${formatTime(item.startsAt, timezone, locale)}` : ""}
+                    </h3>
+                    {active && future ? (
+                      <div className="flex flex-wrap items-end gap-3">
+                        <form action={cancelGuestSeriesAction} className="flex flex-wrap items-end gap-2">
+                          <input type="hidden" name="token" value={token} />
+                          <input type="hidden" name="seriesId" value={series.id} />
+                          <input type="hidden" name="bookingId" value={occurrence.id} />
+                          <input type="hidden" name="occurrenceDate" value={occurrenceDate} />
+                          <input type="hidden" name="mode" value="this" />
+                          <label className="flex flex-col gap-1 text-xs font-medium text-[color:var(--tpl-muted)]">
+                            <span>{t("seriesReason")}</span>
+                            <input
+                              name="reason"
+                              required
+                              maxLength={1000}
+                              aria-label={`${t("seriesReason")} ${occurrence.reference}`}
+                              className="min-h-11 w-40 rounded-xl border border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-field-bg)] px-3 py-2 text-base"
+                            />
+                          </label>
+                          <button
+                            type="submit"
+                            aria-label={`${t("seriesCancelThis")} ${occurrence.reference}`}
+                            className="inline-flex min-h-11 items-center rounded-full border border-[color:var(--tpl-danger-border)] px-4 text-sm font-semibold text-[color:var(--tpl-danger)]"
+                          >
+                            {t("seriesCancelThis")}
+                          </button>
+                        </form>
+                        <form action={rescheduleGuestSeriesAction} className="flex flex-wrap items-end gap-2">
+                          <input type="hidden" name="token" value={token} />
+                          <input type="hidden" name="seriesId" value={series.id} />
+                          <input type="hidden" name="bookingId" value={occurrence.id} />
+                          <label className="flex flex-col gap-1 text-xs font-medium text-[color:var(--tpl-muted)]">
+                            <span>{t("seriesMode")}</span>
+                            <select name="mode" className="min-h-11 rounded-xl border border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-field-bg)] px-3 py-2 text-base">
+                              <option value="this">{t("seriesModes.this")}</option>
+                              <option value="following">{t("seriesModes.following")}</option>
+                              <option value="all">{t("seriesModes.all")}</option>
+                            </select>
+                          </label>
+                          <label className="flex flex-col gap-1 text-xs font-medium text-[color:var(--tpl-muted)]">
+                            <span>{t("seriesNewDate")}</span>
+                            <input name="date" type="date" required className="min-h-11 rounded-xl border border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-field-bg)] px-3 py-2 text-base" />
+                          </label>
+                          <label className="flex flex-col gap-1 text-xs font-medium text-[color:var(--tpl-muted)]">
+                            <span>{t("seriesNewTime")}</span>
+                            <input name="time" type="time" required className="min-h-11 rounded-xl border border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-field-bg)] px-3 py-2 text-base" />
+                          </label>
+                          <button
+                            type="submit"
+                            aria-label={`${t("seriesReschedule")} ${occurrence.reference}`}
+                            className="inline-flex min-h-11 items-center rounded-full border border-[color:var(--tpl-primary-border)] px-4 text-sm font-semibold text-[color:var(--tpl-accent)]"
+                          >
+                            {t("seriesReschedule")}
+                          </button>
+                        </form>
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
           </section>
         ) : null}
 

@@ -22,6 +22,7 @@ import { expireExpiredHolds } from "./holds";
 import { loadEffectiveScheduleWindows } from "./h3-schedules";
 import { hashIdempotencyRequest, IDEMPOTENCY_TTL_MS } from "./idempotency";
 import { lockOccupancyScopes } from "./locks";
+import { createBookingBeneficiaryInTx, type ThirdPartyBeneficiaryInput } from "./public-booking-extensions";
 import { allocateProportionalCents, pricePack } from "./pricing";
 import { allocateResourcesForBookingItem, releaseResourcesForBooking } from "./resources";
 import { notifyWaitlistBestEffort } from "./waitlist";
@@ -506,6 +507,8 @@ export interface ConfirmBookingQuoteInput {
   idempotencyKey?: string;
   seriesId?: string | null;
   occurrenceKey?: string | null;
+  beneficiary?: ThirdPartyBeneficiaryInput | null;
+  forcePending?: boolean;
   now?: Date;
 }
 
@@ -569,9 +572,8 @@ export async function confirmBookingQuoteInTx(
     await assertQuoteAvailability(tx, fresh, now);
     const settings = await tx.businessSettings.findUnique({ where: { id: 1 } });
     const timezone = settings?.timezone ?? "Europe/Madrid";
-    const status: BookingDisplayStatus = settings?.autoConfirm
-      ? "confirmed"
-      : "pending";
+    const status: BookingDisplayStatus =
+      settings?.autoConfirm && !input.forcePending ? "confirmed" : "pending";
     const statuses = bookingStatusesFor(status);
     const pendingExpiresAt =
       status === "pending"
@@ -700,6 +702,17 @@ export async function confirmBookingQuoteInTx(
       customerVisible: true,
       createdAt: now,
     });
+    let beneficiaryMeta:
+      | { beneficiaryId: string; token: string; expiresAt: Date }
+      | null = null;
+    if (input.beneficiary) {
+      beneficiaryMeta = await createBookingBeneficiaryInTx(tx, {
+        bookingId: created.id,
+        beneficiary: input.beneficiary,
+        auditActor: input.actor,
+        now,
+      });
+    }
     await enqueueBookingNotification(tx, created.id, "booking_created", { now });
     if (idempotencyKey) {
       await tx.idempotencyRecord.create({
@@ -713,7 +726,16 @@ export async function confirmBookingQuoteInTx(
         },
       });
     }
-    return created;
+    return {
+      ...created,
+      ...(beneficiaryMeta
+        ? {
+            beneficiaryToken: beneficiaryMeta.token,
+            beneficiaryId: beneficiaryMeta.beneficiaryId,
+            beneficiaryExpiresAt: beneficiaryMeta.expiresAt,
+          }
+        : {}),
+    };
   }
 }
 

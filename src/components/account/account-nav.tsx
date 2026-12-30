@@ -21,6 +21,9 @@ export function AccountNav({
   }> = [
     { href: "/cuenta", label: t("home"), exact: true },
     { href: "/cuenta/citas", label: t("bookings") },
+    { href: "/cuenta/sesiones", label: t("sessions") },
+    { href: "/cuenta/series", label: t("series") },
+    { href: "/cuenta/lista-espera", label: t("waitlist") },
     {
       href: "/cuenta/notificaciones",
       label: t("notifications"),

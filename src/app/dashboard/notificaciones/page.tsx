@@ -217,6 +217,11 @@ export default async function PanelNotificationsRoute({
                           </div>
                         </div>
                         <div className="mt-3 flex flex-wrap gap-2">
+                          {notification.kind === "waitlist_offer" ? (
+                            <Link href="/dashboard/advanced-bookings#waitlist" className={secondaryButtonClassSmall}>
+                              {t("openWaitlist")}
+                            </Link>
+                          ) : null}
                           {unread ? (
                             <form action={markPanelNotificationReadAction}>
                               <input type="hidden" name="id" value={notification.id} />

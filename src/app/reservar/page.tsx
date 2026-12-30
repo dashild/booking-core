@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Temporal } from "@js-temporal/polyfill";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -31,6 +31,7 @@ import { getCurrentUser } from "../../lib/session";
 import { PublicHeader } from "../../components/public/public-header";
 import { PublicFooter } from "../../components/public/public-footer";
 import { BookingSubmitButton } from "../../components/public/booking-submit-button";
+import { translateDomainMessage } from "../../i18n/translate-domain-error";
 
 const inputClass =
   "min-h-11 w-full min-w-0 rounded-xl border border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-field-bg)] px-3 py-2 text-base text-[color:var(--tpl-text)] focus-visible:border-[color:var(--tpl-primary)] focus-visible:ring-2 focus-visible:ring-[color:var(--tpl-primary)]/40";
@@ -54,7 +55,9 @@ type BookingErrorKey =
   | "errors.professionalDoesNotService"
   | "errors.customerInactive"
   | "errors.bookingNotFound"
-  | "registeredRestricted";
+  | "registeredRestricted"
+  | "errors.thirdPartyDisabled"
+  | "errors.beneficiaryEmail";
 
 function bookingErrorKey(message: string): BookingErrorKey | null {
   switch (message.trim()) {
@@ -86,6 +89,10 @@ function bookingErrorKey(message: string): BookingErrorKey | null {
       return "errors.bookingNotFound";
     case "Las reservas públicas no están disponibles para cuentas registradas en este momento.":
       return "registeredRestricted";
+    case "Las reservas para terceros están desactivadas en este negocio.":
+      return "errors.thirdPartyDisabled";
+    case "Indica el correo electrónico del beneficiario.":
+      return "errors.beneficiaryEmail";
     default:
       return null;
   }
@@ -102,6 +109,7 @@ export default async function PublicBookingPage({
   const error = first(params.error);
   const t = await getTranslations("public.booking");
   const nav = await getTranslations("common.nav");
+  const uiLocale = await getLocale();
   const [settings, services, user] = await Promise.all([
     prisma.businessSettings.findUnique({ where: { id: 1 } }),
     prisma.service.findMany({
@@ -140,6 +148,8 @@ export default async function PublicBookingPage({
   const allowSelection = settings?.allowStaffSelection ?? true;
   const allowAssignment = settings?.allowStaffAssignment ?? true;
   const allowResourceOnly = settings?.allowResourceOnlyPublicBooking ?? false;
+  const allowThirdParty = settings?.allowThirdPartyBookings ?? false;
+  const allowPublicSeries = settings?.allowPublicSeries ?? false;
   const money = new Intl.NumberFormat(locale, { style: "currency", currency });
 
   const selectedServiceId = first(params.service);
@@ -261,7 +271,11 @@ export default async function PublicBookingPage({
   });
   const logo = safeImageUrl(settings?.logoUrl);
   const errorKey = error ? bookingErrorKey(error) : null;
-  const errorMessage = error ? (errorKey ? t(errorKey) : error) : null;
+  const errorMessage = error
+    ? errorKey
+      ? t(errorKey)
+      : translateDomainMessage(uiLocale, error)
+    : null;
   const strong = (chunks: React.ReactNode) => <strong>{chunks}</strong>;
 
   return (
@@ -312,6 +326,23 @@ export default async function PublicBookingPage({
               </li>
             ))}
           </ol>
+
+          <div className="flex flex-wrap gap-3 text-sm">
+            <Link href="/reservar/avanzada" className="inline-flex min-h-11 items-center font-semibold text-[color:var(--tpl-primary)] underline underline-offset-4">
+              {t("advancedLink")}
+            </Link>
+            <Link href="/sesiones" className="inline-flex min-h-11 items-center font-semibold text-[color:var(--tpl-primary)] underline underline-offset-4">
+              {t("sessionsLink")}
+            </Link>
+            <Link href="/lista-espera" className="inline-flex min-h-11 items-center font-semibold text-[color:var(--tpl-primary)] underline underline-offset-4">
+              {t("waitlistLink")}
+            </Link>
+            {allowPublicSeries ? (
+              <Link href="/reservar/series" className="inline-flex min-h-11 items-center font-semibold text-[color:var(--tpl-primary)] underline underline-offset-4">
+                {t("seriesLink")}
+              </Link>
+            ) : null}
+          </div>
 
           <section aria-labelledby="service-heading" className="flex flex-col gap-3">
             <h2 id="service-heading" className="tpl-display text-3xl text-[color:var(--tpl-text)]">{t("serviceHeading")}</h2>
@@ -602,6 +633,34 @@ export default async function PublicBookingPage({
                     <span>{t("notes")}</span>
                     <textarea name="customerNotes" rows={2} maxLength={2000} className={inputClass} />
                   </label>
+                  {allowThirdParty ? (
+                    <details className="rounded-xl border border-[color:var(--tpl-border)] p-3 text-sm sm:col-span-2">
+                      <summary className="flex min-h-11 cursor-pointer items-center font-medium">{t("thirdParty")}</summary>
+                      <p className="mt-1 text-xs text-[color:var(--tpl-muted)]">{t("thirdPartyHint")}</p>
+                      <label className="mt-2 flex min-h-11 items-center gap-2">
+                        <input type="checkbox" name="thirdParty" className="size-5 accent-[color:var(--tpl-primary)]" />
+                        <span>{t("thirdPartyToggle")}</span>
+                      </label>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        <label className={labelClass}>
+                          <span>{t("beneficiaryFirstName")}</span>
+                          <input name="beneficiaryFirstName" maxLength={120} className={inputClass} />
+                        </label>
+                        <label className={labelClass}>
+                          <span>{t("beneficiaryLastName")}</span>
+                          <input name="beneficiaryLastName" maxLength={120} className={inputClass} />
+                        </label>
+                        <label className={labelClass}>
+                          <span>{t("beneficiaryEmail")}</span>
+                          <input name="beneficiaryEmail" type="email" maxLength={254} className={inputClass} />
+                        </label>
+                        <label className={labelClass}>
+                          <span>{t("beneficiaryPhone")}</span>
+                          <input name="beneficiaryPhone" type="tel" maxLength={32} className={inputClass} />
+                        </label>
+                      </div>
+                    </details>
+                  ) : null}
                   <label className={`flex min-h-11 items-start gap-3 text-sm sm:col-span-2`}>
                     <input type="checkbox" name="privacyAccepted" required className="mt-0.5 size-5 shrink-0 accent-[color:var(--tpl-primary)]" />
                     <span>

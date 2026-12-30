@@ -11,6 +11,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { prisma } from "../lib/prisma";
 import {
   AUDIT_EVENT_TYPES,
+  customerAuditActor,
   resolveAuditActor,
   writeAuditEvent,
 } from "./audit";
@@ -30,6 +31,13 @@ import { lockOccupancyScopes } from "./locks";
 import { cancelBookingInTransaction } from "./booking-lifecycle";
 import { deriveBookingDisplayStatus } from "./booking-status-view";
 import { requireUserPermission } from "./rbac";
+import {
+  assertEmailNotBlockedForOnlineBooking,
+  isCustomerOnlineBlocked,
+} from "./customer-contacts";
+import { getCustomerBookingActions } from "./customer-bookings";
+import { readBookingPolicySnapshot } from "./booking-policy";
+import { listPublicQuoteEligibleStaff } from "./public-booking";
 import {
   createResourceOnlyBookingInTx,
   getResourceAvailability,
@@ -502,9 +510,11 @@ export async function previewSeries(
   };
 }
 
-export async function createSeries(input: SeriesRequestInput & {
-  actorUserId: string;
+async function createSeriesInternal(input: SeriesRequestInput & {
+  actorUserId?: string | null;
   actorRole?: string | null;
+  customerUserId?: string | null;
+  publicGuest?: boolean;
 }) {
   const now = input.now ?? new Date();
   const skipDates = new Set(input.skipDates ?? []);
@@ -576,7 +586,74 @@ export async function createSeries(input: SeriesRequestInput & {
 
   try {
     return await prisma.$transaction(async (tx) => {
-      await requireUserPermission(tx, input.actorUserId, "booking.manage");
+      let actor;
+      if (input.customerUserId || input.publicGuest) {
+        const customer = await tx.customer.findUnique({
+          where: { id: input.customerId },
+          select: {
+            id: true,
+            userId: true,
+            active: true,
+            onlineBookingBlocked: true,
+            onlineBookingBlockedUntil: true,
+            contacts: { where: { type: "email" }, select: { value: true } },
+          },
+        });
+        if (
+          !customer ||
+          !customer.active ||
+          (!input.publicGuest && customer.userId !== input.customerUserId) ||
+          (input.publicGuest && customer.userId !== null)
+        ) {
+          throw new BookingError("Cliente no encontrado.", "invalid");
+        }
+        if (isCustomerOnlineBlocked(customer, now)) {
+          throw new BookingError(
+            "El cliente no puede realizar nuevas reservas online. Contacta con el negocio.",
+            "unavailable",
+          );
+        }
+        for (const contact of customer.contacts) {
+          await assertEmailNotBlockedForOnlineBooking(tx, contact.value, now);
+        }
+        if (input.session) {
+          throw new BookingError(
+            "Las series de sesiones se gestionan desde el panel.",
+            "invalid",
+          );
+        }
+        if (!input.staffId) {
+          throw new BookingError("La serie necesita un profesional.", "invalid");
+        }
+        const eligible = await listPublicQuoteEligibleStaff(tx, {
+          packId: input.packId ?? null,
+          items: seriesQuoteItems(input),
+        });
+        if (!eligible.some((member) => member.id === input.staffId)) {
+          throw new BookingError(
+            "El profesional no está disponible para esa serie.",
+            "unavailable",
+          );
+        }
+        actor = input.publicGuest
+          ? customerAuditActor(null, "public")
+          : await resolveAuditActor(tx, {
+              actorUserId: input.customerUserId,
+              actorType: "customer",
+              actorRole: "customer",
+              channel: "web",
+            });
+      } else {
+        if (!input.actorUserId) {
+          throw new BookingError("Falta el actor de la serie.", "invalid");
+        }
+        await requireUserPermission(tx, input.actorUserId, "booking.manage");
+        actor = await resolveAuditActor(tx, {
+          actorUserId: input.actorUserId,
+          actorRole: input.actorRole ?? null,
+          channel: "panel",
+        });
+      }
       if (input.idempotencyKey) {
         const existing = await tx.idempotencyRecord.findUnique({
           where: {
@@ -621,11 +698,6 @@ export async function createSeries(input: SeriesRequestInput & {
           };
         }
       }
-      const actor = await resolveAuditActor(tx, {
-        actorUserId: input.actorUserId,
-        actorRole: input.actorRole ?? null,
-        channel: "panel",
-      });
       const series = await tx.series.create({
         data: {
           name: input.name?.trim().slice(0, 160) || null,
@@ -805,7 +877,7 @@ export async function createSeries(input: SeriesRequestInput & {
           data: {
             scope: "series.create",
             key: input.idempotencyKey,
-            actorKey: input.actorUserId,
+            actorKey: input.actorUserId ?? input.customerUserId ?? null,
             requestHash,
             resultJson: { seriesId: series.id, bookingIds, sessionIds },
             expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
@@ -825,13 +897,67 @@ export async function createSeries(input: SeriesRequestInput & {
   }
 }
 
+export async function createSeries(input: SeriesRequestInput & {
+  actorUserId: string;
+  actorRole?: string | null;
+}) {
+  return createSeriesInternal(input);
+}
+
+export async function createCustomerSeries(input: SeriesRequestInput & {
+  customerUserId: string;
+}) {
+  const settings = await prisma.businessSettings.findUnique({
+    where: { id: 1 },
+    select: {
+      onlineBooking: true,
+      allowPublicSeries: true,
+      timezone: true,
+      maxLeadDays: true,
+    },
+  });
+  if (!settings?.onlineBooking || !settings.allowPublicSeries) {
+    throw new BookingError(
+      "La reserva de series online no está disponible en este momento.",
+      "unavailable",
+    );
+  }
+  return createSeriesInternal({
+    ...input,
+    source: input.source ?? "online",
+    customerUserId: input.customerUserId,
+  });
+}
+
+export async function createGuestPublicSeries(
+  input: SeriesRequestInput & { customerId: string },
+) {
+  const settings = await prisma.businessSettings.findUnique({
+    where: { id: 1 },
+    select: { onlineBooking: true, allowPublicSeries: true },
+  });
+  if (!settings?.onlineBooking || !settings.allowPublicSeries) {
+    throw new BookingError(
+      "La reserva de series online no está disponible en este momento.",
+      "unavailable",
+    );
+  }
+  return createSeriesInternal({
+    ...input,
+    source: input.source ?? "online",
+    publicGuest: true,
+  });
+}
+
 export async function cancelSeriesOccurrences(input: {
   seriesId: string;
   mode: "this" | "following" | "all";
   bookingId?: string | null;
   occurrenceDate?: string | null;
-  actorUserId: string;
+  actorUserId?: string | null;
   actorRole?: string | null;
+  customerUserId?: string | null;
+  customerId?: string | null;
   reason: string;
   now?: Date;
 }) {
@@ -841,20 +967,45 @@ export async function cancelSeriesOccurrences(input: {
     throw new BookingError("Indica el motivo de la cancelación de la serie.", "invalid");
   }
   return prisma.$transaction(async (tx) => {
-    await requireUserPermission(tx, input.actorUserId, "booking.change_status");
+    const customerMode = Boolean(input.customerId);
+    if (customerMode) {
+      // La autorización de cliente/ invitado se valida en la acción que
+      // aporta customerId (sesión verificada o token de invitado).
+    } else {
+      if (!input.actorUserId) {
+        throw new BookingError("Falta el actor de la cancelación.", "invalid");
+      }
+      await requireUserPermission(tx, input.actorUserId, "booking.change_status");
+    }
     await tx.$queryRaw`SELECT "id" FROM "Series" WHERE "id" = ${input.seriesId} FOR UPDATE`;
     const series = await tx.series.findUnique({ where: { id: input.seriesId } });
     if (!series) throw new BookingError("Serie no encontrada.", "invalid");
-    const actor = await resolveAuditActor(tx, {
-      actorUserId: input.actorUserId,
-      actorRole: input.actorRole ?? null,
-      channel: "panel",
-    });
+    if (customerMode && series.customerId !== input.customerId) {
+      throw new BookingError("Serie no encontrada.", "invalid");
+    }
+    const actor = customerMode
+      ? await resolveAuditActor(tx, {
+          actorUserId: input.customerUserId,
+          actorType: "customer",
+          actorRole: "customer",
+          channel: "web",
+        })
+      : await resolveAuditActor(tx, {
+          actorUserId: input.actorUserId,
+          actorRole: input.actorRole ?? null,
+          channel: "panel",
+        });
     const seriesConfig =
       series.config && typeof series.config === "object"
         ? (series.config as Record<string, unknown>)
         : {};
     if (seriesConfig.kind === "session") {
+      if (customerMode) {
+        throw new BookingError(
+          "Las series de sesiones se gestionan desde el panel.",
+          "invalid",
+        );
+      }
       const entries = Array.isArray(seriesConfig.sessions)
         ? (seriesConfig.sessions as Array<{ date: string; sessionId: string }>)
         : [];
@@ -966,7 +1117,7 @@ export async function cancelSeriesOccurrences(input: {
       include: {
         items: {
           orderBy: [{ order: "asc" }, { id: "asc" }],
-          select: { startsAt: true, fulfillment: true },
+          select: { startsAt: true, fulfillment: true, policySnapshot: true },
         },
       },
     });
@@ -1033,6 +1184,38 @@ export async function cancelSeriesOccurrences(input: {
         "No hay ocurrencias futuras que cancelar.",
         "invalid",
       );
+    }
+    if (customerMode) {
+      const settings = await tx.businessSettings.findUnique({ where: { id: 1 } });
+      for (const target of targets) {
+        const targetStart = startsAtOf(target);
+        if (!targetStart) continue;
+        const targetItemPolicy = target.items.find(
+          (item) => item.fulfillment !== "cancelled",
+        )?.policySnapshot;
+        const policy = readBookingPolicySnapshot(target.policySnapshot) ??
+          readBookingPolicySnapshot(targetItemPolicy) ?? {
+            allowCancellation: settings?.allowCancellation ?? false,
+            allowRescheduling: settings?.allowRescheduling ?? false,
+            cancellationMinutes: settings?.cancellationMinutes ?? 1440,
+            reschedulingMinutes: settings?.reschedulingMinutes ?? 1440,
+          };
+        const actions = getCustomerBookingActions(
+          {
+            commercialStatus: target.commercialStatus,
+            fulfillmentStatus: target.fulfillmentStatus,
+            startsAt: targetStart,
+          },
+          policy,
+          now,
+        );
+        if (!actions.canCancel) {
+          throw new BookingError(
+            actions.cancelBlockedReason ?? "No se puede cancelar esta ocurrencia.",
+            "unavailable",
+          );
+        }
+      }
     }
     const cancelledIds: string[] = [];
     for (const target of targets) {
@@ -1139,6 +1322,19 @@ export async function cancelSeriesOccurrences(input: {
   });
 }
 
+export async function cancelCustomerSeriesOccurrences(input: {
+  seriesId: string;
+  customerId: string;
+  customerUserId?: string | null;
+  mode: "this" | "following" | "all";
+  bookingId?: string | null;
+  occurrenceDate?: string | null;
+  reason: string;
+  now?: Date;
+}) {
+  return cancelSeriesOccurrences({ ...input, customerUserId: input.customerUserId ?? null });
+}
+
 export async function rescheduleSeriesOccurrence(input: {
   bookingId: string;
   startsAt: Date;
@@ -1189,7 +1385,13 @@ export async function rescheduleSeriesOccurrence(input: {
     });
     const settings = await tx.businessSettings.findUnique({
       where: { id: 1 },
-      select: { timezone: true },
+      select: {
+        timezone: true,
+        allowCancellation: true,
+        allowRescheduling: true,
+        cancellationMinutes: true,
+        reschedulingMinutes: true,
+      },
     });
     const timezone = settings?.timezone ?? "Europe/Madrid";
     const updated = await rescheduleQuoteBookingInTx(tx, {
@@ -1254,8 +1456,10 @@ export interface RescheduleSeriesOccurrencesInput {
   occurrenceDate?: string | null;
   mode: "this" | "following" | "all";
   startsAt: Date;
-  actorUserId: string;
+  actorUserId?: string | null;
   actorRole?: string | null;
+  customerUserId?: string | null;
+  customerId?: string | null;
   now?: Date;
 }
 
@@ -1275,7 +1479,16 @@ export async function rescheduleSeriesOccurrences(
     throw new BookingError("Alcance de reprogramación no válido.", "invalid");
   }
   return prisma.$transaction(async (tx) => {
-    await requireUserPermission(tx, input.actorUserId, "booking.reschedule");
+    const customerMode = Boolean(input.customerId);
+    if (customerMode) {
+      // La autorización de cliente/invitado se valida en la acción que aporta
+      // customerId (sesión verificada o token de invitado).
+    } else {
+      if (!input.actorUserId) {
+        throw new BookingError("Falta el actor de la reprogramación.", "invalid");
+      }
+      await requireUserPermission(tx, input.actorUserId, "booking.reschedule");
+    }
     let seriesId = input.seriesId ?? null;
     if (input.bookingId) {
       const referenceBooking = await tx.booking.findUnique({
@@ -1293,14 +1506,30 @@ export async function rescheduleSeriesOccurrences(
     await tx.$queryRaw`SELECT "id" FROM "Series" WHERE "id" = ${seriesId} FOR UPDATE`;
     const series = await tx.series.findUnique({ where: { id: seriesId } });
     if (!series) throw new BookingError("Serie no encontrada.", "invalid");
-    const actor = await resolveAuditActor(tx, {
-      actorUserId: input.actorUserId,
-      actorRole: input.actorRole ?? null,
-      channel: "panel",
-    });
+    if (customerMode && series.customerId !== input.customerId) {
+      throw new BookingError("Serie no encontrada.", "invalid");
+    }
+    const actor = customerMode
+      ? await resolveAuditActor(tx, {
+          actorUserId: input.customerUserId,
+          actorType: "customer",
+          actorRole: "customer",
+          channel: "web",
+        })
+      : await resolveAuditActor(tx, {
+          actorUserId: input.actorUserId,
+          actorRole: input.actorRole ?? null,
+          channel: "panel",
+        });
     const settings = await tx.businessSettings.findUnique({
       where: { id: 1 },
-      select: { timezone: true },
+      select: {
+        timezone: true,
+        allowCancellation: true,
+        allowRescheduling: true,
+        cancellationMinutes: true,
+        reschedulingMinutes: true,
+      },
     });
     const timezone = settings?.timezone ?? "Europe/Madrid";
     const seriesConfig =
@@ -1309,6 +1538,12 @@ export async function rescheduleSeriesOccurrences(
         : {};
 
     if (seriesConfig.kind === "session") {
+      if (customerMode) {
+        throw new BookingError(
+          "Las series de sesiones se gestionan desde el panel.",
+          "invalid",
+        );
+      }
       const entries = Array.isArray(seriesConfig.sessions)
         ? (seriesConfig.sessions as Array<{ date: string; sessionId: string }>)
         : [];
@@ -1443,7 +1678,7 @@ export async function rescheduleSeriesOccurrences(
       include: {
         items: {
           orderBy: [{ order: "asc" }, { id: "asc" }],
-          select: { startsAt: true, fulfillment: true },
+          select: { startsAt: true, fulfillment: true, policySnapshot: true },
         },
       },
     });
@@ -1481,6 +1716,34 @@ export async function rescheduleSeriesOccurrences(
         "No se pueden modificar ocurrencias pasadas de una serie.",
         "invalid",
       );
+    }
+    if (customerMode) {
+      const settings = await tx.businessSettings.findUnique({ where: { id: 1 } });
+      const referenceItemPolicy = reference.items.find(
+        (item) => item.fulfillment !== "cancelled",
+      )?.policySnapshot;
+      const policy = readBookingPolicySnapshot(reference.policySnapshot) ??
+        readBookingPolicySnapshot(referenceItemPolicy) ?? {
+          allowCancellation: settings?.allowCancellation ?? false,
+          allowRescheduling: settings?.allowRescheduling ?? false,
+          cancellationMinutes: settings?.cancellationMinutes ?? 1440,
+          reschedulingMinutes: settings?.reschedulingMinutes ?? 1440,
+        };
+      const actions = getCustomerBookingActions(
+        {
+          commercialStatus: reference.commercialStatus,
+          fulfillmentStatus: reference.fulfillmentStatus,
+          startsAt: referenceStart,
+        },
+        policy,
+        now,
+      );
+      if (!actions.canReschedule) {
+        throw new BookingError(
+          actions.rescheduleBlockedReason ?? "No se puede reprogramar esta ocurrencia.",
+          "unavailable",
+        );
+      }
     }
     const deltaMs = input.startsAt.getTime() - referenceStart.getTime();
     const targets = bookings.filter((booking) => {
@@ -1521,6 +1784,35 @@ export async function rescheduleSeriesOccurrences(
       const nextKey = `${series.id}:${dateInTimeZone(nextStart, timezone)}`;
       return { booking, start, nextStart, nextKey };
     });
+    if (customerMode) {
+      for (const row of planned) {
+        const rowItemPolicy = row.booking.items.find(
+          (item) => item.fulfillment !== "cancelled",
+        )?.policySnapshot;
+        const policy = readBookingPolicySnapshot(row.booking.policySnapshot) ??
+          readBookingPolicySnapshot(rowItemPolicy) ?? {
+            allowCancellation: settings?.allowCancellation ?? false,
+            allowRescheduling: settings?.allowRescheduling ?? false,
+            cancellationMinutes: settings?.cancellationMinutes ?? 1440,
+            reschedulingMinutes: settings?.reschedulingMinutes ?? 1440,
+          };
+        const actions = getCustomerBookingActions(
+          {
+            commercialStatus: row.booking.commercialStatus,
+            fulfillmentStatus: row.booking.fulfillmentStatus,
+            startsAt: row.start,
+          },
+          policy,
+          now,
+        );
+        if (!actions.canReschedule) {
+          throw new BookingError(
+            actions.rescheduleBlockedReason ?? "No se puede reprogramar esta ocurrencia.",
+            "unavailable",
+          );
+        }
+      }
+    }
     const targetIds = new Set(planned.map((row) => row.booking.id));
     const plannedKeys = new Set<string>();
     for (const row of planned) {
@@ -1606,6 +1898,18 @@ export async function rescheduleSeriesOccurrences(
       movedBookingIds,
       movedSessionIds: [] as string[],
     };
+  });
+}
+
+export async function rescheduleCustomerSeriesOccurrences(
+  input: Omit<RescheduleSeriesOccurrencesInput, "customerUserId" | "customerId"> & {
+    customerUserId?: string | null;
+    customerId: string;
+  },
+) {
+  return rescheduleSeriesOccurrences({
+    ...input,
+    customerUserId: input.customerUserId ?? null,
   });
 }
 

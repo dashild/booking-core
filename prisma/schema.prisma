@@ -613,6 +613,7 @@ model BusinessSettings {
   createdAt            DateTime @default(now()) @db.Timestamptz(3)
   publicBookingMode    PublicBookingMode @default(both)
   allowThirdPartyBookings Boolean @default(false)
+  allowPublicSeries    Boolean  @default(false)
   requireMfa           Boolean  @default(false)
   stepUpMinutes        Int      @default(15)
   maxConcurrentSessions Int     @default(10)
@@ -1383,6 +1384,8 @@ model GroupSessionEnrollment {
   totalPriceCents  Int
   holdExpiresAt    DateTime?                     @db.Timestamptz(3)
   idempotencyKey   String?                       @unique
+  accessTokenHash  String?                       @unique
+  accessTokenExpiresAt DateTime?                 @db.Timestamptz(3)
   notes            String?
   createdAt        DateTime                      @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime                      @updatedAt @db.Timestamptz(3)
@@ -1468,6 +1471,8 @@ model WaitlistEntry {
   offerExpiresAt     DateTime?              @db.Timestamptz(3)
   convertedBookingId String?
   convertedBooking   Booking?               @relation("WaitlistConvertedBooking", fields: [convertedBookingId], references: [id], onDelete: SetNull)
+  accessTokenHash    String?                @unique
+  accessTokenExpiresAt DateTime?            @db.Timestamptz(3)
   notes              String?
   createdAt          DateTime               @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime               @updatedAt @db.Timestamptz(3)

@@ -22,6 +22,7 @@ import { resolveBookingPolicy } from "./booking-policy";
 import { fitsSharedCapacity } from "./capacity";
 import { resolveEffectiveService } from "./catalog";
 import { isExclusionViolation } from "./db-errors";
+import { createBookingBeneficiaryInTx, type ThirdPartyBeneficiaryInput } from "./public-booking-extensions";
 import { expireExpiredHolds } from "./holds";
 import { hashIdempotencyRequest, IDEMPOTENCY_TTL_MS } from "./idempotency";
 import { lockOccupancyScopes } from "./locks";
@@ -624,6 +625,7 @@ export interface CreateResourceOnlyBookingInput {
   seriesId?: string | null;
   occurrenceKey?: string | null;
   actor?: AuditActorInput;
+  beneficiary?: ThirdPartyBeneficiaryInput | null;
   now?: Date;
 }
 
@@ -888,6 +890,17 @@ export async function createResourceOnlyBookingInTx(
       customerVisible: true,
       createdAt: now,
     });
+    let beneficiaryMeta:
+      | { beneficiaryId: string; token: string; expiresAt: Date }
+      | null = null;
+    if (input.beneficiary) {
+      beneficiaryMeta = await createBookingBeneficiaryInTx(tx, {
+        bookingId,
+        beneficiary: input.beneficiary,
+        auditActor,
+        now,
+      });
+    }
     await enqueueBookingNotification(tx, bookingId, "booking_created", { now });
     if (input.idempotencyKey && requestHash) {
       await tx.idempotencyRecord.create({
@@ -901,7 +914,16 @@ export async function createResourceOnlyBookingInTx(
         },
       });
     }
-    return created;
+    return {
+      ...created,
+      ...(beneficiaryMeta
+        ? {
+            beneficiaryToken: beneficiaryMeta.token,
+            beneficiaryId: beneficiaryMeta.beneficiaryId,
+            beneficiaryExpiresAt: beneficiaryMeta.expiresAt,
+          }
+        : {}),
+    };
   }
 }
 

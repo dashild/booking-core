@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import type {
   GroupSession,
   GroupSessionEnrollment,
@@ -20,6 +21,8 @@ import { BookingError } from "./booking-error";
 import { lockOccupancyScopes } from "./locks";
 import { requireUserPermission } from "./rbac";
 import { notifyWaitlistBestEffort } from "./waitlist";
+import { resolveBookingPolicy } from "./booking-policy";
+import { resolveStaffService } from "./effective-service";
 
 type DbClient = Prisma.TransactionClient | PrismaClient;
 
@@ -359,6 +362,7 @@ export interface EnrollGroupSessionInput {
   notes?: string | null;
   idempotencyKey?: string | null;
   actorUserId?: string | null;
+  actor?: import("./audit").AuditActorInput | null;
   requireOpen?: boolean;
   now?: Date;
 }
@@ -527,11 +531,13 @@ export async function enrollGroupSession(
       eventType: AUDIT_EVENT_TYPES.groupSessionEnrolled,
       entityType: "GroupSessionEnrollment",
       entityId: enrollment.id,
-      actor: await resolveAuditActor(tx, {
-        actorUserId: input.actorUserId ?? null,
-        actorType: input.actorUserId ? "admin" : "system",
-        channel: input.actorUserId ? "panel" : "web",
-      }),
+      actor:
+        input.actor ??
+        (await resolveAuditActor(tx, {
+          actorUserId: input.actorUserId ?? null,
+          actorType: input.actorUserId ? "admin" : "system",
+          channel: input.actorUserId ? "panel" : "web",
+        })),
       reason: "Inscripción en sesión grupal",
       newValues: {
         sessionId: session.id,
@@ -556,6 +562,7 @@ export async function enrollGroupSession(
 
 export async function confirmGroupSessionEnrollment(input: {
   enrollmentId: string;
+  customerId?: string | null;
   actorUserId?: string | null;
   now?: Date;
 }) {
@@ -563,9 +570,18 @@ export async function confirmGroupSessionEnrollment(input: {
   return prisma.$transaction(async (tx) => {
     const initial = await tx.groupSessionEnrollment.findUnique({
       where: { id: input.enrollmentId },
-      select: { id: true, sessionId: true, status: true, holdExpiresAt: true },
+      select: {
+        id: true,
+        sessionId: true,
+        customerId: true,
+        status: true,
+        holdExpiresAt: true,
+      },
     });
     if (!initial) throw new BookingError("Inscripción no encontrada.", "invalid");
+    if (input.customerId && initial.customerId !== input.customerId) {
+      throw new BookingError("Inscripción no encontrada.", "invalid");
+    }
     await lockOccupancyScopes(tx, [
       { type: "GroupSession", id: initial.sessionId },
     ]);
@@ -593,6 +609,7 @@ export async function cancelGroupSessionEnrollment(input: {
   enrollmentId: string;
   seatsCount?: number;
   seatIds?: readonly string[];
+  customerId?: string | null;
   actorUserId?: string | null;
   reason?: string | null;
   now?: Date;
@@ -605,6 +622,18 @@ export async function cancelGroupSessionEnrollment(input: {
       include: { session: true, seats: { orderBy: { seatNumber: "asc" } } },
     });
     if (!initial) throw new BookingError("Inscripción no encontrada.", "invalid");
+    if (input.customerId) {
+      if (initial.customerId !== input.customerId) {
+        throw new BookingError("Inscripción no encontrada.", "invalid");
+      }
+      const actions = await getCustomerGroupSessionActions(initial.session, now, tx);
+      if (!actions.canCancel) {
+        throw new BookingError(
+          actions.cancelBlockedReason ?? "No se pueden cancelar plazas de esta sesión.",
+          "unavailable",
+        );
+      }
+    }
     await lockOccupancyScopes(tx, [
       { type: "GroupSession", id: initial.sessionId },
     ]);
@@ -676,11 +705,18 @@ export async function cancelGroupSessionEnrollment(input: {
       eventType: AUDIT_EVENT_TYPES.groupSessionSeatsCancelled,
       entityType: "GroupSessionEnrollment",
       entityId: initial.id,
-      actor: await resolveAuditActor(tx, {
-        actorUserId: input.actorUserId ?? null,
-        actorType: input.actorUserId ? "admin" : "system",
-        channel: input.actorUserId ? "panel" : "web",
-      }),
+      actor: input.customerId
+        ? await resolveAuditActor(tx, {
+            actorUserId: input.actorUserId ?? null,
+            actorType: "customer",
+            actorRole: "customer",
+            channel: "web",
+          })
+        : await resolveAuditActor(tx, {
+            actorUserId: input.actorUserId ?? null,
+            actorType: input.actorUserId ? "admin" : "system",
+            channel: input.actorUserId ? "panel" : "web",
+          }),
       reason,
       oldValues: {
         seatsCount: initial.seatsCount,
@@ -752,6 +788,120 @@ export async function markGroupSessionSeatAttendance(input: {
     });
     return updated;
   });
+}
+
+
+
+// ---------------------------------------------------------------------------
+// Acceso público/cliente tokenizado y política de cancelación de sesiones
+// ---------------------------------------------------------------------------
+
+export const GROUP_SESSION_ENROLLMENT_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000;
+
+export function hashGroupSessionEnrollmentToken(rawToken: string): string {
+  return createHash("sha256").update(rawToken).digest("hex");
+}
+
+export async function issueGroupSessionEnrollmentAccessToken(
+  enrollmentId: string,
+  now = new Date(),
+): Promise<{ token: string; expiresAt: Date }> {
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(now.getTime() + GROUP_SESSION_ENROLLMENT_TOKEN_TTL_MS);
+  await prisma.groupSessionEnrollment.update({
+    where: { id: enrollmentId },
+    data: {
+      accessTokenHash: hashGroupSessionEnrollmentToken(token),
+      accessTokenExpiresAt: expiresAt,
+    },
+  });
+  return { token, expiresAt };
+}
+
+export async function getGroupSessionEnrollmentByAccessToken(
+  rawToken: string,
+  now = new Date(),
+) {
+  if (typeof rawToken !== "string" || rawToken.length < 20 || rawToken.length > 256) {
+    return null;
+  }
+  const enrollment = await prisma.groupSessionEnrollment.findUnique({
+    where: { accessTokenHash: hashGroupSessionEnrollmentToken(rawToken) },
+    include: {
+      customer: { select: { firstName: true, lastName: true } },
+      seats: { orderBy: [{ seatNumber: "asc" }, { id: "asc" }] },
+      session: {
+        include: {
+          service: { select: { name: true, translations: true } },
+          staff: { select: { firstName: true, lastName: true } },
+          resource: { select: { name: true, visibleToCustomer: true } },
+        },
+      },
+    },
+  });
+  if (!enrollment) return null;
+  if (
+    enrollment.accessTokenExpiresAt &&
+    enrollment.accessTokenExpiresAt.getTime() <= now.getTime()
+  ) {
+    return null;
+  }
+  return enrollment;
+}
+
+export async function getCustomerGroupSessionActions(
+  session: { startsAt: Date; serviceId?: string | null; staffId?: string | null },
+  now = new Date(),
+  db: DbClient = prisma,
+): Promise<{ canCancel: boolean; cancelBlockedReason: string | null }> {
+  const settings = await db.businessSettings.findUnique({ where: { id: 1 } });
+  const base = {
+    allowCancellation: settings?.allowCancellation ?? false,
+    allowRescheduling: settings?.allowRescheduling ?? false,
+    cancellationMinutes: settings?.cancellationMinutes ?? 1440,
+    reschedulingMinutes: settings?.reschedulingMinutes ?? 1440,
+  };
+  let overrides: unknown[] = [];
+  if (session.serviceId) {
+    if (session.staffId) {
+      const resolved = await resolveStaffService(db, {
+        staffId: session.staffId,
+        serviceId: session.serviceId,
+      });
+      overrides = [
+        resolved?.service.policyOverrides,
+        resolved?.staffService?.policyOverrides,
+      ];
+    } else {
+      const service = await db.service.findUnique({
+        where: { id: session.serviceId },
+        select: { policyOverrides: true },
+      });
+      overrides = [service?.policyOverrides];
+    }
+  }
+  const policy = resolveBookingPolicy({ settings: base, overrides });
+  const msUntil = session.startsAt.getTime() - now.getTime();
+  if (!policy.allowCancellation) {
+    return {
+      canCancel: false,
+      cancelBlockedReason: "El negocio no permite cancelar plazas online.",
+    };
+  }
+  if (msUntil < policy.cancellationMinutes * 60_000) {
+    const minutes = policy.cancellationMinutes;
+    const readable =
+      minutes % 1440 === 0
+        ? `${minutes / 1440} ${minutes / 1440 === 1 ? "día" : "días"}`
+        : minutes % 60 === 0
+          ? `${minutes / 60} ${minutes / 60 === 1 ? "hora" : "horas"}`
+          : `${minutes} minutos`;
+    return {
+      canCancel: false,
+      cancelBlockedReason: `Ya no se pueden cancelar plazas online: el plazo mínimo es de ${readable} antes de la sesión.`,
+    };
+  }
+  return { canCancel: true, cancelBlockedReason: null };
 }
 
 export type { GroupSession };

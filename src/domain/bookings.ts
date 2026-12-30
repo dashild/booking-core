@@ -24,6 +24,10 @@ import { expireExpiredHolds } from "./holds";
 import { hashIdempotencyRequest, IDEMPOTENCY_TTL_MS } from "./idempotency";
 import { lockOccupancyScopes } from "./locks";
 import { allocateResourcesForBookingItem } from "./resources";
+import {
+  createBookingBeneficiaryInTx,
+  type ThirdPartyBeneficiaryInput,
+} from "./public-booking-extensions";
 import { BookingError } from "./booking-error";
 import { dateInTimeZone, dayBounds, nextLocalDate } from "./time";
 
@@ -48,6 +52,14 @@ const createBookingSchema = z.object({
   guestVerificationRequired: z.boolean().optional(),
   actor: bookingActorSchema.optional(),
   idempotencyKey: z.string().trim().min(8).max(128).optional(),
+  beneficiary: z
+    .object({
+      firstName: z.string().trim().max(120).optional(),
+      lastName: z.string().trim().max(120).optional(),
+      email: z.string().trim().max(254).optional(),
+      phone: z.string().trim().max(40).optional(),
+    })
+    .optional(),
 });
 
 export type CreateBookingInput = z.input<typeof createBookingSchema>;
@@ -118,7 +130,11 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
   }
   const input = parsed.data;
 
-  let booking: Awaited<ReturnType<typeof prisma.booking.create>>;
+  let booking: Awaited<ReturnType<typeof prisma.booking.create>> & {
+    beneficiaryToken?: string;
+    beneficiaryId?: string;
+    beneficiaryExpiresAt?: Date;
+  };
   try {
     booking = await prisma.$transaction(async (tx) => {
       const idempotencyKey = input.idempotencyKey ?? null;
@@ -400,6 +416,17 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
         createdAt: now,
       });
       // BC-SEC-05: reserva + evento + outbox se confirman en la misma transacción.
+      let beneficiaryMeta:
+        | { beneficiaryId: string; token: string; expiresAt: Date }
+        | null = null;
+      if (input.beneficiary) {
+        beneficiaryMeta = await createBookingBeneficiaryInTx(tx, {
+          bookingId: created.id,
+          beneficiary: input.beneficiary as ThirdPartyBeneficiaryInput,
+          auditActor,
+          now,
+        });
+      }
       await enqueueBookingNotification(tx, created.id, "booking_created", { now });
       if (idempotencyKey && requestHash) {
         await tx.idempotencyRecord.create({
@@ -413,7 +440,16 @@ export async function createBooking(rawInput: CreateBookingInput, now = new Date
           },
         });
       }
-      return created;
+      return {
+        ...created,
+        ...(beneficiaryMeta
+          ? {
+              beneficiaryToken: beneficiaryMeta.token,
+              beneficiaryId: beneficiaryMeta.beneficiaryId,
+              beneficiaryExpiresAt: beneficiaryMeta.expiresAt,
+            }
+          : {}),
+      };
     });
   } catch (error) {
     if (error instanceof BookingError) throw error;

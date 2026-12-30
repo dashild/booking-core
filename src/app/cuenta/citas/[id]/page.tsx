@@ -28,6 +28,7 @@ import {
 import { getCustomerAccount } from "../../../../lib/account";
 import { translateDomainMessage } from "../../../../i18n/translate-domain-error";
 import { prisma } from "../../../../lib/prisma";
+import { cancelCustomerItemAction } from "../../advanced-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +57,7 @@ export default async function CustomerBookingDetailPage({
     prisma.booking.findFirst({
       where: { id, customerId: customer.id },
       include: {
+        pack: { select: { name: true, divisible: true } },
         envelope: { select: { envelopeFrom: true, envelopeUntil: true } },
         items: {
           orderBy: { order: "asc" },
@@ -204,6 +206,12 @@ export default async function CustomerBookingDetailPage({
         ) : null}
         {query.reprogramada === "1" ? (
           <AccountNotice>{t("rescheduledNotice")}</AccountNotice>
+        ) : null}
+        {query.parcial === "1" ? (
+          <AccountNotice>{t("partialNotice")}</AccountNotice>
+        ) : null}
+        {typeof query.error === "string" && query.error ? (
+          <AccountNotice tone="error">{translateDomainMessage(uiLocale, query.error)}</AccountNotice>
         ) : null}
 
         <section aria-labelledby="detail-heading" className="rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5 sm:p-6">
@@ -401,6 +409,60 @@ export default async function CustomerBookingDetailPage({
             {t("noLongerModifiable")}
           </p>
         )}
+
+        {activeStatus && actions.canCancel ? (
+          (() => {
+            const activeItems = booking.items.filter((item) => item.fulfillment !== "cancelled");
+            if (activeItems.length <= 1) return null;
+            const indivisiblePack = booking.pack && !booking.pack.divisible;
+            return (
+              <section aria-labelledby="partial-heading" className="flex flex-col gap-4 rounded-2xl border border-[color:var(--tpl-border)] bg-[color:var(--tpl-surface)] p-5">
+                <h2 id="partial-heading" className="tpl-display text-4xl leading-none">
+                  {t("partialTitle")}
+                </h2>
+                <p className="text-sm text-[color:var(--tpl-muted)]">{t("partialDescription")}</p>
+                {indivisiblePack ? (
+                  <p className="rounded-xl border border-[color:var(--tpl-border)] p-3 text-sm text-[color:var(--tpl-muted)]">
+                    {t("packIndivisible")}
+                  </p>
+                ) : (
+                  <ul className="flex flex-col gap-3">
+                    {activeItems.map((item) => (
+                      <li key={item.id} className="flex flex-col gap-2 rounded-xl border border-[color:var(--tpl-border)] p-4">
+                        <p className="font-medium">
+                          #{item.order} {item.serviceNameSnapshot} ·{" "}
+                          {formatCalendarDate(dateInTimeZone(item.startsAt, timezone), locale, { weekday: "long" })} ·{" "}
+                          {formatTime(item.startsAt, timezone, locale)}–{formatTime(item.endsAt, timezone, locale)} ·{" "}
+                          {new Intl.NumberFormat(locale, { style: "currency", currency: item.currency || currency }).format(item.priceCents / 100)}
+                        </p>
+                        <form action={cancelCustomerItemAction} className="flex flex-wrap items-end gap-2">
+                          <input type="hidden" name="bookingId" value={booking.id} />
+                          <input type="hidden" name="itemId" value={item.id} />
+                          <label className="flex flex-1 flex-col gap-1 text-xs font-medium text-[color:var(--tpl-muted)]">
+                            <span>{t("partialReasonLabel")}</span>
+                            <input
+                              name="reason"
+                              maxLength={1000}
+                              aria-label={`${t("partialReasonLabel")} #${item.order} ${item.serviceNameSnapshot}`}
+                              className="min-h-11 w-full rounded-xl border border-[color:var(--tpl-control-border)] bg-[color:var(--tpl-field-bg)] px-3 py-2 text-base"
+                            />
+                          </label>
+                          <button
+                            type="submit"
+                            aria-label={`${t("partialItemAction")} #${item.order} ${item.serviceNameSnapshot}`}
+                            className="inline-flex min-h-11 items-center rounded-full border border-[color:var(--tpl-danger-border)] px-4 text-sm font-semibold text-[color:var(--tpl-danger)]"
+                          >
+                            {t("partialItemAction")}
+                          </button>
+                        </form>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            );
+          })()
+        ) : null}
 
         <div className="flex flex-wrap items-center gap-3">
           <a
