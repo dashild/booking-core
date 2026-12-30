@@ -145,6 +145,9 @@ export async function updateGroupSession(input: {
   endsAt?: Date;
   capacityMin?: number | null;
   capacityMax?: number;
+  serviceId?: string | null;
+  staffId?: string | null;
+  resourceId?: string | null;
   priceMode?: "per_place" | "fixed";
   priceCents?: number;
   visibility?: "open" | "private";
@@ -159,6 +162,27 @@ export async function updateGroupSession(input: {
       where: { id: input.sessionId },
     });
     if (!current) throw new BookingError("Sesión no encontrada.", "invalid");
+    if (input.serviceId) {
+      const service = await tx.service.findUnique({
+        where: { id: input.serviceId },
+        select: { id: true },
+      });
+      if (!service) throw new BookingError("Servicio no encontrado.", "invalid");
+    }
+    if (input.staffId) {
+      const staff = await tx.staff.findUnique({
+        where: { id: input.staffId },
+        select: { id: true },
+      });
+      if (!staff) throw new BookingError("Profesional no encontrado.", "invalid");
+    }
+    if (input.resourceId) {
+      const resource = await tx.resource.findUnique({
+        where: { id: input.resourceId },
+        select: { id: true },
+      });
+      if (!resource) throw new BookingError("Recurso no encontrado.", "invalid");
+    }
     const next = validateSessionInput({
       name: input.name ?? current.name,
       startsAt: input.startsAt ?? current.startsAt,
@@ -182,6 +206,9 @@ export async function updateGroupSession(input: {
         ...(input.description !== undefined
           ? { description: input.description?.trim().slice(0, 2000) || null }
           : {}),
+        ...(input.serviceId !== undefined ? { serviceId: input.serviceId } : {}),
+        ...(input.staffId !== undefined ? { staffId: input.staffId } : {}),
+        ...(input.resourceId !== undefined ? { resourceId: input.resourceId } : {}),
         ...(input.startsAt !== undefined ? { startsAt: input.startsAt } : {}),
         ...(input.endsAt !== undefined ? { endsAt: input.endsAt } : {}),
         ...(input.capacityMin !== undefined

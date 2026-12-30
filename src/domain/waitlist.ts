@@ -639,6 +639,9 @@ export async function declineWaitlistOffer(input: {
 }) {
   void input.now;
   return prisma.$transaction(async (tx) => {
+    if (input.actorUserId) {
+      await requireUserPermission(tx, input.actorUserId, "booking.manage");
+    }
     const offer = await tx.waitlistOffer.findUnique({
       where: { id: input.offerId },
     });
@@ -679,6 +682,9 @@ export async function convertWaitlistOffer(input: {
   now?: Date;
 }): Promise<{ entry: WaitlistEntry; offer: WaitlistOffer; bookingId: string }> {
   const now = input.now ?? new Date();
+  if (input.actor.channel === "panel" && input.actor.userId) {
+    await requireUserPermission(prisma, input.actor.userId, "booking.manage");
+  }
   const offer = await prisma.waitlistOffer.findUnique({
     where: { id: input.offerId },
     include: { entry: true },
@@ -848,6 +854,9 @@ export async function cancelWaitlistEntry(input: {
 }) {
   void input.now;
   return prisma.$transaction(async (tx) => {
+    if (input.actorUserId) {
+      await requireUserPermission(tx, input.actorUserId, "booking.manage");
+    }
     const entry = await tx.waitlistEntry.findUnique({
       where: { id: input.entryId },
       select: { id: true, status: true },

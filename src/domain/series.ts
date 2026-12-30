@@ -26,6 +26,7 @@ import {
 import { resolveEffectiveService } from "./catalog";
 import { loadEffectiveScheduleWindows } from "./h3-schedules";
 import { hashIdempotencyRequest, IDEMPOTENCY_TTL_MS } from "./idempotency";
+import { lockOccupancyScopes } from "./locks";
 import { cancelBookingInTransaction } from "./booking-lifecycle";
 import { deriveBookingDisplayStatus } from "./booking-status-view";
 import { requireUserPermission } from "./rbac";
@@ -1242,6 +1243,369 @@ export async function rescheduleSeriesOccurrence(input: {
       createdAt: now,
     });
     return finalBooking;
+  });
+}
+
+
+
+export interface RescheduleSeriesOccurrencesInput {
+  seriesId?: string | null;
+  bookingId?: string | null;
+  occurrenceDate?: string | null;
+  mode: "this" | "following" | "all";
+  startsAt: Date;
+  actorUserId: string;
+  actorRole?: string | null;
+  now?: Date;
+}
+
+/**
+ * Reprograma ocurrencias de una serie (esta, las siguientes o todas las
+ * futuras) desplazando el bloque en el tiempo y respetando el pasado.
+ * Todo ocurre en una única transacción: cualquier conflicto revierte.
+ */
+export async function rescheduleSeriesOccurrences(
+  input: RescheduleSeriesOccurrencesInput,
+) {
+  const now = input.now ?? new Date();
+  if (Number.isNaN(input.startsAt.getTime())) {
+    throw new BookingError("La nueva fecha de la ocurrencia no es válida.", "invalid");
+  }
+  if (!["this", "following", "all"].includes(input.mode)) {
+    throw new BookingError("Alcance de reprogramación no válido.", "invalid");
+  }
+  return prisma.$transaction(async (tx) => {
+    await requireUserPermission(tx, input.actorUserId, "booking.reschedule");
+    let seriesId = input.seriesId ?? null;
+    if (input.bookingId) {
+      const referenceBooking = await tx.booking.findUnique({
+        where: { id: input.bookingId },
+        select: { seriesId: true },
+      });
+      if (!referenceBooking?.seriesId) {
+        throw new BookingError("La reserva no pertenece a una serie.", "invalid");
+      }
+      seriesId = referenceBooking.seriesId;
+    }
+    if (!seriesId) {
+      throw new BookingError("Indica la serie a reprogramar.", "invalid");
+    }
+    await tx.$queryRaw`SELECT "id" FROM "Series" WHERE "id" = ${seriesId} FOR UPDATE`;
+    const series = await tx.series.findUnique({ where: { id: seriesId } });
+    if (!series) throw new BookingError("Serie no encontrada.", "invalid");
+    const actor = await resolveAuditActor(tx, {
+      actorUserId: input.actorUserId,
+      actorRole: input.actorRole ?? null,
+      channel: "panel",
+    });
+    const settings = await tx.businessSettings.findUnique({
+      where: { id: 1 },
+      select: { timezone: true },
+    });
+    const timezone = settings?.timezone ?? "Europe/Madrid";
+    const seriesConfig =
+      series.config && typeof series.config === "object"
+        ? (series.config as Record<string, unknown>)
+        : {};
+
+    if (seriesConfig.kind === "session") {
+      const entries = Array.isArray(seriesConfig.sessions)
+        ? (seriesConfig.sessions as Array<{ date: string; sessionId: string }>)
+        : [];
+      const sessions = entries.length
+        ? await tx.groupSession.findMany({
+            where: { id: { in: entries.map((entry) => entry.sessionId) } },
+            orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+          })
+        : [];
+      const byId = new Map(sessions.map((row) => [row.id, row]));
+      const entryDateBySession = new Map(
+        entries.map((entry) => [entry.sessionId, entry.date]),
+      );
+      const reference =
+        (input.bookingId ? byId.get(input.bookingId) : undefined) ??
+        (input.occurrenceDate
+          ? sessions.find(
+              (row) => entryDateBySession.get(row.id) === input.occurrenceDate,
+            )
+          : undefined);
+      if (!reference) {
+        throw new BookingError(
+          "Indica la ocurrencia concreta de la serie a reprogramar.",
+          "invalid",
+        );
+      }
+      if (reference.startsAt.getTime() <= now.getTime()) {
+        throw new BookingError(
+          "No se pueden modificar ocurrencias pasadas de una serie.",
+          "invalid",
+        );
+      }
+      const deltaMs = input.startsAt.getTime() - reference.startsAt.getTime();
+      const targets = sessions.filter((row) => {
+        if (row.startsAt.getTime() <= now.getTime()) return false;
+        if (input.mode === "this") return row.id === reference.id;
+        if (input.mode === "following") {
+          return row.startsAt.getTime() >= reference.startsAt.getTime();
+        }
+        return true;
+      });
+      if (targets.length === 0 || !targets.some((row) => row.id === reference.id)) {
+        throw new BookingError(
+          "No hay ocurrencias futuras que reprogramar.",
+          "invalid",
+        );
+      }
+      for (const target of targets) {
+        if (target.startsAt.getTime() + deltaMs <= now.getTime()) {
+          throw new BookingError(
+            "La reprogramación movería alguna ocurrencia al pasado.",
+            "invalid",
+          );
+        }
+      }
+      const ordered = [...targets].sort((left, right) =>
+        deltaMs >= 0
+          ? right.startsAt.getTime() - left.startsAt.getTime()
+          : left.startsAt.getTime() - right.startsAt.getTime(),
+      );
+      const movedSessionIds: string[] = [];
+      const changes: Array<{ sessionId: string; from: Date; to: Date }> = [];
+      for (const target of ordered) {
+        await lockOccupancyScopes(tx, [
+          { type: "GroupSession", id: target.id },
+        ]);
+        const durationMs = target.endsAt.getTime() - target.startsAt.getTime();
+        const nextStart = new Date(target.startsAt.getTime() + deltaMs);
+        const nextEnd = new Date(nextStart.getTime() + durationMs);
+        await tx.groupSession.update({
+          where: { id: target.id },
+          data: { startsAt: nextStart, endsAt: nextEnd },
+        });
+        const entryDate = entryDateBySession.get(target.id);
+        if (entryDate) {
+          const nextDate = dateInTimeZone(nextStart, timezone);
+          const updatedEntries = entries.map((entry) =>
+            entry.sessionId === target.id ? { ...entry, date: nextDate } : entry,
+          );
+          const currentConfig =
+            ((await tx.series.findUnique({
+              where: { id: series.id },
+              select: { config: true },
+            }))?.config as Record<string, unknown> | null) ?? {};
+          await tx.series.update({
+            where: { id: series.id },
+            data: {
+              config: {
+                ...currentConfig,
+                sessions: updatedEntries,
+              } as Prisma.InputJsonValue,
+            },
+          });
+          entries.splice(
+            0,
+            entries.length,
+            ...updatedEntries.map((entry) => ({ ...entry })),
+          );
+        }
+        movedSessionIds.push(target.id);
+        changes.push({
+          sessionId: target.id,
+          from: target.startsAt,
+          to: nextStart,
+        });
+      }
+      await writeAuditEvent(tx, {
+        eventType: AUDIT_EVENT_TYPES.seriesUpdated,
+        entityType: "Series",
+        entityId: series.id,
+        actor,
+        reason: "Ocurrencias de serie reprogramadas",
+        oldValues: { sessions: changes.map((row) => row.from) },
+        newValues: {
+          mode: input.mode,
+          movedSessionIds,
+          sessions: changes.map((row) => row.to),
+          referenceDate: input.occurrenceDate ?? null,
+        },
+        customerVisible: true,
+        createdAt: now,
+      });
+      return {
+        seriesId: series.id,
+        movedBookingIds: [] as string[],
+        movedSessionIds,
+      };
+    }
+
+    const rawBookings = await tx.booking.findMany({
+      where: { seriesId: series.id },
+      include: {
+        items: {
+          orderBy: [{ order: "asc" }, { id: "asc" }],
+          select: { startsAt: true, fulfillment: true },
+        },
+      },
+    });
+    const startsAtOf = (row: (typeof rawBookings)[number]): Date | null => {
+      const active = row.items.filter((item) => item.fulfillment !== "cancelled");
+      const items = active.length > 0 ? active : row.items;
+      if (items.length === 0) return null;
+      return items.reduce(
+        (min, item) => (item.startsAt.getTime() < min.getTime() ? item.startsAt : min),
+        items[0]!.startsAt,
+      );
+    };
+    const bookings = [...rawBookings].sort((left, right) => {
+      const leftStart = startsAtOf(left)?.getTime() ?? Number.POSITIVE_INFINITY;
+      const rightStart = startsAtOf(right)?.getTime() ?? Number.POSITIVE_INFINITY;
+      return leftStart - rightStart || left.id.localeCompare(right.id);
+    });
+    let reference: (typeof bookings)[number] | undefined;
+    if (input.bookingId) {
+      reference = bookings.find((row) => row.id === input.bookingId);
+    } else if (input.occurrenceDate) {
+      reference = bookings.find((row) =>
+        row.occurrenceKey?.endsWith(`:${input.occurrenceDate}`),
+      );
+    }
+    if (!reference) {
+      throw new BookingError(
+        "Indica la ocurrencia concreta de la serie a reprogramar.",
+        "invalid",
+      );
+    }
+    const referenceStart = startsAtOf(reference);
+    if (!referenceStart || referenceStart.getTime() <= now.getTime()) {
+      throw new BookingError(
+        "No se pueden modificar ocurrencias pasadas de una serie.",
+        "invalid",
+      );
+    }
+    const deltaMs = input.startsAt.getTime() - referenceStart.getTime();
+    const targets = bookings.filter((booking) => {
+      const status = deriveBookingDisplayStatus({
+        commercialStatus: booking.commercialStatus,
+        fulfillmentStatus: booking.fulfillmentStatus,
+      });
+      if (status === "cancelled" || status === "expired") return false;
+      const bookingStart = startsAtOf(booking);
+      if (!bookingStart || bookingStart.getTime() <= now.getTime()) return false;
+      if (input.mode === "this") return booking.id === reference!.id;
+      if (input.mode === "following") {
+        return bookingStart.getTime() >= referenceStart.getTime();
+      }
+      return true;
+    });
+    if (targets.length === 0 || !targets.some((row) => row.id === reference!.id)) {
+      throw new BookingError(
+        "No hay ocurrencias futuras que reprogramar.",
+        "invalid",
+      );
+    }
+    const planned = targets.map((booking) => {
+      const start = startsAtOf(booking);
+      if (!start) {
+        throw new BookingError(
+          "La reserva no tiene items para reprogramar.",
+          "invalid",
+        );
+      }
+      const nextStart = new Date(start.getTime() + deltaMs);
+      if (nextStart.getTime() <= now.getTime()) {
+        throw new BookingError(
+          "La reprogramación movería alguna ocurrencia al pasado.",
+          "invalid",
+        );
+      }
+      const nextKey = `${series.id}:${dateInTimeZone(nextStart, timezone)}`;
+      return { booking, start, nextStart, nextKey };
+    });
+    const targetIds = new Set(planned.map((row) => row.booking.id));
+    const plannedKeys = new Set<string>();
+    for (const row of planned) {
+      if (plannedKeys.has(row.nextKey)) {
+        throw new BookingError(
+          "La reprogramación genera dos ocurrencias en la misma fecha.",
+          "conflict",
+        );
+      }
+      plannedKeys.add(row.nextKey);
+    }
+    const clashes = await tx.booking.findMany({
+      where: {
+        occurrenceKey: { in: [...plannedKeys] },
+        id: { notIn: [...targetIds] },
+      },
+      select: { occurrenceKey: true },
+    });
+    if (clashes.length > 0) {
+      throw new BookingError(
+        "Ya existe otra ocurrencia de la serie en la nueva fecha.",
+        "conflict",
+      );
+    }
+    // Limpia claves antiguas antes de mover para evitar colisiones con las
+    // claves nuevas (la transacción revierte si algo falla).
+    await tx.booking.updateMany({
+      where: { id: { in: [...targetIds] } },
+      data: { occurrenceKey: null },
+    });
+    const ordered = [...planned].sort((left, right) =>
+      deltaMs >= 0
+        ? right.start.getTime() - left.start.getTime()
+        : left.start.getTime() - right.start.getTime(),
+    );
+    const movedBookingIds: string[] = [];
+    for (const row of ordered) {
+      await rescheduleQuoteBookingInTx(tx, {
+        bookingId: row.booking.id,
+        startsAt: row.nextStart,
+        actor,
+        now,
+      });
+      const firstItem = await tx.bookingItem.findFirst({
+        where: { bookingId: row.booking.id, fulfillment: { not: "cancelled" } },
+        orderBy: [{ order: "asc" }, { id: "asc" }],
+        select: { startsAt: true },
+      });
+      const actualStart = firstItem?.startsAt ?? row.nextStart;
+      const occurrenceKey = `${series.id}:${dateInTimeZone(actualStart, timezone)}`;
+      await tx.booking.update({
+        where: { id: row.booking.id },
+        data: { occurrenceKey },
+      });
+      movedBookingIds.push(row.booking.id);
+    }
+    await writeAuditEvent(tx, {
+      eventType: AUDIT_EVENT_TYPES.seriesUpdated,
+      entityType: "Series",
+      entityId: series.id,
+      actor,
+      reason: "Ocurrencias de serie reprogramadas",
+      oldValues: {
+        mode: input.mode,
+        bookings: planned.map((row) => ({
+          bookingId: row.booking.id,
+          startsAt: row.start,
+        })),
+      },
+      newValues: {
+        mode: input.mode,
+        movedBookingIds,
+        bookings: planned.map((row) => ({
+          bookingId: row.booking.id,
+          startsAt: row.nextStart,
+        })),
+      },
+      customerVisible: true,
+      createdAt: now,
+    });
+    return {
+      seriesId: series.id,
+      movedBookingIds,
+      movedSessionIds: [] as string[],
+    };
   });
 }
 

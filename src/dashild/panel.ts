@@ -10,6 +10,7 @@ import { bookingResource } from "./resources/booking";
 import { notificationResource } from "./resources/notification";
 import { settingsPage } from "./pages/settings";
 import { calendarPage } from "./pages/calendar";
+import { advancedBookingsPage } from "./pages/advanced-bookings";
 import { availabilityPage } from "./pages/availability";
 import { catalogPage } from "./pages/catalog";
 import { resourcesPage } from "./pages/resources";
@@ -83,7 +84,7 @@ export const panel = definePanel<CurrentUser>({
     bookingResource,
     notificationResource,
   ],
-  pages: [calendarPage, catalogPage, resourcesPage, availabilityPage, settingsPage, auditPage, reportsPage],
+  pages: [calendarPage, advancedBookingsPage, catalogPage, resourcesPage, availabilityPage, settingsPage, auditPage, reportsPage],
   widgets: dashboardWidgets,
   auth: {
     getCurrentUser,
