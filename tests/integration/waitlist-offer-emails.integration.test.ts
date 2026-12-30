@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { Prisma } from "@prisma/client";
@@ -16,7 +17,7 @@ import {
 import { prisma } from "../../src/lib/prisma";
 
 test("avisos invitados: FIFO paginado, reintentos, concurrencia y revocación", async () => {
-  const dir = mkdtempSync("/tmp/opencode/waitlist-");
+  const dir = mkdtempSync(join(tmpdir(), "waitlist-"));
   const old = { ...process.env };
   for (const key of ["DEMO_MODE", "RESEND_API_KEY", "EMAIL_FROM", "SMTP_URL", "SMTP_HOST"]) delete process.env[key];
   process.env.EMAIL_OUTBOX = dir;
