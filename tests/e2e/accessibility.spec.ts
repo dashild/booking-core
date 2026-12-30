@@ -62,6 +62,10 @@ test("páginas públicas, legales y de acceso sin violaciones axe", async ({ pag
   for (const path of [
     "/",
     "/reservar",
+    "/reservar/avanzada",
+    "/reservar/series",
+    "/sesiones",
+    "/lista-espera",
     "/privacidad",
     "/terminos",
     "/cookies",
