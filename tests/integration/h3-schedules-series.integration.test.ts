@@ -27,6 +27,7 @@ import {
   createSeries,
   previewSeries,
   rescheduleSeriesOccurrence,
+  rescheduleSeriesOccurrences,
 } from "../../src/domain/series";
 import { localTimeToInstant } from "../../src/domain/time";
 import { prisma } from "../../src/lib/prisma";
@@ -719,6 +720,226 @@ test("H3 series de sesiones: materializa GroupSession atómicas y cancela respet
     assert.equal(after.find((row) => row.id === sessions[0]!.id)!.active, true);
     assert.equal(after.find((row) => row.id === sessions[1]!.id)!.active, false);
     assert.equal(cancelled.series.status, "completed");
+  } finally {
+    await f.cleanup();
+  }
+});
+
+
+test("BC-CIERRE-C series: reprograma esta/siguientes/todas y revierte conflicto", async () => {
+  const f = await setup();
+  try {
+    const start = Temporal.PlainDate.from(f.date);
+    const d1 = start.toString();
+    const d2 = start.add({ days: 7 }).toString();
+    const d3 = start.add({ days: 14 }).toString();
+    const created = await createSeries({
+      customerId: f.customerId,
+      serviceId: f.serviceId,
+      staffId: f.staffId,
+      frequency: "weekly",
+      startDate: d1,
+      count: 3,
+      timeOfDayMinute: 10 * 60,
+      actorUserId: f.owner.id,
+    });
+    assert.equal(created.bookingIds.length, 3);
+    const initialBookings = await prisma.booking.findMany({
+      where: { seriesId: created.series.id },
+      include: {
+        items: { orderBy: [{ order: "asc" }, { id: "asc" }], select: { startsAt: true } },
+      },
+    });
+    initialBookings.sort(
+      (left, right) =>
+        (left.items[0]?.startsAt.getTime() ?? 0) -
+        (right.items[0]?.startsAt.getTime() ?? 0),
+    );
+    assert.equal(initialBookings.length, 3);
+    const first = initialBookings[0]!;
+    const second = initialBookings[1]!;
+    const third = initialBookings[2]!;
+
+    // Reprogramar "siguientes" (segunda y tercera) +1 día manteniendo la hora.
+    const nextSecond = localTimeToInstant(
+      start.add({ days: 8 }).toString(),
+      10 * 60,
+      "Europe/Madrid",
+    );
+    const following = await rescheduleSeriesOccurrences({
+      seriesId: created.series.id,
+      bookingId: second.id,
+      mode: "following",
+      startsAt: nextSecond,
+      actorUserId: f.owner.id,
+    });
+    assert.equal(following.movedBookingIds.length, 2);
+    assert.equal(following.movedBookingIds.includes(second.id), true);
+    assert.equal(following.movedBookingIds.includes(third.id), true);
+    const afterFollowing = await prisma.booking.findMany({
+      where: { id: { in: created.bookingIds } },
+      include: {
+        items: { orderBy: [{ order: "asc" }, { id: "asc" }], select: { startsAt: true } },
+      },
+    });
+    const byId = new Map(afterFollowing.map((row) => [row.id, row]));
+    assert.equal(
+      byId.get(first.id)!.items[0]!.startsAt.getTime(),
+      localTimeToInstant(d1, 10 * 60, "Europe/Madrid").getTime(),
+    );
+    assert.equal(
+      byId.get(second.id)!.items[0]!.startsAt.getTime(),
+      localTimeToInstant(
+        start.add({ days: 8 }).toString(),
+        10 * 60,
+        "Europe/Madrid",
+      ).getTime(),
+    );
+    assert.equal(
+      byId.get(third.id)!.items[0]!.startsAt.getTime(),
+      localTimeToInstant(
+        start.add({ days: 15 }).toString(),
+        10 * 60,
+        "Europe/Madrid",
+      ).getTime(),
+    );
+    assert.equal(
+      byId.get(third.id)!.occurrenceKey,
+      `${created.series.id}:${start.add({ days: 15 }).toString()}`,
+    );
+
+    // Reprogramar "todas las futuras" +1 hora desde la primera.
+    const all = await rescheduleSeriesOccurrences({
+      seriesId: created.series.id,
+      bookingId: first.id,
+      mode: "all",
+      startsAt: localTimeToInstant(d1, 11 * 60, "Europe/Madrid"),
+      actorUserId: f.owner.id,
+    });
+    assert.equal(all.movedBookingIds.length, 3);
+    const afterAll = await prisma.booking.findMany({
+      where: { id: { in: created.bookingIds } },
+      include: {
+        items: { orderBy: [{ order: "asc" }, { id: "asc" }], select: { startsAt: true } },
+      },
+    });
+    const byIdAll = new Map(afterAll.map((row) => [row.id, row]));
+    assert.equal(
+      byIdAll.get(first.id)!.items[0]!.startsAt.getTime(),
+      localTimeToInstant(d1, 11 * 60, "Europe/Madrid").getTime(),
+    );
+    assert.equal(
+      byIdAll.get(second.id)!.items[0]!.startsAt.getTime(),
+      localTimeToInstant(
+        start.add({ days: 8 }).toString(),
+        11 * 60,
+        "Europe/Madrid",
+      ).getTime(),
+    );
+    assert.equal(byIdAll.get(third.id)!.occurrenceKey, `${created.series.id}:${start.add({ days: 15 }).toString()}`);
+
+    // Conflicto externo: la transacción revierte y conserva fechas/claves.
+    const clash = await buildBookingQuote(prisma, {
+      customerId: f.customerId,
+      staffId: f.staffId,
+      items: [{ serviceId: f.serviceId, quantity: 1 }],
+      startsAt: localTimeToInstant(d2, 11 * 60, "Europe/Madrid").toISOString(),
+      source: "manual",
+    });
+    const clashBooking = await confirmBookingQuote({
+      quote: clash,
+      actor: f.actor,
+    });
+    const beforeConflict = await prisma.booking.findUniqueOrThrow({
+      where: { id: second.id },
+      include: { items: { orderBy: [{ order: "asc" }], select: { startsAt: true } } },
+    });
+    await assert.rejects(
+      () =>
+        rescheduleSeriesOccurrences({
+          seriesId: created.series.id,
+          bookingId: second.id,
+          mode: "this",
+          startsAt: localTimeToInstant(d2, 11 * 60, "Europe/Madrid"),
+          actorUserId: f.owner.id,
+        }),
+      /solapa|conflicto|ocupad|disponible/i,
+    );
+    const afterConflict = await prisma.booking.findUniqueOrThrow({
+      where: { id: second.id },
+      include: { items: { orderBy: [{ order: "asc" }], select: { startsAt: true } } },
+    });
+    assert.equal(
+      afterConflict.items[0]!.startsAt.getTime(),
+      beforeConflict.items[0]!.startsAt.getTime(),
+    );
+    assert.equal(afterConflict.occurrenceKey, beforeConflict.occurrenceKey);
+    void clashBooking;
+    void d3;
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("BC-CIERRE-C series de sesiones: reprogramación de esta/siguientes/todas", async () => {
+  const f = await setup();
+  try {
+    const start = Temporal.PlainDate.from(f.date);
+    const d1 = start.toString();
+    const created = await createSeries({
+      customerId: f.customerId,
+      serviceId: f.serviceId,
+      frequency: "weekly",
+      startDate: d1,
+      count: 2,
+      timeOfDayMinute: 16 * 60,
+      session: {
+        name: `Sesión reprogramable ${f.suffix}`,
+        capacityMax: 5,
+        priceMode: "per_place",
+        priceCents: 1200,
+        durationMinutes: 45,
+        visibility: "open",
+      },
+      actorUserId: f.owner.id,
+    });
+    const sessions = await prisma.groupSession.findMany({
+      where: { id: { in: created.sessionIds } },
+      orderBy: { startsAt: "asc" },
+    });
+    assert.equal(sessions.length, 2);
+    const result = await rescheduleSeriesOccurrences({
+      seriesId: created.series.id,
+      occurrenceDate: d1,
+      mode: "following",
+      startsAt: localTimeToInstant(
+        start.add({ days: 2 }).toString(),
+        17 * 60,
+        "Europe/Madrid",
+      ),
+      actorUserId: f.owner.id,
+    });
+    assert.equal(result.movedSessionIds.length, 2);
+    const moved = await prisma.groupSession.findMany({
+      where: { id: { in: created.sessionIds } },
+      orderBy: { startsAt: "asc" },
+    });
+    assert.equal(
+      moved[0]!.startsAt.getTime(),
+      localTimeToInstant(start.add({ days: 2 }).toString(), 17 * 60, "Europe/Madrid").getTime(),
+    );
+    assert.equal(
+      moved[1]!.startsAt.getTime(),
+      localTimeToInstant(start.add({ days: 9 }).toString(), 17 * 60, "Europe/Madrid").getTime(),
+    );
+    assert.equal(moved[0]!.endsAt.getTime() - moved[0]!.startsAt.getTime(), 45 * 60_000);
+    const series = await prisma.series.findUniqueOrThrow({ where: { id: created.series.id } });
+    const config = series.config as { sessions?: Array<{ date: string; sessionId: string }> };
+    assert.equal(config.sessions!.length, 2);
+    assert.equal(
+      config.sessions!.some((entry) => entry.date === start.add({ days: 2 }).toString()),
+      true,
+    );
   } finally {
     await f.cleanup();
   }

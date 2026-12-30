@@ -16,10 +16,12 @@ import {
   expireExpiredGroupSessionEnrollments,
   getGroupSessionOccupancy,
   markGroupSessionSeatAttendance,
+  updateGroupSession,
 } from "../../src/domain/group-sessions";
 import { createResourceOnlyBooking } from "../../src/domain/resources";
 import { localTimeToInstant } from "../../src/domain/time";
 import {
+  cancelWaitlistEntry,
   convertWaitlistOffer,
   createWaitlistEntry,
   declineWaitlistOffer,
@@ -654,6 +656,52 @@ test("H3 lista de espera: actor de dominio exige booking.manage y queda auditado
     assert.equal(audit.actorRole, "owner");
     assert.equal(audit.actorType, "admin");
     assert.equal(audit.channel, "panel");
+
+    // Declinar, convertir y cancelar exigen booking.manage en el dominio.
+    const offer = await prisma.waitlistOffer.create({
+      data: {
+        entryId: created.id,
+        startsAt: localTimeToInstant(f.date, 9 * 60, "Europe/Madrid"),
+        endsAt: localTimeToInstant(f.date, 10 * 60, "Europe/Madrid"),
+        staffId: f.staffId,
+        expiresAt: new Date(Date.now() + 30 * 60_000),
+        status: "active",
+      },
+    });
+    await assert.rejects(
+      () => declineWaitlistOffer({ offerId: offer.id, actorUserId: outsider.id }),
+      (error: unknown) => error instanceof PermissionDeniedError,
+    );
+    await assert.rejects(
+      () =>
+        convertWaitlistOffer({
+          offerId: offer.id,
+          actor: { type: "admin", userId: outsider.id, channel: "panel" },
+          customerId: f.customer1,
+        }),
+      (error: unknown) => error instanceof PermissionDeniedError,
+    );
+    await assert.rejects(
+      () => cancelWaitlistEntry({ entryId: created.id, actorUserId: outsider.id }),
+      (error: unknown) => error instanceof PermissionDeniedError,
+    );
+    const session = await createGroupSession({
+      name: `Sesión protegida ${f.suffix}`,
+      startsAt: localTimeToInstant(f.date, 19 * 60, "Europe/Madrid"),
+      endsAt: localTimeToInstant(f.date, 20 * 60, "Europe/Madrid"),
+      capacityMax: 4,
+      priceCents: 800,
+      actorUserId: f.owner.id,
+    });
+    await assert.rejects(
+      () =>
+        updateGroupSession({
+          sessionId: session.id,
+          actorUserId: outsider.id,
+          capacityMax: 2,
+        }),
+      (error: unknown) => error instanceof PermissionDeniedError,
+    );
   } finally {
     await prisma.user.deleteMany({ where: { id: outsider.id } });
     await f.cleanup();

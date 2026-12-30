@@ -110,6 +110,7 @@ test("login y panel administrativo sin violaciones graves de axe", async ({ page
     "/dashboard/services",
     "/dashboard/catalog",
     "/dashboard/resources",
+    "/dashboard/advanced-bookings",
     "/dashboard/availability",
     "/dashboard/notifications",
     "/dashboard/bookings",
