@@ -18,6 +18,7 @@ import {
   sendGuestAccessMessage,
   sendGuestVerificationMessage,
 } from "../../src/lib/guest-emails";
+import { sendBeneficiaryVerificationMessage } from "../../src/lib/beneficiary-emails";
 import { prisma } from "../../src/lib/prisma";
 
 interface OutboxMessage {
@@ -527,6 +528,93 @@ test("emails de invitado ES/EN: negocio como fallback, lang, enlace/OTP y escape
       await prisma.businessSettings.update({
         where: { id: 1 },
         data: restore as Prisma.BusinessSettingsUncheckedUpdateInput,
+      });
+    } else {
+      await prisma.businessSettings.deleteMany({ where: { id: 1 } });
+    }
+  }
+});
+
+test("beneficiarios ES/EN: destinatario conocido, fallback de negocio, TTL y escapes", async () => {
+  const previousSettings = await prisma.businessSettings.findUnique({ where: { id: 1 } });
+  const previousEnv = Object.fromEntries(
+    ["RESEND_API_KEY", "EMAIL_FROM", "EMAIL_OUTBOX", "SMTP_HOST", "SMTP_URL", "BETTER_AUTH_URL"]
+      .map((key) => [key, process.env[key]]),
+  );
+  const outbox = mkdtempSync(join(tmpdir(), "tx-beneficiary-emails-"));
+  const suffix = randomUUID().slice(0, 8);
+  const customers: string[] = [];
+  try {
+    await prisma.businessSettings.upsert({
+      where: { id: 1 },
+      update: { name: "Negocio <&>", locale: "es-ES", timezone: "Europe/Madrid", currency: "EUR" },
+      create: { id: 1, name: "Negocio <&>", locale: "es-ES", timezone: "Europe/Madrid", currency: "EUR" },
+    });
+    process.env.EMAIL_OUTBOX = outbox;
+    process.env.BETTER_AUTH_URL = "https://example.test";
+    for (const key of ["RESEND_API_KEY", "EMAIL_FROM", "SMTP_HOST", "SMTP_URL"]) delete process.env[key];
+
+    const knownEn = await createCustomer({
+      firstName: "Known", lastName: "English", phone: "+346100003001",
+      email: `beneficiary-en-${suffix}@example.test`, locale: "en",
+    });
+    customers.push(knownEn.id);
+    const knownEs = await createCustomer({
+      firstName: "Known", lastName: "Spanish", phone: "+346100003002",
+      email: `beneficiary-es-${suffix}@example.test`, locale: "es",
+    });
+    customers.push(knownEs.id);
+
+    const send = async (email: string, locale?: string) => {
+      await sendBeneficiaryVerificationMessage({
+        email, firstName: `<Ana & "A">`, lastName: "O'Neil",
+        reference: "REF<&\"'", token: "token/?&", locale,
+      });
+    };
+    const check = (email: string, language: "es" | "en") => {
+      const english = language === "en";
+      const message = messageFor(outbox, email, english ? "Confirm your appointment" : "Confirma tu cita");
+      assert.equal(message.subject, `${english ? "Confirm your appointment" : "Confirma tu cita"} · Negocio <&>`);
+      assert.ok(message.text.includes(english ? 'Hello <Ana & "A"> O\'Neil:' : 'Hola <Ana & "A"> O\'Neil:'));
+      assert.ok(message.text.includes(english ? "expires in 7 days, single use" : "caduca en 7 días, un solo uso"));
+      assert.ok(message.text.includes("https://example.test/reservar/beneficiario/token%2F%3F%26"));
+      assert.ok(message.html?.includes(`lang="${language}"`));
+      assert.ok(message.html?.includes("&lt;Ana &amp; &quot;A&quot;&gt; O&#39;Neil"));
+      assert.ok(message.html?.includes("Negocio &lt;&amp;&gt;"));
+      assert.ok(message.html?.includes("REF&lt;&amp;&quot;&#39;"));
+      assert.ok(message.html?.includes(english ? "expires in 7 days and can be used once" : "caduca en 7 días y solo puede usarse una vez"));
+      assert.ok(message.html?.includes('href="https://example.test/reservar/beneficiario/token%2F%3F%26"'));
+    };
+
+    // Cliente EN prevalece sobre negocio ES; dirección desconocida usa negocio ES.
+    await send(knownEn.email);
+    check(knownEn.email, "en");
+    const unknownEs = `beneficiary-unknown-es-${suffix}@example.test`;
+    await send(unknownEs);
+    check(unknownEs, "es");
+
+    await prisma.businessSettings.update({ where: { id: 1 }, data: { locale: "en-US" } });
+    // Cliente ES prevalece sobre negocio EN; dirección desconocida usa negocio EN.
+    await send(knownEs.email);
+    check(knownEs.email, "es");
+    const unknownEn = `beneficiary-unknown-en-${suffix}@example.test`;
+    await send(unknownEn);
+    check(unknownEn, "en");
+    const override = `beneficiary-override-${suffix}@example.test`;
+    await send(override, "es");
+    check(override, "es");
+  } finally {
+    await prisma.customer.deleteMany({ where: { id: { in: customers } } });
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(outbox, { recursive: true, force: true });
+    if (previousSettings) {
+      const { id, createdAt, updatedAt, ...restore } = previousSettings;
+      void id; void createdAt; void updatedAt;
+      await prisma.businessSettings.update({
+        where: { id: 1 }, data: restore as Prisma.BusinessSettingsUncheckedUpdateInput,
       });
     } else {
       await prisma.businessSettings.deleteMany({ where: { id: 1 } });

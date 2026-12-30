@@ -349,6 +349,22 @@ test("los informes renderizan hallazgos y textos pendientes sin declarar cumplim
   assert.match(notices, /Autor \(package\.json\): `Test Author`/);
   assert.match(notices, /licenses\/FONT-NOTICES\.md/);
   assert.match(notices, /Unsplash/);
+  assert.match(notices, /Dashild.*versión no identificada/);
+
+  const withDashild = renderThirdPartyNotices({
+    ...report,
+    packages: [
+      ...report.packages,
+      {
+        ...report.packages[0]!,
+        name: "@dashild/core",
+        version: "9.8.7",
+        snapshotKey: "@dashild/core@9.8.7",
+      },
+    ],
+  });
+  assert.match(withDashild, /Dashild.*`9\.8\.7`/);
+  assert.doesNotMatch(withDashild, /Dashild.*0\.1\.0-alpha\.27/);
 });
 
 test("extrae sólo líneas de copyright reales y descarta prosa y marcadores", () => {

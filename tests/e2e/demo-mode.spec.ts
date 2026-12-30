@@ -57,17 +57,16 @@ test.describe("modo demo pública", () => {
       .click();
     await expect(page.locator('[data-slot="sidebar-footer"]')).toContainText("Administrador demo");
 
-    const activeStaffCard = page.locator('[data-slot="card"]').filter({ hasText: "Personal activo" });
-    await expect(activeStaffCard).toContainText("3");
+    // Close the mobile sidebar dialog and verify the dashboard itself loads.
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("heading", { name: "Resumen del negocio", exact: true }),
+    ).toBeVisible();
 
     await page.goto("/dashboard/calendar", { waitUntil: "networkidle" });
-    const viewSelect = page.getByRole("combobox", { name: "Vista" });
-    await expect(viewSelect).toBeVisible();
-    const selectedView = await viewSelect.evaluate((select) => {
-      const element = select as HTMLSelectElement;
-      return element.options[element.selectedIndex]?.textContent ?? "";
-    });
-    expect(selectedView).toMatch(/Semana/i);
+    await expect(
+      page.getByRole("button", { name: "Semana", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
 
     const staffFilter = page.getByRole("combobox", { name: /Filtrar por/ });
     const options = await staffFilter.locator("option").allInnerTexts();

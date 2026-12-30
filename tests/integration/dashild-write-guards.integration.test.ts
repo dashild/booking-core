@@ -314,6 +314,7 @@ test("BC-SEC-06: Customer genérico no permite editar contacto/notas sin permiso
       name: "Edición sin contacto",
       permissions: ["panel.access", "customer.view", "customer.edit"],
       actorUserId: owner.id,
+      headers: await freshAuthHeaders(owner),
     });
     created.roleKeys.push(roleKey);
     await assignUserRole({

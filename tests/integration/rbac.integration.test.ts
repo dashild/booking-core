@@ -7,9 +7,11 @@ import { prisma } from "../../src/lib/prisma";
 import {
   BUILT_IN_ROLE_PERMISSIONS,
   assignUserRole,
+  assertRbacManagersRemain,
   createCustomRole,
   deleteCustomRole,
   loadAuthorization,
+  lockRbacMutation,
   removeUserPermissionException,
   setUserPermissionException,
   updateCustomRolePermissions,
@@ -24,6 +26,8 @@ import { customerResource } from "../../src/dashild/resources/customer";
 import { staffResource } from "../../src/dashild/resources/staff";
 import { policies } from "../../src/dashild/policies";
 import { freshAuthHeaders } from "./helpers/auth-headers";
+import { startMfaTotpSetup, verifyMfaTotpSetup } from "../../src/lib/auth-security";
+import { currentTotpForUser } from "../../src/lib/recovery-codes";
 
 const created = {
   users: [] as string[],
@@ -226,6 +230,7 @@ test("RBAC: rol personalizado, excepciones allow/deny, sincronía Staff.panelRol
       name: "Recepción limitada",
       permissions: ["panel.access", "customer.view", "customer.view_contact"],
       actorUserId: owner.id,
+      headers: ownerHeaders,
     });
     created.roles.push(roleKey);
     await assert.rejects(
@@ -234,6 +239,7 @@ test("RBAC: rol personalizado, excepciones allow/deny, sincronía Staff.panelRol
         name: "Duplicado",
         permissions: ["panel.access"],
         actorUserId: owner.id,
+        headers: ownerHeaders,
       }),
       /Ya existe/,
     );
@@ -273,6 +279,7 @@ test("RBAC: rol personalizado, excepciones allow/deny, sincronía Staff.panelRol
       effect: "allow",
       reason: "Apoyo puntual",
       actorUserId: owner.id,
+      headers: ownerHeaders,
     });
     assert.ok(
       (await loadAuthorization(prisma, target.id)).permissions.includes(
@@ -286,6 +293,7 @@ test("RBAC: rol personalizado, excepciones allow/deny, sincronía Staff.panelRol
       effect: "deny",
       reason: "Privacidad",
       actorUserId: owner.id,
+      headers: ownerHeaders,
     });
     const withDeny = await loadAuthorization(prisma, target.id);
     assert.equal(withDeny.permissions.includes("customer.view_contact"), false);
@@ -296,6 +304,7 @@ test("RBAC: rol personalizado, excepciones allow/deny, sincronía Staff.panelRol
       roleKey,
       permissions: ["panel.access", "customer.view", "booking.view"],
       actorUserId: owner.id,
+      headers: ownerHeaders,
     });
     const updated = await loadAuthorization(prisma, target.id);
     assert.ok(updated.permissions.includes("booking.view"));
@@ -306,22 +315,24 @@ test("RBAC: rol personalizado, excepciones allow/deny, sincronía Staff.panelRol
         roleKey: "owner",
         permissions: ["panel.access"],
         actorUserId: owner.id,
+        headers: ownerHeaders,
       }),
       /roles integrados/,
     );
     await assert.rejects(
-      deleteCustomRole({ roleKey: "owner", actorUserId: owner.id }),
+      deleteCustomRole({ roleKey: "owner", actorUserId: owner.id, headers: ownerHeaders }),
       /roles integrados/,
     );
     // Rol en uso no se elimina.
     await assert.rejects(
-      deleteCustomRole({ roleKey, actorUserId: owner.id }),
+      deleteCustomRole({ roleKey, actorUserId: owner.id, headers: ownerHeaders }),
       /usuarios asignados/,
     );
     await removeUserPermissionException({
       userId: target.id,
       permission: "customer.view_notes",
       actorUserId: owner.id,
+      headers: ownerHeaders,
     });
     assert.equal(
       (await loadAuthorization(prisma, target.id)).permissions.includes(
@@ -340,8 +351,161 @@ test("RBAC: rol personalizado, excepciones allow/deny, sincronía Staff.panelRol
       select: { panelRole: true },
     });
     assert.equal(back.panelRole, null);
-    await deleteCustomRole({ roleKey, actorUserId: owner.id });
+    await deleteCustomRole({ roleKey, actorUserId: owner.id, headers: ownerHeaders });
     created.roles = created.roles.filter((key) => key !== roleKey);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("RBAC: el step-up pertenece al actor y no autoriza autoelevación", async () => {
+  try {
+    const owner = await createUser("owner", "rbac-owner-session");
+    const otherOwner = await createUser("owner", "rbac-other-session");
+    const ownerHeaders = await freshAuthHeaders(owner);
+    const otherHeaders = await freshAuthHeaders(otherOwner);
+    const crossedRoleKey = `session_${randomUUID().slice(0, 6)}`;
+    await assert.rejects(createCustomRole({
+      key: crossedRoleKey,
+      name: "Sesión ajena", permissions: [], actorUserId: owner.id, headers: otherHeaders,
+    }), /sesión no corresponde al actor/i);
+    assert.equal(await prisma.role.findUnique({ where: { key: crossedRoleKey } }), null);
+    await assert.rejects(setUserPermissionException({
+      userId: owner.id, permission: "rbac.manage", effect: "deny",
+      actorUserId: owner.id, headers: ownerHeaders,
+    }).then(async () => {
+      // La sesión se revoca al aplicar una excepción: se obtiene otra legítima.
+      const newHeaders = await freshAuthHeaders(owner);
+      await removeUserPermissionException({
+        userId: owner.id, permission: "rbac.manage", actorUserId: owner.id, headers: newHeaders,
+      });
+    }), /permiso/i);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("RBAC: cambios concurrentes de owner se serializan y el perdedor no modifica ni audita", async () => {
+  try {
+    const first = await createUser("owner", "rbac-race-first");
+    const second = await createUser("owner", "rbac-race-second");
+    const firstHeaders = await freshAuthHeaders(first);
+    const secondHeaders = await freshAuthHeaders(second);
+    let start!: () => void;
+    const barrier = new Promise<void>((resolve) => { start = resolve; });
+    const attempt = async (actor: typeof first, target: typeof first, headers: Headers) => {
+      await barrier;
+      return assignUserRole({ userId: target.id, roleKey: "staff", actorUserId: actor.id, headers });
+    };
+    const operations = [
+      attempt(first, second, firstHeaders),
+      attempt(second, first, secondHeaders),
+    ];
+    start();
+    const results = await Promise.allSettled(operations);
+    assert.equal(results.filter((entry) => entry.status === "fulfilled").length, 1);
+    const rejected = results.find((entry) => entry.status === "rejected");
+    assert.ok(rejected && rejected.status === "rejected");
+    assert.match(String(rejected.reason), /permiso|sesión/i);
+    const users = await prisma.user.findMany({
+      where: { id: { in: [first.id, second.id] } },
+      select: { role: true },
+    });
+    assert.deepEqual(users.map((entry) => entry.role).sort(), ["owner", "staff"]);
+    assert.equal(await prisma.auditEvent.count({
+      where: { eventType: "rbac.user_role_changed", entityId: { in: [first.id, second.id] } },
+    }), 1);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("RBAC: último gestor y último owner provocan rollback en PostgreSQL aislado", async () => {
+  const [{ database }] = await prisma.$queryRaw<Array<{ database: string }>>`SELECT current_database() AS database`;
+  // El harness crea clones efímeros por worker. Nunca alterar usuarios de la base fija.
+  assert.match(database, /^booking_core_testing_it_[a-zA-Z0-9_]+$/);
+  try {
+    const owner = await createUser("owner", "rbac-last-owner");
+    await freshAuthHeaders(owner);
+    const manager = await createUser("customer", "rbac-last-manager");
+    const rollback = new Error("rollback deliberado");
+    await assert.rejects(prisma.$transaction(async (tx) => {
+      await lockRbacMutation(tx);
+      // Estos cambios solo son visibles en la transacción y se revierten incluso al fallar.
+      await tx.user.updateMany({ where: { id: { not: owner.id } }, data: { role: "customer" } });
+      await tx.userPermission.deleteMany({ where: { permission: "rbac.manage" } });
+      await tx.userPermission.create({
+        data: { userId: owner.id, permission: "rbac.manage", effect: "deny" },
+      });
+      await assert.rejects(assertRbacManagersRemain(tx), /al menos un usuario/);
+      await tx.userPermission.deleteMany({ where: { userId: owner.id, permission: "rbac.manage" } });
+      await tx.userPermission.create({
+        data: { userId: manager.id, permission: "rbac.manage", effect: "allow" },
+      });
+      await tx.user.update({ where: { id: owner.id }, data: { role: "customer" } });
+      await assert.rejects(assertRbacManagersRemain(tx), /al menos un administrador/);
+      throw rollback;
+    }), (error: unknown) => error === rollback);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: owner.id } })).role, "owner");
+    assert.equal(await prisma.userPermission.count({
+      where: { userId: { in: [owner.id, manager.id] }, permission: "rbac.manage" },
+    }), 0);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("RBAC: el mismo owner debe estar verificado, con credencial, permisos efectivos y MFA cuando se exige", async () => {
+  const [{ database }] = await prisma.$queryRaw<Array<{ database: string }>>`SELECT current_database() AS database`;
+  assert.match(database, /^booking_core_testing_it_[a-zA-Z0-9_]+$/);
+  try {
+    const owner = await createUser("owner", "rbac-operational-owner");
+    const other = await createUser("owner", "rbac-operational-other");
+    const ownerHeaders = await freshAuthHeaders(owner);
+    await freshAuthHeaders(other);
+    const enrollment = await startMfaTotpSetup({ headers: ownerHeaders, password: "Clave-Segura-2026!" });
+    assert.equal(enrollment.ok, true);
+    const code = await currentTotpForUser(owner.id);
+    assert.equal((await verifyMfaTotpSetup({ headers: ownerHeaders, code: code.totp })).ok, true);
+    const rollback = new Error("rollback deliberado");
+    await assert.rejects(prisma.$transaction(async (tx) => {
+      await lockRbacMutation(tx);
+      await tx.user.updateMany({
+        where: { id: { notIn: [owner.id, other.id] } },
+        data: { role: "customer" },
+      });
+      await tx.userPermission.deleteMany({ where: { userId: { in: [owner.id, other.id] } } });
+      await tx.businessSettings.upsert({
+        where: { id: 1 },
+        create: { id: 1, name: "RBAC test", requireMfa: false },
+        update: { requireMfa: false },
+      });
+      // Repartir permisos entre usuarios no puede satisfacer el requisito.
+      await tx.userPermission.createMany({ data: [
+        { userId: owner.id, permission: "rbac.manage", effect: "deny" },
+        { userId: other.id, permission: "panel.access", effect: "deny" },
+      ] });
+      await assert.rejects(assertRbacManagersRemain(tx), /propietario verificado/);
+      await tx.userPermission.delete({ where: { userId_permission: { userId: owner.id, permission: "rbac.manage" } } });
+      await assertRbacManagersRemain(tx);
+      await tx.user.update({ where: { id: owner.id }, data: { emailVerified: false } });
+      await assert.rejects(assertRbacManagersRemain(tx), /propietario verificado/);
+      await tx.user.update({ where: { id: owner.id }, data: { emailVerified: true } });
+      const credential = await tx.account.findFirstOrThrow({
+        where: { userId: owner.id, providerId: "credential" },
+        select: { id: true, password: true },
+      });
+      assert.ok(credential.password);
+      await tx.account.update({ where: { id: credential.id }, data: { password: "" } });
+      await assert.rejects(assertRbacManagersRemain(tx), /propietario verificado/);
+      await tx.account.update({ where: { id: credential.id }, data: { password: credential.password } });
+      await tx.businessSettings.update({ where: { id: 1 }, data: { requireMfa: true } });
+      await assertRbacManagersRemain(tx);
+      await tx.twoFactor.updateMany({ where: { userId: owner.id }, data: { verified: false } });
+      await assert.rejects(assertRbacManagersRemain(tx), /propietario verificado/);
+      throw rollback;
+    }), (error: unknown) => error === rollback);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: owner.id } })).emailVerified, true);
   } finally {
     await cleanup();
   }
@@ -354,6 +518,7 @@ test("RBAC: staff otras agendas solo con autorización del negocio y excepción 
   });
   try {
     const owner = await createUser("owner", "rbac-owner-others");
+    const ownerHeaders = await freshAuthHeaders(owner);
     const staff = await createUser("staff", "rbac-staff-others");
     await prisma.businessSettings.upsert({
       where: { id: 1 },
@@ -408,6 +573,7 @@ test("RBAC: staff otras agendas solo con autorización del negocio y excepción 
       permission: "booking.view_others",
       effect: "deny",
       actorUserId: owner.id,
+      headers: ownerHeaders,
     });
     const denied = await loadAuthorization(prisma, staff.id);
     assert.equal(denied.permissions.includes("booking.view_others"), false);
@@ -457,6 +623,7 @@ test("RBAC: casos de uso de dominio exigen permisos específicos y no solo el ro
       name: "Solo fusión",
       permissions: ["customer.merge"],
       actorUserId: owner.id,
+      headers: ownerHeaders,
     });
     created.roles.push(mergeRole);
     await assignUserRole({

@@ -312,12 +312,24 @@ test("i18n: translateDomainMessage traduce errores de dominio ES/EN y conserva f
     ["Necesitas volver a verificar tu identidad para realizar esta acción.", "You need to verify your identity again to perform this action."],
     ["Debes activar la verificación en dos pasos en Seguridad antes de continuar.", "You must enable two-step verification in Security before continuing."],
     ["No tienes permiso para realizar esta acción.", "You do not have permission to perform this action."],
+    ["Falta el destino de la lista de espera.", "The waiting list target is missing."],
+    ["El rango de fechas preferido no es válido.", "The preferred date range is invalid."],
+    ["Alguna plaza no es cancelable.", "At least one place cannot be cancelled."],
+    ["La serie no genera ninguna ocurrencia válida.", "The series does not generate any valid occurrences."],
   ] as const;
   for (const [spanish, english] of representative) {
     assert.equal(translateDomainMessage("es", spanish), spanish);
     assert.equal(translateDomainMessage("en", spanish), english);
     assert.equal(translateDomainMessage("en-US", spanish), english);
   }
+  assert.equal(
+    translateDomainMessage("en", "No quedan plazas suficientes (3 disponibles)."),
+    "Not enough places remain (3 available).",
+  );
+  assert.equal(
+    translateDomainMessage("en", "Indica el correo del beneficiario."),
+    "Enter the beneficiary email address.",
+  );
   assert.equal(translateDomainMessage("en", "Mensaje dinámico 123."), "Mensaje dinámico 123.");
   assert.equal(translateDomainMessage("fr-FR", "Cliente no encontrado."), "Cliente no encontrado.");
   assert.equal(translateDomainMessage("en", "Customer not found."), "Customer not found.");

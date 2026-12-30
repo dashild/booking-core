@@ -554,6 +554,19 @@ test("H3 lista de espera: FIFO, oferta sin bloqueo, expiración, conversión por
     const convertedEntry = await prisma.waitlistEntry.findUniqueOrThrow({ where: { id: guestWait.id } });
     assert.equal(convertedEntry.status, "converted");
     assert.equal(convertedEntry.convertedBookingId, booking.id);
+    // La entrada invitada queda vinculada al cliente resuelto al convertir,
+    // para que anonimización/restore la alcance por customerId.
+    assert.equal(convertedEntry.customerId, f.customer1);
+    // Re-convertir la misma oferta es idempotente: misma reserva, sin duplicar.
+    const bookingsBeforeReconvert = await prisma.booking.count();
+    const reconverted = await convertWaitlistOffer({
+      offerId: secondOffers[0]!.id,
+      actor: f.actor,
+      customerId: f.customer1,
+      now: conversionNow,
+    });
+    assert.equal(reconverted.bookingId, booking.id);
+    assert.equal(await prisma.booking.count(), bookingsBeforeReconvert);
     const acceptedOffer = await prisma.waitlistOffer.findUniqueOrThrow({ where: { id: secondOffers[0]!.id } });
     assert.equal(acceptedOffer.status, "accepted");
 

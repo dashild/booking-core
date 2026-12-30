@@ -201,6 +201,22 @@ test("proveedor email: selección, demo, outbox y resultado sin tokens", async (
     "smtp",
   );
   assert.equal(resolveEmailProvider({}), null);
+  assert.equal(
+    resolveEmailProvider({ EMAIL_OUTBOX: ".local-outbox" })?.name,
+    "outbox",
+  );
+  assert.equal(
+    resolveEmailProvider({ EMAIL_OUTBOX: ".local-outbox", NODE_ENV: "production" }),
+    null,
+  );
+  assert.equal(
+    resolveEmailProvider({
+      EMAIL_OUTBOX: ".local-outbox",
+      NODE_ENV: "production",
+      EMAIL_OUTBOX_ALLOW_PRODUCTION: "true",
+    })?.name,
+    "outbox",
+  );
 
   const dir = mkdtempSync(join(tmpdir(), "notif-email-unit-"));
   try {

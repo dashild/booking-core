@@ -427,6 +427,13 @@ test("BC-DIST-01: manifiesto v2 valida versión, entidades, rutas y campos prohi
   );
   assertCode(missingExcluded, "invalid_manifest");
 
+  const legacyExcluded = validManifestObject();
+  legacyExcluded.excludedEntities = [...EXCLUDED_BUSINESS_ENTITY_NAMES].filter(
+    (name) => name !== "WaitlistOfferEmail" && name !== "WaitlistAccessToken",
+  );
+  assert.doesNotThrow(() => parseBusinessExportManifest(legacyExcluded));
+  assert.equal(isExcludedBusinessEntityName("WaitlistAccessToken"), true);
+
   const duplicateExcluded = validManifestObject();
   duplicateExcluded.excludedEntities = [
     ...EXCLUDED_BUSINESS_ENTITY_NAMES,

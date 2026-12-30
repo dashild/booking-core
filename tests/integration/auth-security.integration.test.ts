@@ -892,6 +892,7 @@ test("auth-security: MFA TOTP (enable/verify/disable), backup codes cifrados y s
 
 test("auth-security: cambios RBAC revocan sesiones afectadas y auditan", async () => {
   const owner = await createUser("owner");
+  const ownerHeaders = await freshAuthHeaders(owner);
   const target = await createUser("staff");
   const roleKey = `sec_role_${randomUUID().slice(0, 8)}`;
   createdRoleKeys.push(roleKey);
@@ -900,6 +901,7 @@ test("auth-security: cambios RBAC revocan sesiones afectadas y auditan", async (
     name: "Rol seguridad",
     permissions: ["panel.access", "customer.view"],
     actorUserId: owner.id,
+    headers: ownerHeaders,
   });
 
   await createSession(target.id);
@@ -928,6 +930,7 @@ test("auth-security: cambios RBAC revocan sesiones afectadas y auditan", async (
     effect: "allow",
     reason: "Apoyo",
     actorUserId: owner.id,
+    headers: ownerHeaders,
   });
   assert.equal(await prisma.session.count({ where: { userId: target.id } }), 0);
   const permissionAudit = await prisma.auditEvent.findFirstOrThrow({
@@ -947,6 +950,7 @@ test("auth-security: cambios RBAC revocan sesiones afectadas y auditan", async (
     roleKey,
     permissions: ["panel.access", "customer.view", "booking.view"],
     actorUserId: owner.id,
+    headers: ownerHeaders,
   });
   assert.equal(await prisma.session.count({ where: { userId: target.id } }), 0);
   const roleUpdated = await prisma.auditEvent.findFirstOrThrow({
@@ -1079,6 +1083,89 @@ test("auth-security: hooks de Staff revocan sesiones en cambio de rol y de corre
   );
 });
 
+test("auth-security: promoción concurrente a owner bloquea cambio de correo por gestor no propietario", async () => {
+  const owner = await createUser("owner");
+  const ownerHeaders = await freshAuthHeaders(owner);
+  const manager = await createUser("customer");
+  const target = await createUser("staff");
+  const roleKey = `race_mgr_${randomUUID().slice(0, 8)}`;
+  createdRoleKeys.push(roleKey);
+  await createCustomRole({
+    key: roleKey, name: "Gestor de prueba",
+    permissions: ["panel.access", "rbac.manage", "staff.manage", "staff.view_contact"],
+    actorUserId: owner.id, headers: ownerHeaders,
+  });
+  await assignUserRole({
+    userId: manager.id, roleKey, actorUserId: owner.id, headers: ownerHeaders,
+  });
+  const managerHeaders = await freshAuthHeaders(manager);
+  const authorization = await loadAuthorization(prisma, manager.id);
+  const staff = await prisma.staff.create({
+    data: { firstName: "Carrera", lastName: "RBAC", email: target.email, panelRole: "staff", userId: target.id },
+    select: { id: true },
+  });
+  createdStaffIds.push(staff.id);
+
+  let release!: () => void;
+  let signalRead!: () => void;
+  const readComplete = new Promise<void>((resolve) => { signalRead = resolve; });
+  const proceed = new Promise<void>((resolve) => { release = resolve; });
+  // Solo intercalamos las operaciones; la lectura y todas las escrituras son PostgreSQL reales.
+  const staffDelegate = new Proxy(prisma.staff, {
+    get(delegate, property) {
+      if (property === "findUnique") {
+        return async (...args: Parameters<typeof prisma.staff.findUnique>) => {
+          const result = await prisma.staff.findUnique(...args);
+          signalRead();
+          await proceed;
+          return result;
+        };
+      }
+      return Reflect.get(delegate, property);
+    },
+  });
+  const coordinatedDb = new Proxy(prisma, {
+    get(client, property) {
+      if (property === "staff") return staffDelegate;
+      const value = Reflect.get(client, property);
+      return typeof value === "function" ? value.bind(client) : value;
+    },
+  });
+  const changedEmail = `race-${randomUUID()}@example.test`;
+  const managerActor = {
+    id: manager.id,
+    email: manager.email,
+    name: "Gestor",
+    roles: [roleKey],
+    permissions: authorization.permissions,
+  };
+  const operation = saveStaffBeforeSave({
+    resource: staffResource,
+    db: coordinatedDb,
+    user: managerActor,
+    values: { email: changedEmail, firstName: "Carrera", lastName: "RBAC", panelRole: "staff" },
+    mode: "update",
+    id: staff.id,
+  }, { headers: managerHeaders });
+  const rejected = assert.rejects(operation, (error: unknown) =>
+    error instanceof RbacError && /Solo un administrador propietario/.test(error.message));
+  try {
+    await Promise.race([
+      readComplete,
+      operation.then(() => { throw new Error("El hook terminó antes de la barrera."); }),
+    ]);
+    await assignUserRole({
+      userId: target.id, roleKey: "owner", actorUserId: owner.id, headers: ownerHeaders,
+    });
+  } finally {
+    release();
+  }
+  await rejected;
+  const result = await prisma.user.findUniqueOrThrow({ where: { id: target.id }, select: { role: true, email: true } });
+  assert.equal(result.role, "owner");
+  assert.equal(result.email, target.email);
+});
+
 test("auth-security: cambio de rol exige rbac.manage, propietario para owner y step-up fresco", async () => {
   const owner = await createUser("owner");
   const ownerHeaders = await freshAuthHeaders(owner);
@@ -1108,6 +1195,7 @@ test("auth-security: cambio de rol exige rbac.manage, propietario para owner y s
     name: "Gestor de personal",
     permissions: ["panel.access", "staff.manage", "staff.view_contact"],
     actorUserId: owner.id,
+    headers: ownerHeaders,
   });
   const limited = await createUser("customer");
   await assignUserRole({
@@ -1158,6 +1246,7 @@ test("auth-security: cambio de rol exige rbac.manage, propietario para owner y s
       "rbac.manage",
     ],
     actorUserId: owner.id,
+    headers: ownerHeaders,
   });
   const manager = await createUser("customer");
   await assignUserRole({
@@ -1988,6 +2077,7 @@ test("auth-security: staff.manage sin staff.view_contact no puede escribir phone
     name: "Gestor de personal sin contacto",
     permissions: ["panel.access", "staff.manage"],
     actorUserId: owner.id,
+    headers: ownerHeaders,
   });
   await assignUserRole({
     userId: limited.id,
@@ -2052,6 +2142,7 @@ test("auth-security: staff.manage sin staff.view_contact no puede escribir phone
     name: "Gestor de personal con contacto",
     permissions: ["panel.access", "staff.manage", "staff.view_contact"],
     actorUserId: owner.id,
+    headers: ownerHeaders,
   });
   await assignUserRole({
     userId: limited.id,
