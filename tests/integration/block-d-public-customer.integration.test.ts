@@ -87,10 +87,15 @@ async function setup() {
       publicBookingMode: "both",
       allowThirdPartyBookings: true,
       allowPublicSeries: true,
+      allowResourceOnlyPublicBooking: true,
+      allowCancellation: true,
+      allowRescheduling: true,
       cancellationMinutes: 0,
       reschedulingMinutes: 0,
+      pendingExpiryMinutes: 30,
       waitlistOfferMinutes: 30,
       seriesMaxOccurrences: 60,
+      marginOverflowPolicy: "strict",
     },
   });
   for (let day = 0; day < 7; day += 1) {
