@@ -13,10 +13,11 @@
  * - Escribe logs en .test-logs/ y limpia procesos/bases temporales.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   createWriteStream,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -251,28 +252,46 @@ function signalChildTree(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
-function workspaceFingerprint(): string {
-  const head = spawnSync("git", ["rev-parse", "HEAD"], {
-    cwd: ROOT,
-    encoding: "utf8",
-  });
-  const status = spawnSync(
-    "git",
-    [
-      "status",
-      "--porcelain",
-      "--",
-      "src",
-      "prisma",
-      "public",
-      "package.json",
-      "pnpm-lock.yaml",
-      "next.config.ts",
-      "tsconfig.json",
-    ],
-    { cwd: ROOT, encoding: "utf8" },
-  );
-  return `${head.stdout?.trim() || "no-git"}|${status.stdout?.trim() || ""}`;
+export function workspaceFingerprint(root: string, template: string, demoMode: boolean): string {
+  const files = spawnSync("git", [
+    "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+    "src", "prisma", "public", "package.json", "pnpm-lock.yaml",
+    "pnpm-workspace.yaml", "next.config.ts", "tsconfig.json",
+    "postcss.config.mjs", "prisma.config.ts",
+  ], { cwd: root, encoding: "buffer", maxBuffer: 16 * 1024 * 1024 });
+  if (files.status !== 0 || !files.stdout) {
+    throw new Error("No se pudo enumerar el contenido para el fingerprint E2E.");
+  }
+  const hash = createHash("sha256");
+  hash.update(`booking-core-e2e-v2\0${template}\0${demoMode}\0`);
+  const paths = [...new Set(files.stdout.toString("utf8").split("\0").filter(Boolean))].sort();
+  for (const path of paths) {
+    const parts = path.split("/");
+    const name = parts[parts.length - 1]!;
+    if (parts.some((part) => part === "node_modules" || part === ".next") ||
+        /(?:~|\.sw[op]|\.tmp|\.temp|\.tsbuildinfo)$/i.test(name)) continue;
+    if (/^\.env(?:\.|$)/i.test(name) || /\.(?:pem|key|p12|pfx)$/i.test(name)) {
+      throw new Error("Archivo de credenciales detectado en entradas del fingerprint E2E.");
+    }
+    hash.update(`${Buffer.byteLength(path)}:${path}\0`);
+    const fullPath = join(root, path);
+    let stat;
+    try {
+      stat = lstatSync(fullPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      hash.update("deleted\0");
+      continue;
+    }
+    if (!stat.isFile()) {
+      throw new Error(`Entrada E2E no regular: ${path}`);
+    }
+    const contents = readFileSync(fullPath);
+    hash.update(`${contents.length}:`);
+    hash.update(contents);
+    hash.update("\0");
+  }
+  return hash.digest("hex");
 }
 
 function runCommand(
@@ -792,6 +811,13 @@ async function runE2e(
   const reuseDb = process.env.E2E_REUSE_DB === "1";
   const keepDb = process.env.E2E_KEEP_DB === "1" || reuseDb;
   const skipBuild = process.env.E2E_SKIP_BUILD === "1";
+  const demoMode = process.env.DEMO_MODE === "true";
+  if (process.env.E2E_DEMO_MODE === "true" && !demoMode) {
+    throw new Error("E2E_DEMO_MODE=true exige DEMO_MODE=true.");
+  }
+  if (demoMode && (reuseDb || keepDb)) {
+    throw new Error("El E2E demo exige bases efímeras, sin E2E_REUSE_DB ni E2E_KEEP_DB.");
+  }
   const requestedShards = parsePositiveInt(process.env.E2E_SHARDS, 1);
   const shards = options.configFile
     ? 1
@@ -896,15 +922,17 @@ async function runE2e(
         logError(`Falló migrate deploy de E2E (log: ${setupLog}).`);
         return migrate.code;
       }
-      const owner = await runCommand(
-        "e2e-owner",
-        "pnpm",
-        ["owner:create"],
-        { env: setupEnv, timeoutMs: 120_000, extraLogPath: setupLog, echo: false },
-      );
-      if (owner.code !== 0) {
-        logError(`Falló owner:create de E2E (log: ${setupLog}).`);
-        return owner.code;
+      if (!demoMode) {
+        const owner = await runCommand(
+          "e2e-owner",
+          "pnpm",
+          ["owner:create"],
+          { env: setupEnv, timeoutMs: 120_000, extraLogPath: setupLog, echo: false },
+        );
+        if (owner.code !== 0) {
+          logError(`Falló owner:create de E2E (log: ${setupLog}).`);
+          return owner.code;
+        }
       }
       const host = new URL(setupUrl).hostname;
       const seedEnv = {
@@ -915,14 +943,15 @@ async function runE2e(
         DEMO_ALLOWED_DB_HOSTS: host,
         DEMO_ALLOWED_DB_NAMES: setupDbName,
       };
-      const seed = await runCommand("e2e-seed", "pnpm", ["demo:seed"], {
+      const demoSetup = demoMode ? "demo:reset" : "demo:seed";
+      const seed = await runCommand("e2e-seed", "pnpm", [demoSetup], {
         env: seedEnv,
         timeoutMs: 180_000,
         extraLogPath: setupLog,
         echo: false,
       });
       if (seed.code !== 0) {
-        logError(`Falló demo:seed de E2E (log: ${setupLog}).`);
+        logError(`Falló ${demoSetup} de E2E (log: ${setupLog}).`);
         return seed.code;
       }
       if (shards > 1) {
@@ -944,45 +973,17 @@ async function runE2e(
     );
 
     const markerPath = join(ROOT, ".next", "e2e-build.json");
-    const fingerprint = workspaceFingerprint();
-    let buildFresh = false;
-    if (existsSync(markerPath)) {
-      try {
-        const marker = JSON.parse(readFileSync(markerPath, "utf8")) as {
-          templateSlug?: string;
-          fingerprint?: string;
-        };
-        buildFresh =
-          marker.templateSlug === slug && marker.fingerprint === fingerprint;
-      } catch {
-        buildFresh = false;
-      }
-    }
-    const hasBuildId = existsSync(join(ROOT, ".next", "BUILD_ID"));
+    const fingerprint = workspaceFingerprint(ROOT, slug, demoMode);
+    // Los archivos generados ignorados y el entorno de build pueden influir en
+    // Next. No se leen secretos para crear la clave: hasta modelar esas
+    // entradas no es seguro reutilizar un build de otra ejecución.
     if (skipBuild) {
-      if (!hasBuildId) {
-        throw new Error(
-          "E2E_SKIP_BUILD=1 exige un build existente (.next/BUILD_ID ausente).",
-        );
-      }
-      if (existsSync(markerPath)) {
-        try {
-          const marker = JSON.parse(readFileSync(markerPath, "utf8")) as {
-            templateSlug?: string;
-          };
-          if (marker.templateSlug && marker.templateSlug !== slug) {
-            throw new Error(
-              `Build existente de plantilla ${marker.templateSlug}; se esperaba ${slug}.`,
-            );
-          }
-        } catch (error) {
-          if (error instanceof Error && error.message.includes("Build existente")) throw error;
-        }
-      }
-      logInfo("E2E: E2E_SKIP_BUILD=1; se reutiliza el build existente.");
-    } else if (!buildFresh || !hasBuildId) {
+      throw new Error("E2E_SKIP_BUILD=1 no es seguro: el entorno y los archivos generados no se incluyen en el fingerprint.");
+    } else {
       const buildDbName = shardDbNames[0]!;
       const buildLog = join(LOG_DIR, `${logPrefix}-build.log`);
+      // Un build fallido o interrumpido no debe conservar un marcador válido.
+      rmSync(markerPath, { force: true });
       const build = await runCommand(
         "e2e-build",
         "pnpm",
@@ -993,6 +994,10 @@ async function runE2e(
             TEMPLATE_SLUG: slug,
             DATABASE_URL: withDatabaseName(baseDb.url, buildDbName),
             DIRECT_URL: withDatabaseName(baseDb.url, buildDbName),
+            ...(demoMode ? {
+              DEMO_ALLOWED_DB_HOSTS: baseDb.url.hostname,
+              DEMO_ALLOWED_DB_NAMES: buildDbName,
+            } : {}),
           },
           timeoutMs: 900_000,
           extraLogPath: buildLog,
@@ -1003,15 +1008,16 @@ async function runE2e(
         logError(`Falló el build de E2E (log: .test-logs/${logPrefix}-build.log).`);
         return build.code;
       }
+      if (workspaceFingerprint(ROOT, slug, demoMode) !== fingerprint) {
+        throw new Error("Los archivos del build cambiaron durante E2E; no se reutilizará el build.");
+      }
       if (existsSync(join(ROOT, ".next"))) {
         writeFileSync(
           markerPath,
-          `${JSON.stringify({ templateSlug: slug, fingerprint, builtAt: new Date().toISOString() }, null, 2)}\n`,
+          `${JSON.stringify({ templateSlug: slug, fingerprint, demoMode, builtAt: new Date().toISOString() }, null, 2)}\n`,
         );
       }
       logInfo(`E2E: build completado en ${(build.durationMs / 1000).toFixed(1)}s.`);
-    } else {
-      logInfo("E2E: reutilizando build existente de la plantilla.");
     }
 
     const preferredPort = parsePositiveInt(process.env.E2E_PORT, 3118);
@@ -1037,7 +1043,12 @@ async function runE2e(
             DIRECT_URL: dbUrl,
             TEMPLATE_SLUG: slug,
             BETTER_AUTH_URL: baseUrl,
+            ...(demoMode ? {
+              DEMO_ALLOWED_DB_HOSTS: baseDb.url.hostname,
+              DEMO_ALLOWED_DB_NAMES: dbName,
+            } : {}),
             EMAIL_OUTBOX: join(tmpdir(), `booking-core-${logPrefix}-${runSuffix}-w${index + 1}-mail`),
+            EMAIL_OUTBOX_ALLOW_PRODUCTION: "true",
           },
           stdio: ["ignore", "pipe", "pipe"],
           detached: process.platform !== "win32",
@@ -1271,11 +1282,13 @@ async function main(): Promise<number> {
   }
 }
 
-main()
-  .then((code) => {
-    process.exitCode = code;
-  })
-  .catch((error: unknown) => {
-    logError(error instanceof Error ? error.stack ?? error.message : String(error));
-    process.exitCode = 1;
-  });
+if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+  main()
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((error: unknown) => {
+      logError(error instanceof Error ? error.stack ?? error.message : String(error));
+      process.exitCode = 1;
+    });
+}

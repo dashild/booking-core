@@ -854,6 +854,8 @@ const ANONYMIZATION_TABLES = [
   "GroupSessionEnrollment",
   "GroupSessionSeat",
   "WaitlistEntry",
+  "WaitlistOfferEmail",
+  "WaitlistAccessToken",
   "Hold",
   "GuestVerification",
   "BookingAccessToken",
@@ -934,6 +936,9 @@ export const ANONYMIZATION_FIELDS: readonly string[] = [
   "WaitlistEntry.accessTokenHash",
   "WaitlistEntry.accessTokenExpiresAt",
   "WaitlistEntry.notes",
+  "WaitlistAccessToken.tokenHash",
+  "WaitlistOfferEmail.recipient",
+  "WaitlistOfferEmail.lastError",
   "Hold.reason",
   "GuestVerification",
   "BookingAccessToken",
@@ -1798,6 +1803,12 @@ async function scrubCustomerInTransaction(
     });
   }
 
+  await tx.waitlistOfferEmail.deleteMany({
+    where: { entry: { customerId } },
+  });
+  await tx.waitlistAccessToken.deleteMany({
+    where: { entry: { customerId } },
+  });
   await tx.waitlistEntry.updateMany({
     where: { customerId },
     data: {
@@ -2220,6 +2231,20 @@ async function customerHasResidualPii(
           { notes: { not: null } },
         ],
       },
+    })) > 0
+  ) {
+    return true;
+  }
+  if (
+    (await tx.waitlistOfferEmail.count({
+      where: { entry: { customerId } },
+    })) > 0
+  ) {
+    return true;
+  }
+  if (
+    (await tx.waitlistAccessToken.count({
+      where: { entry: { customerId } },
     })) > 0
   ) {
     return true;

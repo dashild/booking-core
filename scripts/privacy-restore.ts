@@ -808,6 +808,22 @@ async function inspectCustomerResiduals(
   }
 
   if (
+    (await db.waitlistOfferEmail.count({
+      where: { entry: { customerId } },
+    })) > 0
+  ) {
+    return { missing: false, category: "WaitlistOfferEmail" };
+  }
+
+  if (
+    (await db.waitlistAccessToken.count({
+      where: { entry: { customerId } },
+    })) > 0
+  ) {
+    return { missing: false, category: "WaitlistAccessToken" };
+  }
+
+  if (
     (await db.hold.count({
       where: { customerId, reason: { not: null } },
     })) > 0

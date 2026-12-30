@@ -7,6 +7,7 @@ import {
   type RetentionSchedulerMode,
 } from "../domain/privacy";
 import { expireExpiredWaitlistOffers } from "../domain/waitlist";
+import { processWaitlistOfferEmails } from "../domain/waitlist-emails";
 import { prisma } from "./prisma";
 import {
   processDueBookingReminders,
@@ -52,6 +53,11 @@ export interface SchedulerResult {
   deadLettered: number;
   expiredGroupEnrollments: number;
   expiredWaitlistOffers: number;
+  waitlistOfferEmailsClaimed: number;
+  waitlistOfferEmailsSent: number;
+  waitlistOfferEmailsFailed: number;
+  waitlistOfferEmailsSkipped: number;
+  waitlistOfferEmailsRetried: number;
   retentionMode: RetentionSchedulerMode;
   retentionRuns: number;
   retentionMatched: number;
@@ -68,6 +74,11 @@ const EMPTY_RESULT = {
   deadLettered: 0,
   expiredGroupEnrollments: 0,
   expiredWaitlistOffers: 0,
+  waitlistOfferEmailsClaimed: 0,
+  waitlistOfferEmailsSent: 0,
+  waitlistOfferEmailsFailed: 0,
+  waitlistOfferEmailsSkipped: 0,
+  waitlistOfferEmailsRetried: 0,
   retentionMode: "dry_run" as RetentionSchedulerMode,
   retentionRuns: 0,
   retentionMatched: 0,
@@ -108,6 +119,11 @@ export async function runScheduler(input: {
     now,
   );
   const expiredWaitlistOffers = await expireExpiredWaitlistOffers(prisma, now);
+  const waitlistEmails = await processWaitlistOfferEmails({
+    ...(input.now ? { now } : {}),
+    ...(input.workerId ? { workerId: input.workerId } : {}),
+    ...(input.limit ? { limit: input.limit } : {}),
+  });
 
   let retentionMode: RetentionSchedulerMode = resolveRetentionSchedulerMode();
   let retentionRuns = 0;
@@ -141,6 +157,11 @@ export async function runScheduler(input: {
     ...outbox,
     expiredGroupEnrollments,
     expiredWaitlistOffers,
+    waitlistOfferEmailsClaimed: waitlistEmails.claimed,
+    waitlistOfferEmailsSent: waitlistEmails.sent,
+    waitlistOfferEmailsFailed: waitlistEmails.failed,
+    waitlistOfferEmailsSkipped: waitlistEmails.skipped,
+    waitlistOfferEmailsRetried: waitlistEmails.retried,
     retentionMode,
     retentionRuns,
     retentionMatched,

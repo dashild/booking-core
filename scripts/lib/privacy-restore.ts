@@ -200,6 +200,8 @@ export const PRIVACY_RESIDUAL_CATEGORIES = [
   "GroupSessionEnrollment",
   "GroupSessionSeat",
   "WaitlistEntry",
+  "WaitlistOfferEmail",
+  "WaitlistAccessToken",
   "Hold",
   "InternalNotification",
   "IdempotencyRecord",

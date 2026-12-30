@@ -1117,18 +1117,15 @@ export function parseBusinessExportManifest(
     }
     excludedEntities.push(value);
   }
-  const expectedExcluded = [...EXCLUDED_BUSINESS_ENTITY_NAMES].sort((left, right) =>
-    left < right ? -1 : left > right ? 1 : 0,
+  // Archives created before these ephemeral tables existed cannot list them.
+  // They remain excluded from import regardless of the archive's manifest.
+  const addedEphemeral = new Set(["WaitlistOfferEmail", "WaitlistAccessToken"]);
+  const requiredExcluded = EXCLUDED_BUSINESS_ENTITY_NAMES.filter(
+    (name) => !addedEphemeral.has(name),
   );
-  const sortedExcluded = [...excludedEntities].sort((left, right) =>
-    left < right ? -1 : left > right ? 1 : 0,
-  );
-  if (
-    sortedExcluded.length !== expectedExcluded.length ||
-    sortedExcluded.some((value, index) => value !== expectedExcluded[index])
-  ) {
+  if (requiredExcluded.some((name) => !excludedEntities.includes(name))) {
     invalidManifest(
-      "excludedEntities debe declarar exactamente la lista de entidades excluidas del formato v2 (incluida Hold).",
+      "excludedEntities debe declarar las entidades excluidas obligatorias del formato v2 (incluida Hold).",
     );
   }
 

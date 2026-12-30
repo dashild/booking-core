@@ -122,15 +122,16 @@ export default async function PublicWaitlistPage({
           <form action={createPublicWaitlistAction} className="grid gap-3 rounded-2xl border border-[color:var(--tpl-border)] p-4 sm:grid-cols-2">
             <label className={labelClass}>
               <span>{t("targetType")}</span>
-              <select name="targetType" className={inputClass}>
+              <select name="targetType" className={inputClass} aria-describedby="waitlist-target-hint">
                 <option value="service">{t("targets.service")}</option>
                 <option value="resource">{t("targets.resource")}</option>
                 <option value="group_session">{t("targets.group_session")}</option>
               </select>
+              <span id="waitlist-target-hint" className="text-xs font-normal">{t("targetHint")}</span>
             </label>
             <label className={labelClass}>
               <span>{t("service")}</span>
-              <select name="serviceId" className={inputClass}>
+              <select name="serviceId" className={inputClass} aria-describedby="waitlist-service-hint">
                 <option value="">{t("none")}</option>
                 {services.map((service) => (
                   <option key={service.id} value={service.id}>
@@ -138,19 +139,21 @@ export default async function PublicWaitlistPage({
                   </option>
                 ))}
               </select>
+              <span id="waitlist-service-hint" className="text-xs font-normal">{t("requiredForService")}</span>
             </label>
             <label className={labelClass}>
               <span>{t("resource")}</span>
-              <select name="resourceId" className={inputClass}>
+              <select name="resourceId" className={inputClass} aria-describedby="waitlist-resource-hint">
                 <option value="">{t("none")}</option>
                 {resources.map((resource) => (
                   <option key={resource.id} value={resource.id}>{resource.name}</option>
                 ))}
               </select>
+              <span id="waitlist-resource-hint" className="text-xs font-normal">{t("requiredForResource")}</span>
             </label>
             <label className={labelClass}>
               <span>{t("session")}</span>
-              <select name="sessionId" className={inputClass}>
+              <select name="sessionId" className={inputClass} aria-describedby="waitlist-session-hint">
                 <option value="">{t("none")}</option>
                 {sessions.map((session) => (
                   <option key={session.id} value={session.id}>
@@ -158,6 +161,7 @@ export default async function PublicWaitlistPage({
                   </option>
                 ))}
               </select>
+              <span id="waitlist-session-hint" className="text-xs font-normal">{t("requiredForSession")}</span>
             </label>
             <label className={labelClass}>
               <span>{t("staff")}</span>

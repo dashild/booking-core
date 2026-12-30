@@ -1,7 +1,9 @@
-import type { AppLocale } from "../i18n/config";
-import { normalizeLocale } from "../i18n/config";
+import { BOOKING_BENEFICIARY_TOKEN_TTL_MS } from "../domain/public-booking-extensions";
 import { prisma } from "./prisma";
 import { sendEmail } from "./email";
+import { resolveTransactionalEmailLocale } from "./transactional-email-locale";
+
+const TOKEN_TTL_DAYS = Math.round(BOOKING_BENEFICIARY_TOKEN_TTL_MS / 86_400_000);
 
 function escapeHtml(value: string): string {
   return value
@@ -33,8 +35,12 @@ export async function sendBeneficiaryVerificationMessage(input: {
     select: { name: true, locale: true },
   });
   const businessName = settings?.name?.trim() || "Booking Core";
-  const primary: AppLocale = normalizeLocale(input.locale ?? settings?.locale ?? "es");
-  const locale: AppLocale = primary === "en" ? "en" : "es";
+  const locale = await resolveTransactionalEmailLocale({
+    email: input.email,
+    locale: input.locale ?? null,
+    businessLocale: settings?.locale ?? null,
+    db: prisma,
+  });
   const isEn = locale === "en";
   const url = beneficiaryVerificationUrl(input.token);
   const name = `${input.firstName} ${input.lastName}`.trim();
@@ -47,7 +53,7 @@ export async function sendBeneficiaryVerificationMessage(input: {
         "",
         `${businessName} has booked an appointment for you (${input.reference}).`,
         "",
-        "Open this link to confirm your email and verify the booking (expires in 7 days, single use):",
+        `Open this link to confirm your email and verify the booking (expires in ${TOKEN_TTL_DAYS} days, single use):`,
         url,
         "",
         "If you were not expecting this booking, please ignore this message.",
@@ -57,7 +63,7 @@ export async function sendBeneficiaryVerificationMessage(input: {
         "",
         `${businessName} ha reservado una cita para ti (${input.reference}).`,
         "",
-        "Abre este enlace para confirmar tu correo y verificar la reserva (caduca en 7 días, un solo uso):",
+        `Abre este enlace para confirmar tu correo y verificar la reserva (caduca en ${TOKEN_TTL_DAYS} días, un solo uso):`,
         url,
         "",
         "Si no esperabas esta reserva, ignora este mensaje.",
@@ -76,8 +82,8 @@ export async function sendBeneficiaryVerificationMessage(input: {
   )}</a></p>
   <p>${escapeHtml(
     isEn
-      ? "The link expires in 7 days and can be used once. If you were not expecting this booking, please ignore this message."
-      : "El enlace caduca en 7 días y solo puede usarse una vez. Si no esperabas esta reserva, ignora este mensaje.",
+      ? `The link expires in ${TOKEN_TTL_DAYS} days and can be used once. If you were not expecting this booking, please ignore this message.`
+      : `El enlace caduca en ${TOKEN_TTL_DAYS} días y solo puede usarse una vez. Si no esperabas esta reserva, ignora este mensaje.`,
   )}</p>
 </body>
 </html>`;

@@ -269,7 +269,7 @@ export function createOutboxEmailProvider(outbox: string): EmailProvider {
  * 1. `DEMO_MODE=true` → bypass demo.
  * 2. `RESEND_API_KEY` + `EMAIL_FROM` → Resend.
  * 3. `SMTP_URL` o `SMTP_HOST` → SMTP (nodemailer).
- * 4. `EMAIL_OUTBOX` → outbox local.
+ * 4. `EMAIL_OUTBOX` → outbox local (solo fuera de producción).
  * 5. Sin configuración → `null` (sendEmail lanza error).
  */
 export function resolveEmailProvider(
@@ -286,7 +286,15 @@ export function resolveEmailProvider(
     return createSmtpEmailProvider(smtp);
   }
   const outbox = env.EMAIL_OUTBOX?.trim();
-  if (outbox) {
+  // The disk sink persists full messages (including access links), so it is
+  // a development/test provider only: in production it requires an explicit
+  // opt-in flag that production deployments must not set (the test harness
+  // sets it for its throwaway E2E servers).
+  if (
+    outbox &&
+    (env.NODE_ENV !== "production" ||
+      env.EMAIL_OUTBOX_ALLOW_PRODUCTION === "true")
+  ) {
     return createOutboxEmailProvider(outbox);
   }
   return null;

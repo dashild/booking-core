@@ -18,8 +18,8 @@ import { Prisma } from "@prisma/client";
  *   las cuentas web se recrean o invitan después de importar.
  * - Tokens/enlaces y verificación: BookingAccessToken, GuestVerification.
  * - Operación efímera/interna: Hold, IdempotencyRecord, RateLimitEvent,
- *   NotificationMessage, InternalNotification, CsvImportJob, CsvImportRow,
- *   CsvExportToken, RetentionRun. `Hold` queda excluido de la portabilidad:
+ *   NotificationMessage, InternalNotification, WaitlistOfferEmail,
+ *   CsvImportJob, CsvImportRow, CsvExportToken, RetentionRun. `Hold` queda excluido de la portabilidad:
  *   su ocupación es efímera y se recalcula en destino; nunca viaja en el
  *   paquete ni se reimporta.
  * - Privacidad/auditoría interna: PrivacyRequest, PrivacyRequestEvent,
@@ -81,6 +81,8 @@ export const EXCLUDED_BUSINESS_ENTITY_NAMES = [
   "User",
   "UserPermission",
   "Verification",
+  "WaitlistOfferEmail",
+  "WaitlistAccessToken",
 ] as const;
 
 export type ExcludedBusinessEntityName =

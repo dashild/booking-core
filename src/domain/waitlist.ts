@@ -21,10 +21,11 @@ import {
 import { BookingError } from "./booking-error";
 import {
   buildBookingQuote,
-  confirmBookingQuote,
+  confirmBookingQuoteInTx,
 } from "./booking-quote";
-import { createResourceOnlyBooking } from "./resources";
-import { enrollGroupSession } from "./group-sessions";
+import { isExclusionViolation } from "./db-errors";
+import { createResourceOnlyBookingInTx } from "./resources";
+import { enrollGroupSessionInTx } from "./group-sessions";
 import { requireUserPermission } from "./rbac";
 
 type DbClient = Prisma.TransactionClient | PrismaClient;
@@ -271,6 +272,26 @@ export async function createWaitlistEntry(
   });
 }
 
+/**
+ * Lock order for entry-scoped waitlist mutations: entry first, then its
+ * offers (by id). Conversion, decline, cancel and expiry all use it so
+ * concurrent callers cannot deadlock by acquiring rows in opposite order.
+ * Only meaningful inside a transaction; with the global client each SELECT
+ * autocommits, in which case callers rely on the conditional updates below.
+ */
+async function lockWaitlistEntryThenOffers(
+  db: DbClient,
+  entryId: string,
+  offerId?: string,
+): Promise<void> {
+  await db.$queryRaw`SELECT "id" FROM "WaitlistEntry" WHERE "id" = ${entryId} FOR UPDATE`;
+  if (offerId) {
+    await db.$queryRaw`SELECT "id" FROM "WaitlistOffer" WHERE "id" = ${offerId} FOR UPDATE`;
+  } else {
+    await db.$queryRaw`SELECT "id" FROM "WaitlistOffer" WHERE "entryId" = ${entryId} ORDER BY "id" FOR UPDATE`;
+  }
+}
+
 export async function expireExpiredWaitlistOffers(
   db: DbClient,
   now: Date,
@@ -278,22 +299,28 @@ export async function expireExpiredWaitlistOffers(
   const expired = await db.waitlistOffer.findMany({
     where: { status: "active", expiresAt: { lte: now } },
     select: { id: true, entryId: true },
+    orderBy: [{ entryId: "asc" }, { id: "asc" }],
   });
-  if (expired.length === 0) return 0;
-  const offerIds = expired.map((offer) => offer.id);
-  const entryIds = [...new Set(expired.map((offer) => offer.entryId))];
-  await db.waitlistOffer.updateMany({
-    where: { id: { in: offerIds } },
-    data: { status: "expired" },
-  });
-  for (const offerId of offerIds) {
+  let expiredCount = 0;
+  const touchedEntries = new Set<string>();
+  for (const offer of expired) {
+    // A conversion may win the race before this call (global client) or
+    // hold the row locks (transactional caller); the conditional update is
+    // the authority either way, so never overwrite a non-active offer.
+    const result = await db.waitlistOffer.updateMany({
+      where: { id: offer.id, status: "active", expiresAt: { lte: now } },
+      data: { status: "expired" },
+    });
+    if (result.count !== 1) continue;
+    expiredCount += 1;
+    touchedEntries.add(offer.entryId);
     await dismissInternalNotificationsByDedupePrefix(
       db,
-      `waitlist_offer:${offerId}:`,
+      `waitlist_offer:${offer.id}:`,
       now,
     );
   }
-  for (const entryId of entryIds) {
+  for (const entryId of touchedEntries) {
     const stillActive = await db.waitlistOffer.count({
       where: { entryId, status: "active" },
     });
@@ -304,7 +331,7 @@ export async function expireExpiredWaitlistOffers(
       });
     }
   }
-  return offerIds.length;
+  return expiredCount;
 }
 
 async function availableForSlot(
@@ -428,6 +455,8 @@ export async function notifyWaitlistForFreedCapacity(
   input: FreedSlotInput,
 ): Promise<WaitlistOffer[]> {
   const now = input.now ?? new Date();
+  // Serialize selection across freed slots; skip-locked would violate FIFO.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(1947312081, 1)`;
   await expireExpiredWaitlistOffers(tx, now);
   const settings = await tx.businessSettings.findUnique({
     where: { id: 1 },
@@ -498,14 +527,26 @@ export async function notifyWaitlistForFreedCapacity(
   }
   if (slots.length === 0) return [];
 
-  const candidates = await tx.waitlistEntry.findMany({
-    where: { status: "waiting" },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    take: 200,
-  });
   const offers: WaitlistOffer[] = [];
   const alreadyOffered = new Set<string>();
   for (const slot of slots) {
+    let cursor: { createdAt: Date; id: string } | undefined;
+    let found = false;
+    while (!found) {
+    const candidates = await tx.waitlistEntry.findMany({
+      where: {
+        status: "waiting",
+        ...(cursor ? { OR: [
+          { createdAt: { gt: cursor.createdAt } },
+          { createdAt: cursor.createdAt, id: { gt: cursor.id } },
+        ] } : {}),
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 100,
+    });
+    if (candidates.length === 0) break;
+    const last = candidates[candidates.length - 1];
+    cursor = { createdAt: last.createdAt, id: last.id };
     for (const entry of candidates) {
       if (alreadyOffered.has(entry.id)) continue;
       if (!entryMatchesSlot(entry, slot)) continue;
@@ -522,6 +563,11 @@ export async function notifyWaitlistForFreedCapacity(
         select: { id: true },
       });
       if (activeOffer) continue;
+      const reserved = await tx.waitlistEntry.updateMany({
+        where: { id: entry.id, status: "waiting" },
+        data: { status: "offered", offerExpiresAt: expiresAt },
+      });
+      if (reserved.count !== 1) continue;
       const offer = await tx.waitlistOffer.create({
         data: {
           entryId: entry.id,
@@ -533,10 +579,6 @@ export async function notifyWaitlistForFreedCapacity(
           expiresAt,
           status: "active",
         },
-      });
-      await tx.waitlistEntry.update({
-        where: { id: entry.id },
-        data: { status: "offered", offerExpiresAt: expiresAt },
       });
       await writeAuditEvent(tx, {
         eventType: AUDIT_EVENT_TYPES.waitlistOffered,
@@ -568,6 +610,16 @@ export async function notifyWaitlistForFreedCapacity(
         ...(slot.sessionId ? { sessionId: slot.sessionId } : {}),
         ...(slot.resourceId ? { resourceId: slot.resourceId } : {}),
       };
+      if (!entry.customerId && entry.guestEmail?.trim()) {
+        await tx.waitlistOfferEmail.create({
+          data: {
+            offerId: offer.id,
+            entryId: entry.id,
+            recipient: entry.guestEmail.trim().slice(0, 254),
+            scheduledFor: now,
+          },
+        });
+      }
       if (entry.customerId) {
         await createInternalNotification(
           {
@@ -614,7 +666,9 @@ export async function notifyWaitlistForFreedCapacity(
       alreadyOffered.add(entry.id);
       // FIFO estricto: la primera entrada compatible recibe el aviso de este
       // hueco; las siguientes esperan a otro hueco o a que la oferta avance.
+      found = true;
       break;
+    }
     }
   }
   return offers;
@@ -625,12 +679,16 @@ export async function notifyWaitlistBestEffort(
   tx: Prisma.TransactionClient,
   input: FreedSlotInput,
 ): Promise<number> {
+  await tx.$executeRaw`SAVEPOINT waitlist_best_effort`;
   try {
     const offers = await notifyWaitlistForFreedCapacity(tx, input);
+    await tx.$executeRaw`RELEASE SAVEPOINT waitlist_best_effort`;
     return offers.length;
-  } catch (error) {
+  } catch {
+    await tx.$executeRaw`ROLLBACK TO SAVEPOINT waitlist_best_effort`;
+    await tx.$executeRaw`RELEASE SAVEPOINT waitlist_best_effort`;
     console.error("No se pudo notificar a la lista de espera", {
-      error: error instanceof Error ? error.message : String(error),
+      error: "Error al preparar avisos de lista de espera",
     });
     return 0;
   }
@@ -641,26 +699,33 @@ export async function declineWaitlistOffer(input: {
   actorUserId?: string | null;
   now?: Date;
 }) {
-  void input.now;
+  const now = input.now ?? new Date();
   return prisma.$transaction(async (tx) => {
     if (input.actorUserId) {
       await requireUserPermission(tx, input.actorUserId, "booking.manage");
     }
-    const offer = await tx.waitlistOffer.findUnique({
+    const located = await tx.waitlistOffer.findUnique({
       where: { id: input.offerId },
+      select: { entryId: true },
     });
-    if (!offer) throw new BookingError("Oferta no encontrada.", "invalid");
+    if (!located) throw new BookingError("Oferta no encontrada.", "invalid");
+    await lockWaitlistEntryThenOffers(tx, located.entryId, input.offerId);
+    const offer = await tx.waitlistOffer.findUniqueOrThrow({ where: { id: input.offerId } });
     if (offer.status !== "active") {
       throw new BookingError("La oferta ya no está activa.", "conflict");
     }
-    const updated = await tx.waitlistOffer.update({
-      where: { id: offer.id },
+    const updated = await tx.waitlistOffer.updateMany({
+      where: { id: offer.id, status: "active" },
       data: { status: "declined" },
     });
+    if (updated.count !== 1) {
+      throw new BookingError("La oferta ya no está activa.", "conflict");
+    }
+    const row = await tx.waitlistOffer.findUniqueOrThrow({ where: { id: offer.id } });
     await dismissInternalNotificationsByDedupePrefix(
       tx,
       `waitlist_offer:${offer.id}:`,
-      input.now ?? new Date(),
+      now,
     );
     const remaining = await tx.waitlistOffer.count({
       where: { entryId: offer.entryId, status: "active" },
@@ -671,7 +736,7 @@ export async function declineWaitlistOffer(input: {
         data: { status: "waiting", offerExpiresAt: null },
       });
     }
-    return updated;
+    return row;
   });
 }
 
@@ -686,169 +751,159 @@ export async function convertWaitlistOffer(input: {
   now?: Date;
 }): Promise<{ entry: WaitlistEntry; offer: WaitlistOffer; bookingId: string }> {
   const now = input.now ?? new Date();
-  if (input.actor.channel === "panel" && input.actor.userId) {
-    await requireUserPermission(prisma, input.actor.userId, "booking.manage");
-  }
-  const offer = await prisma.waitlistOffer.findUnique({
-    where: { id: input.offerId },
-    include: { entry: true },
-  });
-  if (!offer) throw new BookingError("Oferta no encontrada.", "invalid");
-  if (offer.status === "expired" && offer.expiresAt.getTime() <= now.getTime()) {
-    throw new BookingError("La oferta ha caducado.", "conflict");
-  }
-  if (offer.status === "cancelled" || offer.status === "declined") {
-    throw new BookingError("La oferta ya no está activa.", "conflict");
-  }
-  if (offer.status === "accepted" || offer.entry.status === "converted") {
-    if (offer.entry.convertedBookingId) {
-      return {
-        entry: offer.entry,
-        offer,
-        bookingId: offer.entry.convertedBookingId,
-      };
+  return prisma.$transaction(async (tx) => {
+    if (input.actor.channel === "panel" && input.actor.userId) {
+      await requireUserPermission(tx, input.actor.userId, "booking.manage");
     }
-    throw new BookingError("La oferta ya fue aceptada.", "conflict");
-  }
-  if (offer.expiresAt.getTime() <= now.getTime()) {
-    await expireExpiredWaitlistOffers(prisma, now);
-    throw new BookingError("La oferta ha caducado.", "conflict");
-  }
-  const entry = offer.entry;
-  const customerId = input.customerId ?? entry.customerId;
-  if (!customerId) {
-    throw new BookingError(
-      "La entrada es de invitado: necesita un cliente para convertirla.",
-      "invalid",
-    );
-  }
-  let bookingId = "";
-  if (entry.targetType === "group_session" && offer.sessionId) {
-    const enrollment = await enrollGroupSession({
-      sessionId: offer.sessionId,
-      customerId,
-      seatsCount: entry.partySize,
-      actorUserId: input.actor.userId ?? null,
-      now,
+    const located = await tx.waitlistOffer.findUnique({
+      where: { id: input.offerId },
+      select: { entryId: true },
     });
-    // Las plazas de sesión no crean Booking; se enlaza la inscripción como
-    // conversión y se marca la entrada como convertida.
-    const converted = await prisma.$transaction(async (tx) => {
-      const offerRow = await tx.waitlistOffer.update({
-        where: { id: offer.id },
-        data: { status: "accepted" },
-      });
-      const entryRow = await tx.waitlistEntry.update({
-        where: { id: entry.id },
-        data: { status: "converted", offerExpiresAt: null },
-      });
-      await dismissInternalNotificationsByDedupePrefix(
-        tx,
-        `waitlist_offer:${offer.id}:`,
-        now,
+    if (!located) throw new BookingError("Oferta no encontrada.", "invalid");
+    // Serialize against decline/cancel/expiry/conversion before creating
+    // any booking or enrollment: no reservation can be committed for an
+    // offer that stops being active underneath this call.
+    await lockWaitlistEntryThenOffers(tx, located.entryId, input.offerId);
+    const offer = await tx.waitlistOffer.findUniqueOrThrow({
+      where: { id: input.offerId },
+      include: { entry: true },
+    });
+    const entry = offer.entry;
+    if (offer.status === "accepted" || entry.status === "converted") {
+      if (entry.convertedBookingId) {
+        return { entry, offer, bookingId: entry.convertedBookingId };
+      }
+      throw new BookingError("La oferta ya fue aceptada.", "conflict");
+    }
+    if (entry.status === "cancelled") {
+      throw new BookingError("La oferta ya no está activa.", "conflict");
+    }
+    if (offer.status !== "active" || offer.expiresAt.getTime() <= now.getTime()) {
+      await expireExpiredWaitlistOffers(tx, now);
+      throw new BookingError(
+        offer.expiresAt.getTime() <= now.getTime()
+          ? "La oferta ha caducado."
+          : "La oferta ya no está activa.",
+        "conflict",
       );
-      await writeAuditEvent(tx, {
-        eventType: AUDIT_EVENT_TYPES.waitlistConverted,
-        entityType: "WaitlistEntry",
-        entityId: entry.id,
-        actor: input.actor,
-        reason: "Conversión de oferta de sesión por flujo normal",
-        newValues: {
-          offerId: offer.id,
+    }
+    const customerId = input.customerId ?? entry.customerId;
+    if (!customerId) {
+      throw new BookingError(
+        "La entrada es de invitado: necesita un cliente para convertirla.",
+        "invalid",
+      );
+    }
+    let bookingId = "";
+    let enrollmentId: string | null = null;
+    try {
+      if (entry.targetType === "group_session" && offer.sessionId) {
+        const enrollment = await enrollGroupSessionInTx(tx, {
           sessionId: offer.sessionId,
-          enrollmentId: enrollment.id,
+          customerId,
           seatsCount: entry.partySize,
-        },
-        customerVisible: false,
-        createdAt: now,
-      });
-      return { offer: offerRow, entry: entryRow };
-    });
-    return {
-      entry: converted.entry,
-      offer: converted.offer,
-      bookingId: enrollment.id,
-    };
-  }
-  if (entry.targetType === "resource" && offer.resourceId) {
-    const serviceId = input.serviceId ?? entry.serviceId;
-    if (!serviceId) {
-      throw new BookingError(
-        "Indica el servicio para convertir la oferta de recurso.",
-        "invalid",
-      );
+          actorUserId: input.actor.userId ?? null,
+          now,
+        });
+        enrollmentId = enrollment.id;
+        bookingId = enrollment.id;
+      } else if (entry.targetType === "resource" && offer.resourceId) {
+        const serviceId = input.serviceId ?? entry.serviceId;
+        if (!serviceId) {
+          throw new BookingError(
+            "Indica el servicio para convertir la oferta de recurso.",
+            "invalid",
+          );
+        }
+        const created = await createResourceOnlyBookingInTx(tx, {
+          customerId,
+          serviceId,
+          startsAt: offer.startsAt,
+          source: "manual",
+          customerNotes: input.notes ?? entry.notes,
+          actor: input.actor,
+          now,
+        });
+        bookingId = created.id;
+      } else if (entry.targetType === "service") {
+        const serviceId = entry.serviceId;
+        const staffId = offer.staffId ?? entry.staffId;
+        if (!serviceId || !staffId) {
+          throw new BookingError(
+            "La oferta de servicio no tiene profesional asignado.",
+            "invalid",
+          );
+        }
+        const quote = await buildBookingQuote(tx, {
+          customerId,
+          staffId,
+          items: [{ serviceId, quantity: 1 }],
+          startsAt: offer.startsAt.toISOString(),
+          source: "manual",
+          customerNotes: input.notes ?? entry.notes,
+        });
+        const booking = await confirmBookingQuoteInTx(tx, {
+          quote,
+          actor: input.actor,
+          idempotencyKey: input.idempotencyKey ?? undefined,
+          now,
+        });
+        bookingId = booking.id;
+      } else {
+        throw new BookingError("La oferta no es convertible.", "invalid");
+      }
+    } catch (error) {
+      if (error instanceof BookingError) throw error;
+      if (isExclusionViolation(error)) {
+        throw new BookingError("La franja acaba de ocuparse. Vuelve a cotizar.", "conflict");
+      }
+      throw error;
     }
-    const created = await createResourceOnlyBooking({
-      customerId,
-      serviceId,
-      startsAt: offer.startsAt,
-      source: "manual",
-      customerNotes: input.notes ?? entry.notes,
-      actor: input.actor,
-      now,
-    });
-    bookingId = created.id;
-  } else if (entry.targetType === "service") {
-    const serviceId = entry.serviceId;
-    const staffId = offer.staffId ?? entry.staffId;
-    if (!serviceId || !staffId) {
-      throw new BookingError(
-        "La oferta de servicio no tiene profesional asignado.",
-        "invalid",
-      );
-    }
-    const quote = await buildBookingQuote(prisma, {
-      customerId,
-      staffId,
-      items: [{ serviceId, quantity: 1 }],
-      startsAt: offer.startsAt.toISOString(),
-      source: "manual",
-      customerNotes: input.notes ?? entry.notes,
-    });
-    const booking = await confirmBookingQuote({
-      quote,
-      actor: input.actor,
-      idempotencyKey: input.idempotencyKey ?? undefined,
-      now,
-    });
-    bookingId = booking.id;
-  } else {
-    throw new BookingError("La oferta no es convertible.", "invalid");
-  }
-  const result = await prisma.$transaction(async (tx) => {
-    const offerRow = await tx.waitlistOffer.update({
-      where: { id: offer.id },
+    const offerResult = await tx.waitlistOffer.updateMany({
+      where: { id: offer.id, status: "active" },
       data: { status: "accepted" },
     });
-    const entryRow = await tx.waitlistEntry.update({
-      where: { id: entry.id },
+    if (offerResult.count !== 1) {
+      throw new BookingError("La oferta ya no está activa.", "conflict");
+    }
+    const entryResult = await tx.waitlistEntry.updateMany({
+      where: { id: entry.id, status: "offered" },
       data: {
         status: "converted",
+        // Canonical link for converted guests: privacy anonymization and
+        // restore reapplication key off entry.customerId.
+        customerId,
         offerExpiresAt: null,
-        convertedBookingId: bookingId,
+        convertedBookingId: enrollmentId ? null : bookingId,
+        accessTokenHash: null,
+        accessTokenExpiresAt: null,
       },
     });
-    await dismissInternalNotificationsByDedupePrefix(
-      tx,
-      `waitlist_offer:${offer.id}:`,
-      now,
-    );
+    if (entryResult.count !== 1) {
+      throw new BookingError("La oferta ya no está activa.", "conflict");
+    }
+    // Access links and unsent notices must not outlive conversion.
+    await tx.waitlistAccessToken.deleteMany({ where: { entryId: entry.id } });
+    await tx.waitlistOfferEmail.deleteMany({ where: { offerId: offer.id } });
+    await dismissInternalNotificationsByDedupePrefix(tx, `waitlist_offer:${offer.id}:`, now);
+    const [offerRow, entryRow] = await Promise.all([
+      tx.waitlistOffer.findUniqueOrThrow({ where: { id: offer.id } }),
+      tx.waitlistEntry.findUniqueOrThrow({ where: { id: entry.id } }),
+    ]);
     await writeAuditEvent(tx, {
       eventType: AUDIT_EVENT_TYPES.waitlistConverted,
       entityType: "WaitlistEntry",
       entityId: entry.id,
       actor: input.actor,
       reason: "Conversión de oferta por flujo normal",
-      newValues: {
-        offerId: offer.id,
-        bookingId,
-      },
+      newValues: enrollmentId
+        ? { offerId: offer.id, sessionId: offer.sessionId, enrollmentId, seatsCount: entry.partySize }
+        : { offerId: offer.id, bookingId },
       customerVisible: false,
       createdAt: now,
     });
-    return { offer: offerRow, entry: entryRow };
+    return { entry: entryRow, offer: offerRow, bookingId };
   });
-  return { ...result, bookingId };
 }
 
 export async function cancelWaitlistEntry(input: {
@@ -856,11 +911,12 @@ export async function cancelWaitlistEntry(input: {
   actorUserId?: string | null;
   now?: Date;
 }) {
-  void input.now;
+  const now = input.now ?? new Date();
   return prisma.$transaction(async (tx) => {
     if (input.actorUserId) {
       await requireUserPermission(tx, input.actorUserId, "booking.manage");
     }
+    await lockWaitlistEntryThenOffers(tx, input.entryId);
     const entry = await tx.waitlistEntry.findUnique({
       where: { id: input.entryId },
       select: { id: true, status: true },
@@ -877,7 +933,6 @@ export async function cancelWaitlistEntry(input: {
       where: { entryId: entry.id, status: "active" },
       data: { status: "cancelled" },
     });
-    const now = input.now ?? new Date();
     for (const activeOffer of activeOffers) {
       await dismissInternalNotificationsByDedupePrefix(
         tx,
@@ -885,9 +940,11 @@ export async function cancelWaitlistEntry(input: {
         now,
       );
     }
+    await tx.waitlistAccessToken.deleteMany({ where: { entryId: entry.id } });
+    await tx.waitlistOfferEmail.deleteMany({ where: { entryId: entry.id } });
     return tx.waitlistEntry.update({
       where: { id: entry.id },
-      data: { status: "cancelled", offerExpiresAt: null },
+      data: { status: "cancelled", offerExpiresAt: null, accessTokenHash: null, accessTokenExpiresAt: null },
     });
   });
 }
@@ -942,8 +999,14 @@ export async function getWaitlistEntryByAccessToken(
   if (typeof rawToken !== "string" || rawToken.length < 20 || rawToken.length > 256) {
     return null;
   }
+  const hash = hashWaitlistAccessToken(rawToken);
+  const issued = await prisma.waitlistAccessToken.findUnique({
+    where: { tokenHash: hash },
+    select: { entryId: true, expiresAt: true },
+  });
+  if (issued && issued.expiresAt.getTime() <= now.getTime()) return null;
   const entry = await prisma.waitlistEntry.findUnique({
-    where: { accessTokenHash: hashWaitlistAccessToken(rawToken) },
+    where: issued ? { id: issued.entryId } : { accessTokenHash: hash },
     include: {
       customer: { select: { firstName: true, lastName: true } },
       service: { select: { name: true } },
@@ -962,7 +1025,9 @@ export async function getWaitlistEntryByAccessToken(
     },
   });
   if (!entry) return null;
+  if (issued && entry.status === "cancelled") return null;
   if (
+    !issued &&
     entry.accessTokenExpiresAt &&
     entry.accessTokenExpiresAt.getTime() <= now.getTime()
   ) {

@@ -416,12 +416,19 @@ async function notifyInternalSessionEnrollment(
 export async function enrollGroupSession(
   input: EnrollGroupSessionInput,
 ): Promise<GroupSessionEnrollment & { seats: GroupSessionSeat[] }> {
+  return prisma.$transaction((tx) => enrollGroupSessionInTx(tx, input));
+}
+
+export async function enrollGroupSessionInTx(
+  tx: Prisma.TransactionClient,
+  input: EnrollGroupSessionInput,
+): Promise<GroupSessionEnrollment & { seats: GroupSessionSeat[] }> {
   const now = input.now ?? new Date();
   const seatsCount = input.seatsCount ?? 1;
   if (!Number.isInteger(seatsCount) || seatsCount < 1) {
     throw new BookingError("El número de plazas no es válido.", "invalid");
   }
-  return prisma.$transaction(async (tx) => {
+  {
     if (input.idempotencyKey) {
       const existing = await tx.groupSessionEnrollment.findUnique({
         where: { idempotencyKey: input.idempotencyKey },
@@ -557,7 +564,7 @@ export async function enrollGroupSession(
       now,
     });
     return { ...enrollment, seats };
-  });
+  }
 }
 
 export async function confirmGroupSessionEnrollment(input: {

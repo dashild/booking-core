@@ -1477,12 +1477,26 @@ model WaitlistEntry {
   createdAt          DateTime               @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime               @updatedAt @db.Timestamptz(3)
   offers             WaitlistOffer[]
+  offerEmails        WaitlistOfferEmail[]
+  accessTokens       WaitlistAccessToken[]
 
   @@index([targetType, status, createdAt])
   @@index([customerId, status])
   @@index([serviceId, status, createdAt])
   @@index([resourceId, status, createdAt])
   @@index([sessionId, status, createdAt])
+}
+
+/// Tokens de avisos; solo se guarda el hash y cada intento conserva su enlace.
+model WaitlistAccessToken {
+  id        String        @id @default(cuid())
+  entryId   String
+  entry     WaitlistEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  tokenHash String        @unique
+  expiresAt DateTime      @db.Timestamptz(3)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([entryId])
 }
 
 model WaitlistOffer {
@@ -1501,9 +1515,35 @@ model WaitlistOffer {
   status      WaitlistOfferStatus @default(active)
   createdAt   DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime           @updatedAt @db.Timestamptz(3)
+  email       WaitlistOfferEmail?
 
   @@index([entryId, status, expiresAt])
   @@index([sessionId, status])
+}
+
+/// Outbox transaccional del aviso de disponibilidad a invitados en lista de
+/// espera. No guarda el token en claro: se emite en el momento del envío.
+model WaitlistOfferEmail {
+  id            String        @id @default(cuid())
+  offerId       String        @unique
+  offer         WaitlistOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  entryId       String
+  entry         WaitlistEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  recipient     String
+  status        String        @default("pending")
+  attempts      Int           @default(0)
+  maxAttempts   Int           @default(5)
+  lastError     String?
+  scheduledFor  DateTime      @default(now()) @db.Timestamptz(3)
+  lockedAt      DateTime?     @db.Timestamptz(3)
+  lockedBy      String?
+  leaseExpiresAt DateTime?    @db.Timestamptz(3)
+  sentAt        DateTime?     @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@index([status, scheduledFor, leaseExpiresAt])
+  @@index([entryId])
 }
 
 // H4: clients, privacy, auth and notifications.

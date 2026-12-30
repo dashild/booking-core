@@ -1176,7 +1176,15 @@ export function renderThirdPartyNotices(
     );
   }
   lines.push("");
-  lines.push("- **Dashild** (`@dashild/core`, `@dashild/admin`, `@dashild/cli`, `@dashild/prisma`) `0.1.0-alpha.27`: MIT; copyright 2026 Daljomar Morillo (archivo `LICENSE` observado en node_modules).");
+  const dashildVersions = [...new Set(
+    report.packages
+      .filter((pkg) => ["@dashild/core", "@dashild/admin", "@dashild/cli", "@dashild/prisma"].includes(pkg.name))
+      .map((pkg) => pkg.version),
+  )].sort();
+  const dashildVersionLabel = dashildVersions.length > 0
+    ? dashildVersions.map((version) => `\`${mdEscape(version)}\``).join(", ")
+    : "versión no identificada";
+  lines.push(`- **Dashild** (\`@dashild/core\`, \`@dashild/admin\`, \`@dashild/cli\`, \`@dashild/prisma\`) ${dashildVersionLabel}: MIT; copyright 2026 Daljomar Morillo (archivo \`LICENSE\` observado en node_modules).`);
   lines.push("- **CalendarKit Pro** `calendarkit-pro@2.0.0`: MIT; copyright 2024 Zesor (archivo `LICENSE` observado en node_modules; repositorio declarado `https://github.com/Zesor/calendarkit-pro`).");
   lines.push("- **Better Auth** `better-auth@1.7.32` y `@better-auth/passkey@1.7.32`: MIT.");
   lines.push("- **next-intl** `4.17.5`: MIT.");

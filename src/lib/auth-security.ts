@@ -111,6 +111,7 @@ export async function requireFreshStepUpFromRequest(
 export async function assertStepUpFromHeaders(
   explicitHeaders?: Headers,
   now: Date = new Date(),
+  expectedUserId?: string,
 ): Promise<void> {
   let requestHeaders = explicitHeaders;
   if (!requestHeaders) {
@@ -124,7 +125,10 @@ export async function assertStepUpFromHeaders(
     }
   }
   try {
-    await requireFreshStepUpFromRequest(requestHeaders, now);
+    const current = await requireFreshStepUpFromRequest(requestHeaders, now);
+    if (expectedUserId && current.user.id !== expectedUserId) {
+      throw new StepUpRequiredError("La sesión no corresponde al actor de la operación.");
+    }
   } catch (error) {
     if (error instanceof StepUpRequiredError) throw error;
     throw new StepUpRequiredError(
@@ -238,7 +242,8 @@ export async function assertSecurityPolicyChangeAllowed(
   now: Date = new Date(),
 ): Promise<void> {
   await assertMfaEnrollmentReady(user);
-  await assertStepUpFromHeaders(headers, now);
+  if (!user?.id) throw new StepUpRequiredError("Falta el actor de la operación.");
+  await assertStepUpFromHeaders(headers, now, user.id);
 }
 
 interface NormalizedStepUpOptions {

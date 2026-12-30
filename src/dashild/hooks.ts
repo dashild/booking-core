@@ -15,8 +15,10 @@ import {
 import { normalizeOptionalEmail, normalizePhone } from "../domain/phone";
 import {
   assertRoleChangeAllowed,
+  assertRbacManagersRemain,
   assignUserRoleInTransaction,
   currentUserCan,
+  lockRbacMutation,
 } from "../domain/rbac";
 import {
   AUDIT_EVENT_TYPES,
@@ -266,19 +268,19 @@ export async function saveStaffBeforeSave(
           },
         };
       }
-      await assertRoleChangeAllowed(client, {
-        actorUserId: user.id,
-        previousRole: existingUser.role,
-        nextRole: null,
-        targetUserId: existingUser.id,
-        headers,
-      });
       await client.$transaction(async (tx) => {
+        await lockRbacMutation(tx);
+        const target = await tx.user.findUniqueOrThrow({ where: { id: existingUser.id }, select: { role: true } });
+        await assertRoleChangeAllowed(tx, {
+          actorUserId: user.id, previousRole: target.role, nextRole: null,
+          targetUserId: existingUser.id, headers,
+        });
         await deleteUserInvitations(tx, existingUser.id);
         const revoked = await tx.session.deleteMany({
           where: { userId: existingUser.id },
         });
         await tx.user.delete({ where: { id: existingUser.id } });
+        await assertRbacManagersRemain(tx);
         const actor = auditActorFromUser(user, { channel: "panel" });
         await writeAuditEvent(tx, {
           eventType: AUDIT_EVENT_TYPES.rbacUserRoleChanged,
@@ -286,7 +288,7 @@ export async function saveStaffBeforeSave(
           entityId: existingUser.id,
           actor,
           reason: "Acceso al panel retirado desde Personal",
-          oldValues: { role: existingUser.role },
+          oldValues: { role: target.role },
           newValues: { role: null, sessionCount: revoked.count },
           customerVisible: false,
         });
@@ -340,8 +342,14 @@ export async function saveStaffBeforeSave(
         };
       }
     }
-    const roleChanged = existingUser.role !== desiredRole;
     await client.$transaction(async (tx) => {
+      await lockRbacMutation(tx);
+      const current = await tx.user.findUniqueOrThrow({
+        where: { id: existingUser.id },
+        select: { role: true, email: true, name: true },
+      });
+      const roleChanged = current.role !== desiredRole;
+      const currentEmailChanged = staffEmail !== current.email.trim().toLowerCase();
       if (roleChanged) {
         await assignUserRoleInTransaction(tx, {
           userId: existingUser.id,
@@ -350,16 +358,16 @@ export async function saveStaffBeforeSave(
           reason: "Rol de acceso al panel actualizado",
           headers,
         });
-      } else if (emailChanged || existingUser.role === "owner") {
+      } else if (currentEmailChanged || current.role === "owner") {
         await assertRoleChangeAllowed(tx, {
           actorUserId: user.id,
-          previousRole: existingUser.role,
+          previousRole: current.role,
           nextRole: desiredRole,
           targetUserId: existingUser.id,
           headers,
         });
       }
-      if (emailChanged) {
+      if (currentEmailChanged) {
         await tx.user.update({
           where: { id: existingUser.id },
           data: { name, email: staffEmail },
@@ -371,18 +379,18 @@ export async function saveStaffBeforeSave(
           userId: existingUser.id,
           actor: auditActorFromUser(user, { channel: "panel" }),
           roleChanged: false,
-          previousRole: existingUser.role,
+          previousRole: current.role,
           nextRole: desiredRole,
           emailChanged: true,
           sessionCount: revoked.count,
           reason: "Correo de acceso al panel actualizado",
         });
-      } else if (!roleChanged && name !== existingUser.name) {
+      } else if (!roleChanged && name !== current.name) {
         await tx.user.update({
           where: { id: existingUser.id },
           data: { name },
         });
-      } else if (roleChanged && name !== existingUser.name) {
+      } else if (roleChanged && name !== current.name) {
         await tx.user.update({
           where: { id: existingUser.id },
           data: { name },
@@ -418,8 +426,13 @@ export async function saveStaffBeforeSave(
         },
       };
     }
-    const roleChanged = found.role !== desiredRole;
     await client.$transaction(async (tx) => {
+      await lockRbacMutation(tx);
+      const current = await tx.user.findUniqueOrThrow({
+        where: { id: found.id },
+        select: { role: true, name: true },
+      });
+      const roleChanged = current.role !== desiredRole;
       if (roleChanged) {
         await assignUserRoleInTransaction(tx, {
           userId: found.id,
@@ -431,13 +444,13 @@ export async function saveStaffBeforeSave(
       } else {
         await assertRoleChangeAllowed(tx, {
           actorUserId: user.id,
-          previousRole: found.role,
+          previousRole: current.role,
           nextRole: desiredRole,
           targetUserId: found.id,
           headers,
         });
       }
-      if (found.name !== name) {
+      if (current.name !== name) {
         await tx.user.update({
           where: { id: found.id },
           data: { name },
@@ -448,17 +461,14 @@ export async function saveStaffBeforeSave(
     return next;
   }
 
-  await assertRoleChangeAllowed(client, {
-    actorUserId: user.id,
-    previousRole: null,
-    nextRole: desiredRole,
-    targetUserId: null,
-    headers,
-  });
-
   const newUserId = randomUUID();
   let token = "";
   await client.$transaction(async (tx) => {
+    await lockRbacMutation(tx);
+    await assertRoleChangeAllowed(tx, {
+      actorUserId: user.id, previousRole: null, nextRole: desiredRole,
+      targetUserId: null, headers,
+    });
     await tx.user.create({
       data: {
         id: newUserId,
@@ -468,6 +478,7 @@ export async function saveStaffBeforeSave(
         role: desiredRole,
       },
     });
+    await assertRbacManagersRemain(tx);
     await writeAuditEvent(tx, {
       eventType: AUDIT_EVENT_TYPES.rbacUserRoleChanged,
       entityType: "User",

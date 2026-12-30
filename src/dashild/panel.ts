@@ -16,6 +16,7 @@ import { catalogPage } from "./pages/catalog";
 import { resourcesPage } from "./pages/resources";
 import { auditPage } from "./pages/audit";
 import { reportsPage } from "./pages/reports";
+import { rbacPage } from "./pages/rbac";
 import {
   dashboardOverviewWidget,
   upcomingBookingsWidget,
@@ -84,7 +85,7 @@ export const panel = definePanel<CurrentUser>({
     bookingResource,
     notificationResource,
   ],
-  pages: [calendarPage, advancedBookingsPage, catalogPage, resourcesPage, availabilityPage, settingsPage, auditPage, reportsPage],
+  pages: [calendarPage, advancedBookingsPage, catalogPage, resourcesPage, availabilityPage, settingsPage, auditPage, reportsPage, rbacPage],
   widgets: dashboardWidgets,
   auth: {
     getCurrentUser,

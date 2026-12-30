@@ -411,6 +411,61 @@ async function countOtherRbacManagers(
   return managers;
 }
 
+// Todas las mutaciones RBAC deben tomar el mismo lock antes de leer permisos
+// o modificar usuarios; el lock se libera al terminar la transacción.
+export async function lockRbacMutation(tx: Prisma.TransactionClient): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(1111708242, 1)`;
+}
+
+export async function assertRbacManagersRemain(tx: Prisma.TransactionClient): Promise<void> {
+  if ((await countOtherRbacManagers(tx, "")) === 0) {
+    throw new RbacError("Debe quedar al menos un usuario con permiso para gestionar roles y permisos.");
+  }
+  if ((await tx.user.count({ where: { role: "owner" } })) === 0) {
+    throw new RbacError("Debe existir al menos un administrador.");
+  }
+  const settings = await tx.businessSettings.findUnique({
+    where: { id: 1 },
+    select: { requireMfa: true },
+  });
+  const owners = await tx.user.findMany({
+    where: {
+      role: "owner",
+      emailVerified: true,
+      accounts: {
+        some: { providerId: "credential", password: { not: null, notIn: [""] } },
+      },
+      ...(settings?.requireMfa
+        ? { twoFactorEnabled: true, twoFactor: { some: { verified: true, secret: { not: "" } } } }
+        : {}),
+    },
+    select: { id: true },
+  });
+  for (const owner of owners) {
+    const authorization = await loadAuthorization(tx, owner.id);
+    if (
+      authorization.permissions.includes("panel.access") &&
+      authorization.permissions.includes("rbac.manage")
+    ) return;
+  }
+  throw new RbacError(
+    "Debe quedar un propietario verificado con contraseña, acceso al panel y gestión RBAC, y TOTP activo si la política lo exige. Recupera el acceso por el procedimiento autorizado antes de continuar.",
+  );
+}
+
+async function authorizeRbacMutation(
+  tx: Prisma.TransactionClient,
+  input: { actorUserId: string; headers?: Headers; now?: Date },
+): Promise<LoadedAuthorization> {
+  await lockRbacMutation(tx);
+  const authorization = await requireUserPermission(tx, input.actorUserId, "rbac.manage");
+  const { assertSecurityPolicyChangeAllowed } = await import("../lib/auth-security");
+  await assertSecurityPolicyChangeAllowed(
+    { id: authorization.userId, role: authorization.role }, input.headers, input.now,
+  );
+  return authorization;
+}
+
 async function assertNotLastRbacManager(
   tx: Prisma.TransactionClient,
   userId: string,
@@ -482,13 +537,15 @@ export async function createCustomRole(input: {
   description?: string | null;
   permissions: readonly string[];
   actorUserId: string;
+  headers?: Headers;
+  now?: Date;
 }): Promise<void> {
   const key = validateNewRoleKey(input.key);
   const name = input.name.trim();
   if (!name) throw new RbacError("Indica un nombre para el rol.");
   const permissions = validatePermissionList(input.permissions);
   await prisma.$transaction(async (tx) => {
-    await requireUserPermission(tx, input.actorUserId, "rbac.manage");
+    const authorization = await authorizeRbacMutation(tx, input);
     if (await tx.role.findUnique({ where: { key }, select: { key: true } })) {
       throw new RbacError("Ya existe un rol con esa clave.");
     }
@@ -503,6 +560,9 @@ export async function createCustomRole(input: {
         },
       },
     });
+    await assertRbacManagersRemain(tx);
+    const actor = await resolveAuditActor(tx, { actorUserId: input.actorUserId, actorRole: authorization.role, channel: "panel" });
+    await writeAuditEvent(tx, { eventType: AUDIT_EVENT_TYPES.rbacRoleUpdated, entityType: "Role", entityId: key, actor, reason: "Rol personalizado creado", newValues: { permissions }, customerVisible: false });
   });
 }
 
@@ -510,10 +570,12 @@ export async function updateCustomRolePermissions(input: {
   roleKey: string;
   permissions: readonly string[];
   actorUserId: string;
+  headers?: Headers;
+  now?: Date;
 }): Promise<void> {
   const permissions = validatePermissionList(input.permissions);
   await prisma.$transaction(async (tx) => {
-    const authorization = await requireUserPermission(tx, input.actorUserId, "rbac.manage");
+    const authorization = await authorizeRbacMutation(tx, input);
     const role = await tx.role.findUnique({
       where: { key: input.roleKey },
       select: { key: true, builtIn: true },
@@ -527,19 +589,8 @@ export async function updateCustomRolePermissions(input: {
         orderBy: { permission: "asc" },
       })
     ).map((entry) => entry.permission);
-    const hadRbacManage = previousPermissions.includes("rbac.manage");
-    if (hadRbacManage && !permissions.includes("rbac.manage")) {
-      const users = await tx.user.findMany({
-        where: { role: role.key },
-        select: { id: true },
-      });
-      for (const user of users) {
-        if ((await countOtherRbacManagers(tx, user.id)) === 0) {
-          throw new RbacError(
-            "Debe quedar al menos un usuario con permiso para gestionar roles y permisos.",
-          );
-        }
-      }
+    if (authorization.role === role.key && permissions.some((permission) => !authorization.permissions.includes(permission))) {
+      throw new RbacError("No puedes ampliar tus propios permisos.");
     }
     await tx.rolePermission.deleteMany({ where: { roleKey: role.key } });
     if (permissions.length > 0) {
@@ -550,6 +601,7 @@ export async function updateCustomRolePermissions(input: {
         })),
       });
     }
+    await assertRbacManagersRemain(tx);
     const actor = await resolveAuditActor(tx, {
       actorUserId: input.actorUserId,
       actorRole: authorization.role,
@@ -594,9 +646,11 @@ export async function updateCustomRolePermissions(input: {
 export async function deleteCustomRole(input: {
   roleKey: string;
   actorUserId: string;
+  headers?: Headers;
+  now?: Date;
 }): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    await requireUserPermission(tx, input.actorUserId, "rbac.manage");
+    const authorization = await authorizeRbacMutation(tx, input);
     const role = await tx.role.findUnique({
       where: { key: input.roleKey },
       select: { key: true, builtIn: true },
@@ -608,6 +662,9 @@ export async function deleteCustomRole(input: {
       throw new RbacError("El rol tiene usuarios asignados; reasígnalos antes de eliminarlo.");
     }
     await tx.role.delete({ where: { key: role.key } });
+    await assertRbacManagersRemain(tx);
+    const actor = await resolveAuditActor(tx, { actorUserId: input.actorUserId, actorRole: authorization.role, channel: "panel" });
+    await writeAuditEvent(tx, { eventType: AUDIT_EVENT_TYPES.rbacRoleUpdated, entityType: "Role", entityId: role.key, actor, reason: "Rol personalizado eliminado", customerVisible: false });
   });
 }
 
@@ -687,7 +744,7 @@ export async function assignUserRoleInTransaction(
   input: AssignUserRoleInput,
 ): Promise<void> {
   const roleKey = normalizeRoleKey(input.roleKey);
-  const authorization = await requireUserPermission(tx, input.actorUserId, "rbac.manage");
+  const authorization = await authorizeRbacMutation(tx, input);
   const [user, role] = await Promise.all([
     tx.user.findUnique({
       where: { id: input.userId },
@@ -714,11 +771,11 @@ export async function assignUserRoleInTransaction(
       throw new RbacError("Debe existir al menos un administrador.");
     }
   }
-  await assertNotLastRbacManager(tx, user.id);
   await tx.user.update({
     where: { id: user.id },
     data: { role: roleKey },
   });
+  await assertRbacManagersRemain(tx);
   // Staff.panelRole es un espejo de presentación, nunca la fuente de autorización.
   await tx.staff.updateMany({
     where: { userId: user.id },
@@ -771,6 +828,8 @@ export async function setUserPermissionException(input: {
   effect: PrismaPermissionEffect;
   reason?: string | null;
   actorUserId: string;
+  headers?: Headers;
+  now?: Date;
 }): Promise<void> {
   if (!isPermissionKey(input.permission)) {
     throw new RbacError("Permiso desconocido.");
@@ -779,7 +838,10 @@ export async function setUserPermissionException(input: {
     throw new RbacError("Efecto no válido.");
   }
   await prisma.$transaction(async (tx) => {
-    const authorization = await requireUserPermission(tx, input.actorUserId, "rbac.manage");
+    const authorization = await authorizeRbacMutation(tx, input);
+    if (input.userId === input.actorUserId && input.effect === "allow" && !authorization.permissions.includes(input.permission)) {
+      throw new RbacError("No puedes ampliar tus propios permisos.");
+    }
     const [user, previous] = await Promise.all([
       tx.user.findUnique({
         where: { id: input.userId },
@@ -817,6 +879,7 @@ export async function setUserPermissionException(input: {
         reason: input.reason?.trim().slice(0, 500) || null,
       },
     });
+    await assertRbacManagersRemain(tx);
     const actor = await resolveAuditActor(tx, {
       actorUserId: input.actorUserId,
       actorRole: authorization.role,
@@ -862,9 +925,11 @@ export async function removeUserPermissionException(input: {
   userId: string;
   permission: string;
   actorUserId: string;
+  headers?: Headers;
+  now?: Date;
 }): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    const authorization = await requireUserPermission(tx, input.actorUserId, "rbac.manage");
+    const authorization = await authorizeRbacMutation(tx, input);
     const previous = await tx.userPermission.findUnique({
       where: {
         userId_permission: {
@@ -874,10 +939,14 @@ export async function removeUserPermissionException(input: {
       },
       select: { effect: true },
     });
+    if (input.userId === input.actorUserId && previous?.effect === "deny") {
+      throw new RbacError("No puedes eliminar tus propias restricciones.");
+    }
     const deleted = await tx.userPermission.deleteMany({
       where: { userId: input.userId, permission: input.permission },
     });
     if (deleted.count === 0) return;
+    await assertRbacManagersRemain(tx);
     const actor = await resolveAuditActor(tx, {
       actorUserId: input.actorUserId,
       actorRole: authorization.role,
