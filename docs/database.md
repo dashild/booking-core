@@ -2,7 +2,7 @@
 
 > **Actualización 2026-12-28 (ejecución del bloque A / modelo único, rama `feature/block-a-model-unique`):** la base deja de ser un esquema `expand/backfill/contract` con compatibilidad legacy y pasa a una **línea base única limpia**. Se conserva el tag histórico `v0.1.0` intacto, pero **no se exige ni se documenta upgrade/migración desde `v0.1.0`**; la reinstalación limpia está autorizada. Estado del bloque A: implementación verificada en integración (integración **143/143** en una pasada con PG16 alineado, `db:verify` ok, `release:verify` OK, typecheck/lint y `dashild doctor` verdes), revisada por Sergio (**apto sin bloqueantes P0 ni regresiones**; P1-1 y P2-1…P2-4 corregidos con pruebas de regresión); unit **256/256** y builds Norte/Centro **exit 0**; pendientes: E2E real no ejecutado y validación en staging. No se declara release 1.0 ni tag. Ver [TODO.md](../TODO.md) (`BC-CIERRE-A`) y [ADR-001](adr/ADR-001-ocupaciones-recursos-capacidad-horarios-estados.md).
 
-Una sola fuente de verdad: `prisma/schema.prisma` y `prisma/migrations/`. Existe **una única migración**, `prisma/migrations/20261228120000_bookingcore_1_0_baseline`; las 28 migraciones históricas fueron eliminadas y su contenido consolidado en esa línea base.
+Una sola fuente de verdad: `prisma/schema.prisma` y `prisma/migrations/`. La línea base `prisma/migrations/20261228120000_bookingcore_1_0_baseline` consolidó las 28 migraciones históricas; existen migraciones posteriores. Antes de desplegar, consulta las migraciones de la revisión elegida en `prisma/migrations/` y comprueba cuáles están aplicadas en el entorno de destino.
 
 ## Línea base y modelo definitivo
 
@@ -49,7 +49,7 @@ Evidencia ejecutada en esta rama: `pnpm db:verify` sobre `booking_core_testing` 
 
 En local, `lerd db:create booking_core --service postgres` crea `booking_core` y `booking_core_testing` en el servicio existente. Comprueba el puerto publicado desde el host (`podman port lerd-postgres` si el contenedor usa este nombre); credenciales y puerto pueden variar. **No uses `prisma db push`**: aplica la línea base con `pnpm db:deploy` (`prisma migrate deploy`) o `pnpm ops:bootstrap`. Después crea el propietario (`pnpm owner:create`) si corresponde y ejecuta `pnpm db:verify`.
 
-Una instalación nueva (o la sustitución de la demo histórica) parte de una base vacía y aplica la migración única. No se ejecuta backfill, contract ni migración de datos desde `v0.1.0`; la reinstalación limpia está autorizada. Antes de cualquier cambio en una instancia con datos reales, registra una copia verificada (`pg_dump`/PITR o rama Neon) y conserva el control de acceso y la retención también para exportaciones con datos personales.
+Una instalación nueva (o la sustitución de la demo histórica) parte de una base vacía y aplica la línea base y las migraciones posteriores de la revisión a desplegar. No se ejecuta backfill, contract ni migración de datos desde `v0.1.0`; la reinstalación limpia está autorizada. Antes de cualquier cambio en una instancia con datos reales, registra una copia verificada (`pg_dump`/PITR o rama Neon) y conserva el control de acceso y la retención también para exportaciones con datos personales.
 
 En producción, usa una URL directa para migrar y la URL pooled de Neon para ejecución, con TLS. Reserva una rama de pruebas para validar migraciones, autenticación e integridad antes de aplicarlas a producción.
 

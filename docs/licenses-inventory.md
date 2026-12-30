@@ -3,7 +3,7 @@
 > Generado automáticamente por `scripts/licenses-inventory.ts`. No editar a mano.
 > Herramienta de apoyo técnico; no constituye dictamen legal. Estado `UNKNOWN/REVISAR` o materiales en `review`/`blocked` requieren revisión de Daljomar y asesoría legal.
 
-- **Generado:** 2026-12-29T19:17:44+01:00
+- **Generado:** 2026-12-30T13:52:09+01:00
 - **Comando:** `pnpm exec tsx scripts/licenses-inventory.ts`
 - **Lockfile:** `pnpm-lock.yaml`
 - **Paquetes inventariados:** 850 (467 runtime / 383 desarrollo)
@@ -198,7 +198,7 @@
 | @img/colour | 1.1.0 | MIT | permissive | no | https://github.com/lovell/colour |
 | @img/sharp-libvips-linux-x64 | 1.3.5 | LGPL-3.0-or-later | review | no | Lovell Fuller <npm@lovell.info> — https://github.com/lovell/sharp-libvips |
 | @img/sharp-linux-x64 | 0.35.6 | Apache-2.0 | permissive | no | Lovell Fuller <npm@lovell.info> — https://github.com/lovell/sharp |
-| @isaacs/nonrecursive-glob-match | 1.1.0 | BlueOak-1.0.0 | permissive | no | — |
+| @isaacs/nonrecursive-glob-match | 1.1.14 | BlueOak-1.0.0 | permissive | no | https://github.com/isaacs/nonrecursive-glob-match |
 | @jridgewell/gen-mapping | 0.3.13 | MIT | permissive | no | Justin Ridgewell <justin@ridgewell.name> — https://github.com/jridgewell/sourcemaps |
 | @jridgewell/remapping | 2.3.5 | MIT | permissive | no | Justin Ridgewell <justin@ridgewell.name> — https://github.com/jridgewell/sourcemaps |
 | @jridgewell/resolve-uri | 3.1.3 | MIT | permissive | no | Justin Ridgewell <justin@ridgewell.name> — https://github.com/jridgewell/resolve-uri |
@@ -335,7 +335,7 @@
 | balanced-match | 4.0.4 | MIT | permissive | no | git://github.com/juliangruber/balanced-match |
 | baseline-browser-mapping | 2.11.44 | Apache-2.0 | permissive | no | https://github.com/web-platform-dx/baseline-browser-mapping |
 | better-call | 1.4.6 | MIT | permissive | no | https://github.com/better-auth/better-call |
-| brace-expansion | 5.1.5 | MIT | permissive | no | https://github.com/juliangruber/brace-expansion |
+| brace-expansion | 5.1.6 | MIT | permissive | no | https://github.com/juliangruber/brace-expansion |
 | braces | 3.0.3 | MIT | permissive | no | Jon Schlinkert (https://github.com/jonschlinkert) — micromatch/braces |
 | browserslist | 4.29.6 | MIT | permissive | no | Andrey Sitnik <andrey@sitnik.es> — browserslist/browserslist |
 | bundle-name | 4.1.1 | MIT | permissive | no | Sindre Sorhus <sindresorhus@gmail.com> — sindresorhus/bundle-name |
@@ -457,7 +457,7 @@
 | mimic-fn | 2.1.0 | MIT | permissive | no | Sindre Sorhus <sindresorhus@gmail.com> — sindresorhus/mimic-fn |
 | mimic-fn | 3.1.0 | MIT | permissive | no | Sindre Sorhus <sindresorhus@gmail.com> — sindresorhus/mimic-fn |
 | mimic-function | 5.0.1 | MIT | permissive | no | Sindre Sorhus <sindresorhus@gmail.com> — sindresorhus/mimic-function |
-| minimatch | 11.0.13 | BlueOak-1.0.0 | permissive | no | Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me) — ssh://git@github.com/isaacs/minimatch |
+| minimatch | 11.0.30 | BlueOak-1.0.0 | permissive | no | Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me) — ssh://git@github.com/isaacs/minimatch |
 | minimist | 1.2.8 | MIT | permissive | no | James Halliday <mail@substack.net> — git://github.com/minimistjs/minimist |
 | ms | 2.1.3 | MIT | permissive | no | vercel/ms |
 | nanoid | 3.3.20 | MIT | permissive | no | Andrey Sitnik <andrey@sitnik.ru> — ai/nanoid |

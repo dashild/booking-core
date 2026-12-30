@@ -43,6 +43,10 @@ La aplicación actual funciona en Netlify + Neon + Resend con Scheduled Function
 - **Backups y redacción:** PITR del proveedor + copia lógica diaria cifrada offsite (`pg_dump --format=custom`), retención inicial 30 días (configurable; validar legalmente) y restore drill periódico en base temporal. `AuditRedaction`/tombstones y `PrivacyRequest` se conservan y se reaplican tras restaurar copias anteriores mediante `BC-PRIV-01`; se verifican residuos PII y se documentan límites de backups antiguos. Exportaciones temporales TTL 24 h y limpieza.
 - **Exportación/importación:** manifiesto JSON versionado + entidades JSON/NDJSON/CSV + media con checksums, restauración documentada en CLI; sin secretos ni tokens. La licencia/mantenimiento expirados no bloquean el funcionamiento ni la exportación.
 
+## Addendum BC-CIERRE-E (2026-12-30) — tokens de aviso de lista de espera
+
+Excepción acotada a la regla general «reintento rota/revoca», solo para los enlaces personales de **avisos de disponibilidad de lista de espera** (`WaitlistAccessToken`): cada intento de envío genera una credencial aleatoria nueva y persiste únicamente su hash SHA-256 con TTL; las anteriores del mismo aviso **no se invalidan por el solo reintento**, porque el proveedor puede haber aceptado un mensaje cuyo resultado se perdió (entrega *at-least-once*) y revocar la anterior dejaría sin acceso a quien sí recibió el correo. Todas las credenciales quedan revocadas al cancelar la entrada, al convertir la oferta, al expirar su TTL y durante la anonimización/reaplicación tras restore; el acceso exige además que la entrada siga vigente y que la oferta esté activa al accionar. Esta excepción **no** modifica las reglas de verificación de invitados/OTP ni las de `BookingAccessToken` (ADR-002), que mantienen TTL/revocación/un solo uso, y ningún token en claro se guarda en outbox, logs ni snapshots.
+
 ## Consecuencias y criterios de aceptación
 
 - Habilita `BC-SEC-05`, `BC-NOTIF-01`, `BC-OPS-01`, `BC-DIST-01`, `BC-TEST-01`, `BC-REL-01`.

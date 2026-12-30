@@ -3,7 +3,7 @@
 > **ESTADO: BORRADOR GENERADO PARA REVISIÓN LEGAL/DJ (`BC-LIC-01`).** Este archivo recopila el inventario de licencias de terceros a partir de `pnpm-lock.yaml`, `package.json` y `node_modules`, los avisos de copyright/atribución declarados por cada paquete (sin inventar titulares), los textos estándar completos de MIT, ISC, Apache-2.0 y OFL-1.1, y enlaces/avisos de licencias en revisión. No constituye dictamen legal ni certifica cumplimiento. El `LICENSE`/EULA definitivo, la validación legal de avisos y textos, y los assets pendientes (estado de sustitución de imágenes Norte Barbería y autoría/cesión de assets propios) siguen requiriendo revisión legal y aprobación de Daljomar antes de distribuir o comercializar BookingCore.
 
 - **Documento:** `THIRD_PARTY_NOTICES.md` (generado por `scripts/licenses-inventory.ts`; no editar a mano: regenerar con el comando indicado).
-- **Generado (referencia):** 2026-12-29T19:17:44+01:00
+- **Generado (referencia):** 2026-12-30T13:52:09+01:00
 - **Comando de regeneración:** `pnpm exec tsx scripts/licenses-inventory.ts`
 - **Inventario completo (JSON/Markdown):** `docs/licenses-inventory.json`, `docs/licenses-inventory.md`.
 - **Borrador de licencia/EULA propia:** `LICENSE-DRAFT.md` (no vinculante, pendiente de validación legal y aprobación de Daljomar; BookingCore no es open source salvo decisión expresa del titular).
@@ -82,7 +82,7 @@
 | @dashild/prisma | 0.1.0 | MIT | direct-dev | Daljomar Morillo — https://github.com/dashild/dashild |
 | prisma | 7.10.1 | Apache-2.0 | direct-dev | Tim Suchanek <suchanek@prisma.io> — https://github.com/prisma/orm |
 
-- **Dashild** (`@dashild/core`, `@dashild/admin`, `@dashild/cli`, `@dashild/prisma`) `0.1.0-alpha.27`: MIT; copyright 2026 Daljomar Morillo (archivo `LICENSE` observado en node_modules).
+- **Dashild** (`@dashild/core`, `@dashild/admin`, `@dashild/cli`, `@dashild/prisma`) `0.1.0`: MIT; copyright 2026 Daljomar Morillo (archivo `LICENSE` observado en node_modules).
 - **CalendarKit Pro** `calendarkit-pro@2.0.0`: MIT; copyright 2024 Zesor (archivo `LICENSE` observado en node_modules; repositorio declarado `https://github.com/Zesor/calendarkit-pro`).
 - **Better Auth** `better-auth@1.7.32` y `@better-auth/passkey@1.7.32`: MIT.
 - **next-intl** `4.17.5`: MIT.
@@ -233,7 +233,7 @@ Solo herramientas de build, tipado, lint y pruebas; no forman parte del runtime 
 | @img/colour | 1.1.0 | MIT | https://github.com/lovell/colour |
 | @img/sharp-libvips-linux-x64 | 1.3.5 | LGPL-3.0-or-later | Lovell Fuller <npm@lovell.info> — https://github.com/lovell/sharp-libvips |
 | @img/sharp-linux-x64 | 0.35.6 | Apache-2.0 | Lovell Fuller <npm@lovell.info> — https://github.com/lovell/sharp |
-| @isaacs/nonrecursive-glob-match | 1.1.0 | BlueOak-1.0.0 | — |
+| @isaacs/nonrecursive-glob-match | 1.1.14 | BlueOak-1.0.0 | https://github.com/isaacs/nonrecursive-glob-match |
 | @jridgewell/gen-mapping | 0.3.13 | MIT | Justin Ridgewell <justin@ridgewell.name> — https://github.com/jridgewell/sourcemaps |
 | @jridgewell/remapping | 2.3.5 | MIT | Justin Ridgewell <justin@ridgewell.name> — https://github.com/jridgewell/sourcemaps |
 | @jridgewell/resolve-uri | 3.1.3 | MIT | Justin Ridgewell <justin@ridgewell.name> — https://github.com/jridgewell/resolve-uri |
@@ -370,7 +370,7 @@ Solo herramientas de build, tipado, lint y pruebas; no forman parte del runtime 
 | balanced-match | 4.0.4 | MIT | git://github.com/juliangruber/balanced-match |
 | baseline-browser-mapping | 2.11.44 | Apache-2.0 | https://github.com/web-platform-dx/baseline-browser-mapping |
 | better-call | 1.4.6 | MIT | https://github.com/better-auth/better-call |
-| brace-expansion | 5.1.5 | MIT | https://github.com/juliangruber/brace-expansion |
+| brace-expansion | 5.1.6 | MIT | https://github.com/juliangruber/brace-expansion |
 | braces | 3.0.3 | MIT | Jon Schlinkert (https://github.com/jonschlinkert) — micromatch/braces |
 | browserslist | 4.29.6 | MIT | Andrey Sitnik <andrey@sitnik.es> — browserslist/browserslist |
 | bundle-name | 4.1.1 | MIT | Sindre Sorhus <sindresorhus@gmail.com> — sindresorhus/bundle-name |
@@ -492,7 +492,7 @@ Solo herramientas de build, tipado, lint y pruebas; no forman parte del runtime 
 | mimic-fn | 2.1.0 | MIT | Sindre Sorhus <sindresorhus@gmail.com> — sindresorhus/mimic-fn |
 | mimic-fn | 3.1.0 | MIT | Sindre Sorhus <sindresorhus@gmail.com> — sindresorhus/mimic-fn |
 | mimic-function | 5.0.1 | MIT | Sindre Sorhus <sindresorhus@gmail.com> — sindresorhus/mimic-function |
-| minimatch | 11.0.13 | BlueOak-1.0.0 | Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me) — ssh://git@github.com/isaacs/minimatch |
+| minimatch | 11.0.30 | BlueOak-1.0.0 | Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me) — ssh://git@github.com/isaacs/minimatch |
 | minimist | 1.2.8 | MIT | James Halliday <mail@substack.net> — git://github.com/minimistjs/minimist |
 | ms | 2.1.3 | MIT | vercel/ms |
 | nanoid | 3.3.20 | MIT | Andrey Sitnik <andrey@sitnik.ru> — ai/nanoid |
@@ -1218,7 +1218,7 @@ Copyright extraído de las líneas `Copyright`/`©` del `LICENSE` del paquete cu
 - **@img/colour@1.1.0** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright (c) 2012 Heather Arthur`; `Copyright (c) 2011-2016 Heather Arthur <fayearthur@gmail.com>.`; `Copyright (c) 2016-2021 Josh Junon <josh@junon.me>.`; `Copyright (c) 2011 Heather Arthur <fayearthur@gmail.com>`; `Copyright (c) 2015 Dmitry Ivanov`
 - **@img/sharp-libvips-linux-x64@1.3.5** (LGPL-3.0-or-later, transitive-runtime): Autor (package.json): `Lovell Fuller <npm@lovell.info>`
 - **@img/sharp-linux-x64@0.35.6** (Apache-2.0, transitive-runtime): Autor (package.json): `Lovell Fuller <npm@lovell.info>`
-- **@isaacs/nonrecursive-glob-match@1.1.0** (BlueOak-1.0.0, transitive-runtime): sin copyright ni autor explícito en package.json/LICENSE; titular a confirmar upstream
+- **@isaacs/nonrecursive-glob-match@1.1.14** (BlueOak-1.0.0, transitive-runtime): sin copyright ni autor explícito en package.json/LICENSE; titular a confirmar upstream
 - **@jridgewell/gen-mapping@0.3.13** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright 2024 Justin Ridgewell <justin@ridgewell.name>`; Autor (package.json): `Justin Ridgewell <justin@ridgewell.name>`
 - **@jridgewell/remapping@2.3.5** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright 2024 Justin Ridgewell <justin@ridgewell.name>`; Autor (package.json): `Justin Ridgewell <justin@ridgewell.name>`
 - **@jridgewell/resolve-uri@3.1.3** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright 2019 Justin Ridgewell <jridgewell@google.com>`; Autor (package.json): `Justin Ridgewell <justin@ridgewell.name>`
@@ -1355,7 +1355,7 @@ Copyright extraído de las líneas `Copyright`/`©` del `LICENSE` del paquete cu
 - **balanced-match@4.0.4** (MIT, transitive-runtime): sin copyright ni autor explícito en package.json/LICENSE; titular a confirmar upstream
 - **baseline-browser-mapping@2.11.44** (Apache-2.0, transitive-runtime): sin copyright ni autor explícito en package.json/LICENSE; titular a confirmar upstream
 - **better-call@1.4.6** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright (c) 2025 Bereket Engida`; `Copyright (C) 2025 Bereket Engida`
-- **brace-expansion@5.1.5** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright Julian Gruber <julian@juliangruber.com>`
+- **brace-expansion@5.1.6** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright Julian Gruber <julian@juliangruber.com>`
 - **braces@3.0.3** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright (c) 2014-present, Jon Schlinkert.`; Autor (package.json): `Jon Schlinkert (https://github.com/jonschlinkert)`
 - **browserslist@4.29.6** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright 2014 Andrey Sitnik <andrey@sitnik.es> and other contributors`; Autor (package.json): `Andrey Sitnik <andrey@sitnik.es>`
 - **bundle-name@4.1.1** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)`; Autor (package.json): `Sindre Sorhus <sindresorhus@gmail.com>`
@@ -1477,7 +1477,7 @@ Copyright extraído de las líneas `Copyright`/`©` del `LICENSE` del paquete cu
 - **mimic-fn@2.1.0** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)`; Autor (package.json): `Sindre Sorhus <sindresorhus@gmail.com>`
 - **mimic-fn@3.1.0** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)`; Autor (package.json): `Sindre Sorhus <sindresorhus@gmail.com>`
 - **mimic-function@5.0.1** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)`; Autor (package.json): `Sindre Sorhus <sindresorhus@gmail.com>`
-- **minimatch@11.0.13** (BlueOak-1.0.0, transitive-runtime): Autor (package.json): `Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me)`
+- **minimatch@11.0.30** (BlueOak-1.0.0, transitive-runtime): Autor (package.json): `Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me)`
 - **minimist@1.2.8** (MIT, transitive-runtime): Autor (package.json): `James Halliday <mail@substack.net>`
 - **ms@2.1.3** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright (c) 2020 Vercel, Inc.`
 - **nanoid@3.3.20** (MIT, transitive-runtime): Copyright (LICENSE): `Copyright 2017 Andrey Sitnik <andrey@sitnik.ru>`; Autor (package.json): `Andrey Sitnik <andrey@sitnik.ru>`
