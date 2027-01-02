@@ -1,0 +1,31 @@
+# Configuración de despliegue en Temps (https://temps.sh). Solo la lee Temps;
+# Netlify y Docker la ignoran.
+#
+# Necesidad documentada: BookingCore expone el scheduler externo en
+# POST /api/scheduler/notifications y lo autentica con SCHEDULER_SECRET
+# (Authorization: Bearer o X-Scheduler-Secret). Los crons HTTP de Temps
+# (.temps.yaml `path`) usan GET y su propio CRON_SECRET inyectado, que
+# BookingCore no valida; por eso se usa un cron `command`, que ejecuta la
+# llamada dentro de un contenedor nuevo con la imagen y las variables del
+# entorno (incluido SCHEDULER_SECRET) sin exponer el secreto en el archivo.
+#
+# `schedule` en UTC (5 campos). `health.path` es la ruta anónima que Temps
+# sondea; GET /api/health exige Bearer y devuelve 404 sin token, así que se
+# usa la portada.
+health:
+  path: /
+
+cron:
+  - name: booking-core-notifications-scheduler
+    schedule: "*/5 * * * *"
+    command:
+      - node
+      - -e
+      - >-
+        fetch(process.env.BETTER_AUTH_URL + "/api/scheduler/notifications",
+        {method: "POST", headers: {Authorization: "Bearer " + process.env.SCHEDULER_SECRET}})
+        .then(async (r) => { console.log(r.status, await r.text()); if (!r.ok) process.exit(1); })
+        .catch((e) => { console.error(e); process.exit(1); });
+    concurrency_policy: forbid
+    timeout_seconds: 120
+    ttl_seconds_after_finished: 300
