@@ -67,7 +67,9 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || '3000') + '/').then((r) => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))"
 
-# Migrations run on start (idempotent `migrate deploy`) so a fresh
-# Docker/Temps installation boots against an empty database without a
-# manual step; the app only starts once the schema is applied.
-CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && exec ./node_modules/.bin/next start -H 0.0.0.0 -p 3000"]
+# Entrypoint applies migrations (idempotent `migrate deploy`) and, when
+# OWNER_* variables are present, bootstraps the first owner exactly once,
+# so a fresh Docker/Temps installation boots without manual steps. The app
+# only starts once the schema (and optional owner) are in place.
+ENTRYPOINT ["./scripts/docker-entrypoint.sh"]
+CMD ["./node_modules/.bin/next", "start", "-H", "0.0.0.0", "-p", "3000"]

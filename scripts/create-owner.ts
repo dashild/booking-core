@@ -3,6 +3,7 @@ import { config } from "dotenv";
 import { prisma } from "../src/lib/prisma";
 import {
   createOwner,
+  OwnerAlreadyExistsError,
   parseOwnerCredentials,
 } from "./lib/owner";
 
@@ -19,6 +20,12 @@ async function main() {
 
 main()
   .catch((error: unknown) => {
+    // Centinela para el entrypoint Docker: exit 3 = ya existe propietario
+    // (caso esperado en reinicios). Nunca se imprimen valores de credenciales.
+    if (error instanceof OwnerAlreadyExistsError) {
+      process.exitCode = 3;
+      return;
+    }
     if (error instanceof Error && !("clientVersion" in error)) {
       console.error(error.message);
     } else {
